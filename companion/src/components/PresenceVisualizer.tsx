@@ -113,28 +113,23 @@ export function PresenceVisualizer({
     }
   }, [notificationSeq]);
 
-  const stageNode = (
-    <div
-      ref={hostRef}
-      className="visualizer-host"
-      data-presence={state}
-      data-emotion={emotion ?? undefined}
-      data-working-intensity={workingIntensityRef.current > 0 ? "active" : undefined}
-    />
+  return (
+    <div className="visualizer-frame">
+      <div
+        ref={hostRef}
+        className="visualizer-host"
+        data-presence={state}
+        data-emotion={emotion ?? undefined}
+        data-working-intensity={workingIntensityRef.current > 0 ? "active" : undefined}
+      />
+      {interactive && onActivate && (
+        <button
+          type="button"
+          className="visualizer-hitbox"
+          onClick={onActivate}
+          aria-label={ariaLabel}
+        />
+      )}
+    </div>
   );
-
-  if (interactive && onActivate) {
-    return (
-      <button
-        type="button"
-        className="visualizer-trigger"
-        onClick={onActivate}
-        aria-label={ariaLabel}
-      >
-        {stageNode}
-      </button>
-    );
-  }
-
-  return stageNode;
 }

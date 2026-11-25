@@ -173,9 +173,15 @@ export function AmbientCompanionView({
           emotion={emotion}
           notificationSeq={notificationSeq}
           workingIntensity={workingIntensity}
-          interactive={!alertContext}
-          ariaLabel={inChat ? micLabel : "Ancilla に話しかける"}
-          onActivate={onOrbActivate}
+          interactive
+          ariaLabel={
+            alertContext
+              ? "アラームを止める"
+              : inChat
+                ? micLabel
+                : "Ancilla に話しかける"
+          }
+          onActivate={alertContext ? onStopAlert : onOrbActivate}
         />
       </section>
 

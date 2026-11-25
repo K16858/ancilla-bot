@@ -114,31 +114,36 @@
   place-items: center;
 }
 
-.visualizer-trigger {
-  padding: 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
+.visualizer-frame {
+  position: relative;
   width: 100%;
   max-width: min(336px, 44dvh);
   aspect-ratio: 1;
-  transition: transform var(--dur-short) var(--ease-out);
+  display: grid;
+  place-items: center;
 }
 
-.visualizer-trigger:active {
-  transform: scale(0.985);
+.visualizer-hitbox {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
 }
 
 .visualizer-host {
   width: 100%;
-  max-width: min(336px, 44dvh);
-  aspect-ratio: 1;
+  height: 100%;
   position: relative;
   display: grid;
   place-items: center;
+  transition: transform var(--dur-short) var(--ease-out);
+}
+
+.visualizer-frame:has(.visualizer-hitbox:active) .visualizer-host {
+  transform: scale(0.985);
 }
 
 .orb-canvas {
