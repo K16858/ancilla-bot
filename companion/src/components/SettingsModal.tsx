@@ -1,4 +1,5 @@
 import type { DndSettings, Me } from "../types";
+import { IconClose } from "./Icons";
 
 type SettingsModalProps = {
   open: boolean;
@@ -30,14 +31,45 @@ export function SettingsModal({
         onClick={(e) => e.stopPropagation()}
         aria-label="コンパニオン設定"
       >
-        <header className="drawer-header">
+        <header className="sheet-header">
           <h2>コンパニオン設定</h2>
-          <button type="button" className="nav-btn" onClick={onClose}>
-            閉じる
+          <button type="button" className="icon-btn" aria-label="閉じる" onClick={onClose}>
+            <IconClose size={18} />
           </button>
         </header>
 
         <div className="settings-grid">
+          <div className="setting-row-block">
+            <div className="setting-row">
+              <label htmlFor="voice-output-toggle">音声出力 (TTS)</label>
+              <input
+                id="voice-output-toggle"
+                type="checkbox"
+                checked={settings.voiceOutputEnabled}
+                onChange={(e) =>
+                  onChange({ ...settings, voiceOutputEnabled: e.target.checked })
+                }
+              />
+            </div>
+            <p className="muted setting-note">
+              オフ時は応答を画面下の字幕のみで表示し、読み上げ音声を再生しません。
+            </p>
+            <div className="setting-row setting-inline-toggle">
+              <label htmlFor="mute-chime">操作・通知チャイムを消音</label>
+              <input
+                id="mute-chime"
+                type="checkbox"
+                checked={settings.muteNotificationSound}
+                onChange={(e) =>
+                  onChange({
+                    ...settings,
+                    muteNotificationSound: e.target.checked,
+                  })
+                }
+              />
+            </div>
+          </div>
+
           <div className="setting-row-block">
             <div className="setting-row">
               <label htmlFor="dnd-manual">おやすみモード（手動）</label>
@@ -52,7 +84,7 @@ export function SettingsModal({
             </div>
             <p className="muted setting-note">
               現在: <strong>{dndActive ? "おやすみ抑制中" : "通常通知"}</strong>。
-              タイマー満了はおやすみ中も鳴動し、HomeLab critical 等の他通知はサイレント蓄積されます。
+              タイマー満了はおやすみ中も鳴動し、他通知は履歴へ静かに蓄積されます。
             </p>
           </div>
 
@@ -115,24 +147,9 @@ export function SettingsModal({
                 })
               }
             />
-            <div className="setting-row setting-inline-toggle">
-              <label htmlFor="mute-chime">控えめ通知音を消音</label>
-              <input
-                id="mute-chime"
-                type="checkbox"
-                checked={settings.muteNotificationSound}
-                onChange={(e) =>
-                  onChange({
-                    ...settings,
-                    muteNotificationSound: e.target.checked,
-                  })
-                }
-              />
-            </div>
-          </div>
-
-          <div className="setting-row-block">
-            <label htmlFor="stt-prompt">音声認識 (STT) ヒント語</label>
+            <label htmlFor="stt-prompt" className="inline-field-label">
+              音声認識 (STT) ヒント語
+            </label>
             <input
               id="stt-prompt"
               type="text"
@@ -148,10 +165,10 @@ export function SettingsModal({
         <footer className="panel-footer-note settings-footer">
           <div className="muted settings-meta">
             <div>
-              <strong>起動方式:</strong> タップ起動（engine: <code>{wakeWordName}</code>、Step 4 で差し替え予定）
+              <strong>起動方式:</strong> タップ起動（engine: <code>{wakeWordName}</code>）
             </div>
             <div>
-              <strong>接続トークン:</strong> {me.name} ({me.role})
+              <strong>接続端末:</strong> {me.name} ({me.role})
             </div>
           </div>
           <button

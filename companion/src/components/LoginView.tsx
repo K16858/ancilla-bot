@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { fetchMe, setToken, Unauthorized } from "../api";
 import type { Me } from "../types";
+import { AncillaBrand } from "./AncillaBrand";
 
 type LoginViewProps = {
   onLoggedIn: (me: Me) => void;
@@ -36,12 +37,13 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
   };
 
   return (
-    <main className="companion-shell">
+    <main className="ambient-shell login-shell">
       <section className="card-panel login-panel">
         <header className="panel-head">
-          <h1>Ancilla Companion</h1>
+          <AncillaBrand className="login-wordmark" />
+          <h1>Companion</h1>
           <p className="muted">
-            Core API の Bearer トークンでコンパニオン端末を接続します。
+            Core API の Bearer トークンで常駐コンパニオン端末を接続します。
           </p>
         </header>
         <form onSubmit={handleSubmit} className="login-form">
@@ -60,17 +62,19 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
               disabled={busy}
             />
           </div>
-          <p className="field-helper error-text" role={error ? "alert" : undefined}>
-            {error}
-          </p>
-          <button type="submit" className="primary-btn" disabled={busy}>
+          {error && (
+            <p className="error-text" role="alert">
+              {error}
+            </p>
+          )}
+          <button type="submit" className="primary-btn full-btn" disabled={busy}>
             {busy ? "確認中…" : "接続する"}
           </button>
         </form>
-        <div className="panel-footer-note">
-          <p className="muted">音声会話・タイマー操作には operate トークンが必要です。</p>
-          <code>ancilla api token create companion --role operate</code>
-        </div>
+        <footer className="panel-footer-note">
+          <p className="muted">音声対話・タイマー操作には operate ロールが必要です。</p>
+          <code className="mono-meta">ancilla api token create companion --role operate</code>
+        </footer>
       </section>
     </main>
   );

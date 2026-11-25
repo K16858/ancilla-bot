@@ -3,6 +3,8 @@ import {
   cancelTimer,
   clearToken,
   createTimer,
+  fetchApprovals,
+  fetchIncidents,
   fetchMe,
   fetchNotifications,
   fetchTimers,
@@ -20,12 +22,10 @@ import {
   stopAllPlayback,
 } from "./audio/audioEngine";
 import { NoopWakeWordEngine } from "./audio/wakeWord";
-import { AlertOverlay } from "./components/AlertOverlay";
-import { ChatView } from "./components/ChatView";
+import { ActivitySheet, type ActivityTab } from "./components/ActivitySheet";
+import { AmbientCompanionView } from "./components/AmbientCompanionView";
 import { LoginView } from "./components/LoginView";
-import { NotificationsDrawer } from "./components/NotificationsDrawer";
 import { SettingsModal } from "./components/SettingsModal";
-import { StandbyClockView } from "./components/StandbyClockView";
 import { UnlockView } from "./components/UnlockView";
 import {
   classifyNotification,
@@ -34,12 +34,19 @@ import {
   notificationSummarySpeech,
   saveSettings,
 } from "./notifications";
-import { computeClockOffsetMs, hasLocalTimerExpired } from "./timers";
+import {
+  createAudioSignalBus,
+  resolvePresenceState,
+  type PresenceTaskSummary,
+} from "./presence";
+import { computeClockOffsetMs, formatCountdown, hasLocalTimerExpired, remainingSeconds, sortTimers } from "./timers";
 import type {
   AlertContext,
+  ApprovalItem,
   CompanionState,
   ConnState,
   DndSettings,
+  IncidentItem,
   Me,
   NotificationItem,
   TimerItem,
@@ -51,19 +58,28 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState<boolean>(() => Boolean(getToken()));
   const [state, setState] = useState<CompanionState>("uninitialized");
   const [conn, setConn] = useState<ConnState>("connecting");
+  const [online, setOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true,
+  );
   const [now, setNow] = useState<Date>(() => new Date());
   const [clockOffsetMs, setClockOffsetMs] = useState<number>(0);
   const [timers, setTimers] = useState<TimerItem[]>([]);
+  const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
+  const [incidents, setIncidents] = useState<IncidentItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState<number>(0);
-  const [toasts, setToasts] = useState<NotificationItem[]>([]);
+  const [activeToast, setActiveToast] = useState<NotificationItem | null>(null);
+  const [notificationSeq, setNotificationSeq] = useState<number>(0);
+  const [notificationActive, setNotificationActive] = useState<boolean>(false);
   const [settings, setSettings] = useState<DndSettings>(() => loadSettings());
   const [bannerError, setBannerError] = useState<string>("");
   const [alertContext, setAlertContext] = useState<AlertContext | null>(null);
-  const [alertAudioLevel, setAlertAudioLevel] = useState<number>(0);
-  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [activityOpen, setActivityOpen] = useState<boolean>(false);
+  const [activityTab, setActivityTab] = useState<ActivityTab>("history");
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [textOpen, setTextOpen] = useState<boolean>(false);
 
+  const audioBus = useMemo(() => createAudioSignalBus(), []);
   const wakeWordEngine = useMemo(() => new NoopWakeWordEngine(), []);
 
   const settingsRef = useRef(settings);
@@ -78,10 +94,24 @@ export default function App() {
   const alarmStopRef = useRef<(() => void) | null>(null);
   const alertAbortRef = useRef<AbortController | null>(null);
   const autoReturnTimerRef = useRef<number | null>(null);
+  const notifPulseTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const triggeredTimerIdsRef = useRef<Set<string>>(new Set());
   const dismissedTimerIdsRef = useRef<Set<string>>(new Set());
 
   const dndActive = useMemo(() => isDndActive(settings, now), [settings, now]);
+
+  const pulseNotificationOrb = useCallback(() => {
+    setNotificationSeq((n) => n + 1);
+    setNotificationActive(true);
+    if (notifPulseTimerRef.current !== null) {
+      window.clearTimeout(notifPulseTimerRef.current);
+    }
+    notifPulseTimerRef.current = window.setTimeout(() => {
+      notifPulseTimerRef.current = null;
+      setNotificationActive(false);
+    }, 1600);
+  }, []);
 
   const clearAlertMedia = useCallback(() => {
     if (autoReturnTimerRef.current !== null) {
@@ -93,57 +123,93 @@ export default function App() {
     alertAbortRef.current?.abort();
     alertAbortRef.current = null;
     stopAllPlayback();
-    setAlertAudioLevel(0);
-  }, []);
+    audioBus.clearOutput();
+  }, [audioBus]);
 
   useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
     return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      if (notifPulseTimerRef.current !== null) window.clearTimeout(notifPulseTimerRef.current);
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
       clearAlertMedia();
+      audioBus.clearAll();
       void wakeWordEngine.stop();
     };
-  }, [clearAlertMedia, wakeWordEngine]);
+  }, [audioBus, clearAlertMedia, wakeWordEngine]);
 
   const handleLogout = useCallback(() => {
     clearAlertMedia();
+    audioBus.clearAll();
     clearToken();
     setMe(null);
     setState("uninitialized");
     setTimers([]);
+    setApprovals([]);
+    setIncidents([]);
     setNotifications([]);
     setUnreadCount(0);
-    setToasts([]);
+    setActiveToast(null);
     setAlertContext(null);
-    setDrawerOpen(false);
+    setActivityOpen(false);
     setSettingsOpen(false);
+    setTextOpen(false);
     setBannerError("");
-  }, [clearAlertMedia]);
+  }, [audioBus, clearAlertMedia]);
 
   const chat = useCompanionChat({
     settings,
+    audioBus,
     onStateChange: setState,
     onUnauthorized: handleLogout,
   });
   const chatRef = useRef(chat);
   chatRef.current = chat;
 
+  const prevMicRef = useRef(chat.micAvailable);
+  useEffect(() => {
+    const inChat =
+      state === "listening" ||
+      state === "thinking" ||
+      state === "speaking" ||
+      state === "idle_in_chat";
+    if (inChat && !chat.micAvailable && prevMicRef.current) {
+      setTextOpen(true);
+    }
+    prevMicRef.current = chat.micAvailable;
+  }, [chat.micAvailable, state]);
+
   const speakAlertSpeech = useCallback(
     async (text: string, signal: AbortSignal) => {
+      if (!settingsRef.current.voiceOutputEnabled) return;
       try {
         const wav = await synthesizeVoice(text, signal);
         if (signal.aborted) return;
-        await playWav(wav, setAlertAudioLevel, signal);
+        await playWav(
+          wav,
+          (lvl, bands) => audioBus.setOutput(lvl, bands),
+          signal,
+        );
       } catch (err) {
         if (signal.aborted) return;
         if (err instanceof Unauthorized) {
           handleLogout();
           return;
         }
-        await speakFallback(text, setAlertAudioLevel, signal);
+        await speakFallback(
+          text,
+          (lvl, bands) => audioBus.setOutput(lvl, bands),
+          signal,
+        );
       } finally {
-        if (!signal.aborted) setAlertAudioLevel(0);
+        audioBus.clearOutput();
       }
     },
-    [handleLogout],
+    [audioBus, handleLogout],
   );
 
   const stopAlert = useCallback(async () => {
@@ -158,7 +224,6 @@ export default function App() {
         try {
           await stopTimer(t.id);
         } catch {
-          // If client clock fired slightly ahead of Core's 1s watcher, retry once shortly
           if (t.status === "running") {
             window.setTimeout(() => {
               void stopTimer(t.id).catch(() => {});
@@ -198,10 +263,11 @@ export default function App() {
       }
 
       clearAlertMedia();
-      setDrawerOpen(false);
+      setActivityOpen(false);
       setSettingsOpen(false);
       setAlertContext({ kind: "timer", timers: firingList });
       setState("alerting");
+      pulseNotificationOrb();
 
       alarmStopRef.current = startAlarmLoop();
       const ctrl = new AbortController();
@@ -211,7 +277,7 @@ export default function App() {
         .join("、");
       void speakAlertSpeech(`${labels}の時間です。`, ctrl.signal);
     },
-    [clearAlertMedia, speakAlertSpeech],
+    [clearAlertMedia, pulseNotificationOrb, speakAlertSpeech],
   );
 
   const triggerNotificationInterrupt = useCallback(
@@ -228,12 +294,13 @@ export default function App() {
       }
 
       clearAlertMedia();
-      setDrawerOpen(false);
+      setActivityOpen(false);
       setSettingsOpen(false);
       setAlertContext({ kind: "notification", notification: item });
       setState("alerting");
+      pulseNotificationOrb();
 
-      if (!settingsRef.current.muteNotificationSound) {
+      if (!settingsRef.current.muteNotificationSound && settingsRef.current.voiceOutputEnabled) {
         playChime("notify");
       }
 
@@ -248,10 +315,9 @@ export default function App() {
         }
       }, 10000);
     },
-    [clearAlertMedia, speakAlertSpeech, stopAlert],
+    [clearAlertMedia, pulseNotificationOrb, speakAlertSpeech, stopAlert],
   );
 
-  // Verify saved token on mount
   useEffect(() => {
     const token = getToken();
     if (!token) {
@@ -269,11 +335,8 @@ export default function App() {
     return () => ctrl.abort();
   }, []);
 
-  // 1-second local clock & local timer expiration check
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      const curNow = new Date();
-      setNow(curNow);
+  const checkExpiredTimers = useCallback(
+    (curNow: Date) => {
       if (!me || stateRef.current === "uninitialized") return;
       const offset = clockOffsetRef.current;
       const activeIds = new Set(timers.map((t) => t.id));
@@ -289,11 +352,37 @@ export default function App() {
       if (due.length > 0 && (hasNew || alertContextRef.current?.kind !== "timer")) {
         triggerTimerAlert(due);
       }
-    }, 1000);
-    return () => clearInterval(id);
-  }, [me, timers, triggerTimerAlert]);
+    },
+    [me, timers, triggerTimerAlert],
+  );
 
-  // Persist settings
+  // 可視状態に応じた時計・タイマー更新（非表示かつタイマーなし時は setNow をスキップ）
+  useEffect(() => {
+    const tick = () => {
+      const hidden = typeof document !== "undefined" && document.hidden;
+      const hasTimers = timers.some((t) => t.status === "running" || t.status === "firing");
+      if (hidden && !hasTimers) return;
+      const curNow = new Date();
+      if (!hidden) {
+        setNow(curNow);
+      }
+      checkExpiredTimers(curNow);
+    };
+    const onVisibility = () => {
+      if (!document.hidden) {
+        const curNow = new Date();
+        setNow(curNow);
+        checkExpiredTimers(curNow);
+      }
+    };
+    const id = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [checkExpiredTimers, timers]);
+
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
@@ -320,7 +409,6 @@ export default function App() {
       if (firingOrExpired.length > 0) {
         triggerTimerAlert(firingOrExpired);
       } else if (alertContextRef.current?.kind === "timer") {
-        // Timer stopped/cancelled from CLI or another client (AC-5)
         clearAlertMedia();
         setAlertContext(null);
         setState("standby");
@@ -335,13 +423,30 @@ export default function App() {
         const payload = await fetchTimers(false, signal);
         applyTimersPayload(payload.timers, payload.server_now);
       } catch {
-        // handled cleanly by SSE retry or unauthorized
+        // handled by SSE
       }
     },
     [applyTimersPayload],
   );
 
-  // Load initial state + subscribe to SSE when authenticated & unlocked
+  const syncApprovals = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const list = await fetchApprovals(signal);
+      setApprovals(Array.isArray(list) ? list : []);
+    } catch {
+      // ignore if endpoint unavailable
+    }
+  }, []);
+
+  const syncIncidents = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const list = await fetchIncidents(signal);
+      setIncidents(Array.isArray(list) ? list : []);
+    } catch {
+      // ignore if endpoint unavailable
+    }
+  }, []);
+
   useEffect(() => {
     if (!me || state === "uninitialized") return;
 
@@ -349,7 +454,11 @@ export default function App() {
     let cancelled = false;
 
     const start = async () => {
-      await syncTimers(ctrl.signal);
+      await Promise.all([
+        syncTimers(ctrl.signal),
+        syncApprovals(ctrl.signal),
+        syncIncidents(ctrl.signal),
+      ]);
       let initialNotifId = 0;
       try {
         const recent = await fetchNotifications(0, 30, ctrl.signal);
@@ -365,7 +474,12 @@ export default function App() {
       await streamCompanion(
         {
           onConnected: () => {
-            void syncTimers(ctrl.signal);
+            setBannerError("");
+            void Promise.all([
+              syncTimers(ctrl.signal),
+              syncApprovals(ctrl.signal),
+              syncIncidents(ctrl.signal),
+            ]);
           },
           onConn: (c) => setConn(c),
           onUnauthorized: () => handleLogout(),
@@ -377,6 +491,12 @@ export default function App() {
               triggerTimerAlert([timer]);
             }
             void syncTimers(ctrl.signal);
+          },
+          onApprovalsChanged: () => {
+            void syncApprovals(ctrl.signal);
+          },
+          onIncidentsChanged: () => {
+            void syncIncidents(ctrl.signal);
           },
           onNotification: (item) => {
             setNotifications((prev) => {
@@ -391,11 +511,16 @@ export default function App() {
             if (action === "interrupt") {
               void triggerNotificationInterrupt(item);
             } else if (action === "toast") {
-              setToasts((prev) => [item, ...prev].slice(0, 3));
-              window.setTimeout(() => {
-                setToasts((prev) => prev.filter((x) => x.id !== item.id));
+              pulseNotificationOrb();
+              setActiveToast(item);
+              if (toastTimerRef.current !== null) {
+                window.clearTimeout(toastTimerRef.current);
+              }
+              toastTimerRef.current = window.setTimeout(() => {
+                toastTimerRef.current = null;
+                setActiveToast(null);
               }, 6000);
-              if (!dnd && !curSettings.muteNotificationSound) {
+              if (!dnd && !curSettings.muteNotificationSound && curSettings.voiceOutputEnabled) {
                 playChime("notify");
               }
             }
@@ -415,15 +540,14 @@ export default function App() {
     me,
     state === "uninitialized",
     syncTimers,
+    syncApprovals,
+    syncIncidents,
     applyTimersPayload,
     triggerTimerAlert,
     triggerNotificationInterrupt,
+    pulseNotificationOrb,
     handleLogout,
   ]);
-
-  const handleToggleDnd = () => {
-    setSettings((prev) => ({ ...prev, manualEnabled: !prev.manualEnabled }));
-  };
 
   const handleCreateTimer = async (durationSec: number, label: string) => {
     await createTimer(durationSec, label);
@@ -439,10 +563,91 @@ export default function App() {
     }
   };
 
+  const beginConversation = useCallback(() => {
+    setBannerError("");
+    if (!chatRef.current.micAvailable) {
+      setTextOpen(true);
+    }
+    void chatRef.current.startChat();
+  }, []);
+
+  const handlePrimaryVoiceAction = useCallback(() => {
+    if (alertContextRef.current) return;
+    const cur = stateRef.current;
+    if (cur === "standby") {
+      beginConversation();
+    } else if (cur === "listening") {
+      chatRef.current.finishListeningNow();
+    } else if (cur === "thinking") {
+      chatRef.current.cancelThinking();
+    } else if (cur === "speaking") {
+      chatRef.current.interruptSpeaking();
+    } else if (cur === "idle_in_chat") {
+      if (chatRef.current.micAvailable) {
+        chatRef.current.listenAgain();
+      } else {
+        setTextOpen(true);
+      }
+    }
+  }, [beginConversation]);
+
+  const runningTimers = useMemo(
+    () => sortTimers(timers.filter((t) => t.status === "running")),
+    [timers],
+  );
+
+  const taskSummary = useMemo<PresenceTaskSummary | null>(() => {
+    const activeCount = runningTimers.length + approvals.length + incidents.length;
+    if (activeCount === 0) return null;
+    if (runningTimers.length > 0) {
+      const lead = runningTimers[0];
+      return {
+        activeCount,
+        primaryLabel: lead.label || "タイマー",
+        primaryMeta: formatCountdown(remainingSeconds(lead, clockOffsetMs, now.getTime())),
+        kind: "timer",
+      };
+    }
+    if (approvals.length > 0) {
+      return {
+        activeCount,
+        primaryLabel: `承認待ち: ${approvals[0].tool}`,
+        kind: "approval",
+      };
+    }
+    return {
+      activeCount,
+      primaryLabel: `${incidents[0].subject} (${incidents[0].severity})`,
+      kind: "incident",
+    };
+  }, [approvals, clockOffsetMs, incidents, now, runningTimers]);
+
+  const activeTaskCount = runningTimers.length + approvals.length + incidents.length;
+  const presenceState = resolvePresenceState({
+    companionState: state,
+    conn,
+    online,
+    micAvailable: chat.micAvailable,
+    hasActiveTasks: activeTaskCount > 0,
+    hasError: Boolean(bannerError || chat.chatError),
+    alertContext,
+    notificationActive,
+  });
+
+  const timeLabel = useMemo(
+    () =>
+      now.toLocaleTimeString("ja-JP", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }),
+    [now],
+  );
+
   if (authChecking) {
     return (
-      <main className="companion-shell">
-        <div className="companion-center">
+      <main className="ambient-shell">
+        <div className="ambient-center">
           <p className="muted">接続を確認しています…</p>
         </div>
       </main>
@@ -464,87 +669,84 @@ export default function App() {
     return (
       <UnlockView
         me={me}
+        audioBus={audioBus}
         onUnlocked={() => setState("standby")}
         onLogout={handleLogout}
       />
     );
   }
 
-  if (state === "alerting" && alertContext) {
-    return (
-      <AlertOverlay
-        alertContext={alertContext}
-        audioLevel={alertAudioLevel}
-        onStopAlert={() => void stopAlert()}
-      />
-    );
-  }
-
-  if (
-    state === "listening" ||
-    state === "thinking" ||
-    state === "speaking" ||
-    state === "idle_in_chat"
-  ) {
-    return (
-      <ChatView
-        state={state}
-        emotion={chat.emotion}
-        audioLevel={chat.audioLevel}
-        turns={chat.turns}
-        silenceLeftSec={chat.silenceLeftSec}
-        silenceTimeoutSec={settings.silenceTimeoutSec}
-        micAvailable={chat.micAvailable}
-        statusNote={chat.statusNote}
-        onFinishSpeakingNow={chat.finishListeningNow}
-        onCancelThinking={chat.cancelThinking}
-        onInterruptSpeaking={chat.interruptSpeaking}
-        onListenAgain={chat.listenAgain}
-        onSubmitText={chat.submitText}
-        onTypingActiveChange={chat.setTypingActive}
-        onEndConversation={() => chat.exitToStandby(true)}
-      />
-    );
-  }
-
   return (
     <>
-      <StandbyClockView
-        me={me}
-        now={now}
+      <AmbientCompanionView
         conn={conn}
-        clockOffsetMs={clockOffsetMs}
-        timers={timers}
+        online={online}
+        companionState={state}
+        presenceState={presenceState}
+        audioBus={audioBus}
+        emotion={chat.emotion}
+        notificationSeq={notificationSeq}
+        workingIntensity={Math.min(1, activeTaskCount * 0.4)}
+        timeLabel={timeLabel}
+        activeSubtitle={chat.activeSubtitle}
+        statusNote={bannerError || chat.statusNote}
+        silenceLeftSec={chat.silenceLeftSec}
+        alertContext={alertContext}
+        activeToast={activeToast}
+        taskSummary={taskSummary}
         dndActive={dndActive}
-        settings={settings}
+        voiceOutputEnabled={settings.voiceOutputEnabled}
+        micAvailable={chat.micAvailable}
         unreadCount={unreadCount}
-        toasts={toasts}
-        bannerError={bannerError}
-        onDismissToast={(id) => setToasts((prev) => prev.filter((x) => x.id !== id))}
-        onToggleDnd={handleToggleDnd}
-        onStartChat={() => {
-          setBannerError("");
-          void chat.startChat();
+        textOpen={textOpen}
+        onOrbActivate={handlePrimaryVoiceAction}
+        onMicAction={handlePrimaryVoiceAction}
+        onEndConversation={() => {
+          setTextOpen(false);
+          chat.exitToStandby(true);
         }}
-        onCancelTimer={handleCancelTimer}
-        onOpenNotifications={() => {
+        onToggleVoiceOutput={() =>
+          setSettings((prev) => ({
+            ...prev,
+            voiceOutputEnabled: !prev.voiceOutputEnabled,
+          }))
+        }
+        onToggleTextOpen={() => setTextOpen((v) => !v)}
+        onSubmitText={chat.submitText}
+        onTypingActiveChange={chat.setTypingActive}
+        onDismissToast={() => setActiveToast(null)}
+        onStopAlert={() => void stopAlert()}
+        onOpenTasksSheet={() => {
           setUnreadCount(0);
-          setDrawerOpen(true);
+          setActivityTab("tasks");
+          setActivityOpen(true);
+        }}
+        onOpenHistorySheet={() => {
+          setUnreadCount(0);
+          setActivityTab("history");
+          setActivityOpen(true);
         }}
         onOpenSettings={() => setSettingsOpen(true)}
-        onLogout={handleLogout}
       />
-      <NotificationsDrawer
-        open={drawerOpen}
+
+      <ActivitySheet
+        open={activityOpen}
+        activeTab={activityTab}
+        onTabChange={setActivityTab}
+        onClose={() => setActivityOpen(false)}
+        turns={chat.turns}
+        onClearHistory={chat.clearHistory}
         me={me}
         nowMs={now.getTime()}
         clockOffsetMs={clockOffsetMs}
         timers={timers}
+        approvals={approvals}
+        incidents={incidents}
         notifications={notifications}
-        onClose={() => setDrawerOpen(false)}
         onCreateTimer={handleCreateTimer}
         onCancelTimer={handleCancelTimer}
       />
+
       <SettingsModal
         open={settingsOpen}
         me={me}

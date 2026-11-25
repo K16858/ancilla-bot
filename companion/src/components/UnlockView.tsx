@@ -1,10 +1,13 @@
 import { useState } from "react";
 import { unlockAudio } from "../audio/audioEngine";
+import type { AudioSignalBus } from "../presence";
 import type { Me } from "../types";
-import { AvatarView } from "./AvatarView";
+import { AncillaBrand } from "./AncillaBrand";
+import { PresenceVisualizer } from "./PresenceVisualizer";
 
 type UnlockViewProps = {
   me: Me;
+  audioBus: AudioSignalBus;
   onUnlocked: () => void;
   onLogout: () => void;
 };
@@ -13,7 +16,7 @@ type NavigatorWithWakeLock = Navigator & {
   wakeLock?: { request(type: "screen"): Promise<unknown> };
 };
 
-export function UnlockView({ me, onUnlocked, onLogout }: UnlockViewProps) {
+export function UnlockView({ me, audioBus, onUnlocked, onLogout }: UnlockViewProps) {
   const [busy, setBusy] = useState(false);
 
   const handleStart = async () => {
@@ -34,30 +37,42 @@ export function UnlockView({ me, onUnlocked, onLogout }: UnlockViewProps) {
   };
 
   return (
-    <main className="companion-shell">
-      <div className="companion-center unlock-screen">
-        <AvatarView
-          state="standby"
-          audioLevel={0}
-          statusText="タップして音声と通知を有効化してください"
-        />
-        <p className="muted unlock-meta">
-          接続端末: {me.name} ({me.role})
-        </p>
-        <div className="unlock-actions">
-          <button
-            type="button"
-            className="primary-btn large-btn"
-            onClick={handleStart}
-            disabled={busy}
-          >
-            {busy ? "準備中…" : "タップして開始"}
-          </button>
-          <button type="button" className="ghost-btn" onClick={onLogout}>
-            トークンを変更
-          </button>
+    <main className="ambient-shell">
+      <header className="ambient-header">
+        <div className="brand-cluster">
+          <AncillaBrand />
+          <span className="muted unlock-role">
+            {me.name} · {me.role}
+          </span>
         </div>
-      </div>
+        <button type="button" className="ghost-btn compact-btn" onClick={onLogout}>
+          トークン変更
+        </button>
+      </header>
+
+      <section className="ambient-center">
+        <PresenceVisualizer
+          state="idle"
+          audioBus={audioBus}
+          interactive
+          ariaLabel="タップして開始"
+          onActivate={() => void handleStart()}
+        />
+      </section>
+
+      <section className="ambient-readout">
+        <p className="state-caption">音声再生と常駐表示の準備が整っています</p>
+        <button
+          type="button"
+          className="primary-btn"
+          onClick={() => void handleStart()}
+          disabled={busy}
+        >
+          {busy ? "準備中…" : "タップして開始"}
+        </button>
+      </section>
+
+      <footer className="ambient-footer" />
     </main>
   );
 }

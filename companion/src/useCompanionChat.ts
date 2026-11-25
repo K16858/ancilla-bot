@@ -20,15 +20,28 @@ import {
   isMicSupported,
   startUtteranceCapture,
 } from "./audio/vadRecorder";
+import type { AudioSignalBus } from "./presence";
 import type { CompanionState, DndSettings, Emotion, SubtitleTurn } from "./types";
+
+type ActiveSubtitle = {
+  role: "user" | "assistant";
+  text: string;
+};
 
 type UseCompanionChatArgs = {
   settings: DndSettings;
+  audioBus: AudioSignalBus;
   onStateChange: (next: CompanionState) => void;
   onUnauthorized: () => void;
 };
 
-function makeTurn(role: "user" | "assistant", text: string, emotion?: Emotion | null): SubtitleTurn {
+const MAX_HISTORY_TURNS = 60;
+
+function makeTurn(
+  role: "user" | "assistant",
+  text: string,
+  emotion?: Emotion | null,
+): SubtitleTurn {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     role,
@@ -38,17 +51,34 @@ function makeTurn(role: "user" | "assistant", text: string, emotion?: Emotion | 
   };
 }
 
+function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const id = window.setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(id);
+      resolve();
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 export function useCompanionChat({
   settings,
+  audioBus,
   onStateChange,
   onUnauthorized,
 }: UseCompanionChatArgs) {
   const [turns, setTurns] = useState<SubtitleTurn[]>([]);
+  const [activeSubtitle, setActiveSubtitle] = useState<ActiveSubtitle | null>(null);
   const [emotion, setEmotion] = useState<Emotion | null>(null);
-  const [audioLevel, setAudioLevel] = useState<number>(0);
   const [silenceLeftSec, setSilenceLeftSec] = useState<number | null>(null);
   const [micAvailable, setMicAvailable] = useState<boolean>(() => isMicSupported());
   const [statusNote, setStatusNote] = useState<string>("");
+  const [chatError, setChatError] = useState<string>("");
 
   const sessionEpochRef = useRef<number>(0);
   const turnAbortRef = useRef<AbortController | null>(null);
@@ -85,18 +115,19 @@ export function useCompanionChat({
     turnAbortRef.current?.abort();
     turnAbortRef.current = null;
     stopAllPlayback();
-    setAudioLevel(0);
+    audioBus.clearAll();
     return epoch;
-  }, [clearSilenceTimer]);
+  }, [audioBus, clearSilenceTimer]);
 
   const exitToStandby = useCallback(
     (notifyCore: boolean) => {
       abortCurrentTurn();
       stopMicStream();
       typingActiveRef.current = false;
-      setTurns([]);
+      setActiveSubtitle(null);
       setEmotion(null);
       setStatusNote("");
+      setChatError("");
       onStateChange("standby");
       if (notifyCore) {
         resetNextTurnRef.current = true;
@@ -106,16 +137,23 @@ export function useCompanionChat({
     [abortCurrentTurn, onStateChange, stopMicStream],
   );
 
-  // Clean up resources on unmount
+  useEffect(() => {
+    if (!settings.voiceOutputEnabled) {
+      stopAllPlayback();
+      audioBus.clearOutput();
+    }
+  }, [audioBus, settings.voiceOutputEnabled]);
+
   useEffect(() => {
     return () => {
       sessionEpochRef.current += 1;
       clearSilenceTimer();
       turnAbortRef.current?.abort();
       stopAllPlayback();
+      audioBus.clearAll();
       stopMicStream();
     };
-  }, [clearSilenceTimer, stopMicStream]);
+  }, [audioBus, clearSilenceTimer, stopMicStream]);
 
   const startIdleCountdown = useCallback(
     (epoch: number) => {
@@ -175,7 +213,9 @@ export function useCompanionChat({
 
       clearSilenceTimer();
       setStatusNote("");
-      setTurns((prev) => [...prev, makeTurn("user", clean)]);
+      setChatError("");
+      setActiveSubtitle({ role: "user", text: clean });
+      setTurns((prev) => [...prev, makeTurn("user", clean)].slice(-MAX_HISTORY_TURNS));
       setEmotion("thinking");
       onStateChange("thinking");
 
@@ -192,25 +232,42 @@ export function useCompanionChat({
         if (sessionEpochRef.current !== epoch) return;
 
         const nextEmotion = res.emotion ?? "neutral";
-        setTurns((prev) => [...prev, makeTurn("assistant", res.reply, nextEmotion)]);
+        setTurns((prev) =>
+          [...prev, makeTurn("assistant", res.reply, nextEmotion)].slice(-MAX_HISTORY_TURNS),
+        );
+        setActiveSubtitle({ role: "assistant", text: res.reply });
         setEmotion(nextEmotion);
         onStateChange("speaking");
 
-        try {
-          const wav = await synthesizeVoice(res.reply, ctrl.signal);
-          if (sessionEpochRef.current !== epoch) return;
-          await playWav(wav, setAudioLevel, ctrl.signal);
-        } catch (ttsErr) {
-          if (ctrl.signal.aborted || sessionEpochRef.current !== epoch) return;
-          if (ttsErr instanceof Unauthorized) throw ttsErr;
-          await speakFallback(res.reply, setAudioLevel, ctrl.signal);
+        if (settingsRef.current.voiceOutputEnabled) {
+          try {
+            const wav = await synthesizeVoice(res.reply, ctrl.signal);
+            if (sessionEpochRef.current !== epoch) return;
+            await playWav(
+              wav,
+              (lvl, bands) => audioBus.setOutput(lvl, bands),
+              ctrl.signal,
+            );
+          } catch (ttsErr) {
+            if (ctrl.signal.aborted || sessionEpochRef.current !== epoch) return;
+            if (ttsErr instanceof Unauthorized) throw ttsErr;
+            await speakFallback(
+              res.reply,
+              (lvl, bands) => audioBus.setOutput(lvl, bands),
+              ctrl.signal,
+            );
+          }
+        } else {
+          await waitAbortable(1400, ctrl.signal);
         }
 
         if (sessionEpochRef.current !== epoch) return;
-        setAudioLevel(0);
+        audioBus.clearOutput();
 
         if (res.end_conversation) {
-          playChime("done");
+          if (settingsRef.current.voiceOutputEnabled) {
+            playChime("done");
+          }
           exitToStandby(false);
           return;
         }
@@ -222,18 +279,20 @@ export function useCompanionChat({
           onUnauthorized();
           return;
         }
+        setEmotion("sorry");
         if (err instanceof BusyError) {
-          setEmotion("sorry");
-          setStatusNote("他のチャネルで会話中です。少し待ってから話しかけてね。");
+          setStatusNote("他のチャネルで会話中です。少し待ってから話しかけてください。");
+          setChatError("conversation busy");
         } else {
-          setEmotion("sorry");
-          setStatusNote(err instanceof Error ? err.message : "応答の取得に失敗しました");
+          const msg = err instanceof Error ? err.message : "応答の取得に失敗しました";
+          setStatusNote(msg);
+          setChatError(msg);
         }
         onStateChange("idle_in_chat");
         startIdleCountdown(epoch);
       }
     },
-    [clearSilenceTimer, exitToStandby, onStateChange, onUnauthorized, startIdleCountdown],
+    [audioBus, clearSilenceTimer, exitToStandby, onStateChange, onUnauthorized, startIdleCountdown],
   );
 
   const runListenTurn = useCallback(
@@ -250,7 +309,7 @@ export function useCompanionChat({
       if (sessionEpochRef.current !== epoch) return;
 
       if (!stream) {
-        setStatusNote("マイクが利用できないため、下のテキスト入力で会話できます。");
+        setStatusNote("マイクが利用できないため、テキスト入力をご利用ください。");
         onStateChange("idle_in_chat");
         if (!isFollowUp) {
           startIdleCountdown(epoch);
@@ -261,7 +320,6 @@ export function useCompanionChat({
       const ctrl = new AbortController();
       turnAbortRef.current = ctrl;
 
-      // For follow-up turns, startIdleCountdown enforces timeout (respecting typing pause).
       const captureTimeoutMs = isFollowUp
         ? 3_600_000
         : Math.max(settingsRef.current.silenceTimeoutSec, 12) * 1000;
@@ -272,10 +330,13 @@ export function useCompanionChat({
           if (sessionEpochRef.current !== epoch) return;
           clearSilenceTimer();
           setStatusNote("");
+          setChatError("");
           onStateChange("listening");
         },
-        onLevel: (lvl) => {
-          if (sessionEpochRef.current === epoch) setAudioLevel(lvl);
+        onLevel: (lvl, bands) => {
+          if (sessionEpochRef.current === epoch) {
+            audioBus.setInput(lvl, bands);
+          }
         },
         signal: ctrl.signal,
       });
@@ -283,6 +344,7 @@ export function useCompanionChat({
 
       const captured = await promise;
       finishRecRef.current = null;
+      audioBus.clearInput();
       if (sessionEpochRef.current !== epoch) return;
 
       if (captured.status === "aborted") return;
@@ -320,9 +382,11 @@ export function useCompanionChat({
         }
         if (err instanceof ServiceUnavailableError) {
           setMicAvailable(false);
-          setStatusNote("Core の音声認識 (STT) が未設定です。テキスト入力で会話できます。");
+          setStatusNote("音声認識 (STT) が未設定のため、テキスト入力で会話できます。");
         } else {
-          setStatusNote(err instanceof Error ? err.message : "音声認識に失敗しました");
+          const msg = err instanceof Error ? err.message : "音声認識に失敗しました";
+          setStatusNote(msg);
+          setChatError(msg);
         }
         setEmotion("sorry");
         onStateChange("idle_in_chat");
@@ -330,6 +394,7 @@ export function useCompanionChat({
       }
     },
     [
+      audioBus,
       clearSilenceTimer,
       ensureMicStream,
       exitToStandby,
@@ -344,10 +409,12 @@ export function useCompanionChat({
 
   const startChat = useCallback(async () => {
     const epoch = abortCurrentTurn();
-    setTurns([]);
     setEmotion("happy");
     setStatusNote("");
-    playChime("listen");
+    setChatError("");
+    if (settingsRef.current.voiceOutputEnabled) {
+      playChime("listen");
+    }
     await runListenTurn(epoch, false);
   }, [abortCurrentTurn, runListenTurn]);
 
@@ -360,6 +427,7 @@ export function useCompanionChat({
     void cancelChat().catch(() => {});
     setEmotion("neutral");
     setStatusNote("応答を中断しました。");
+    setChatError("");
     onStateChange("idle_in_chat");
     startIdleCountdown(epoch);
   }, [abortCurrentTurn, onStateChange, startIdleCountdown]);
@@ -367,14 +435,20 @@ export function useCompanionChat({
   const interruptSpeaking = useCallback(() => {
     const epoch = abortCurrentTurn();
     setStatusNote("");
-    playChime("listen");
+    setChatError("");
+    if (settingsRef.current.voiceOutputEnabled) {
+      playChime("listen");
+    }
     void runListenTurn(epoch, false);
   }, [abortCurrentTurn, runListenTurn]);
 
   const listenAgain = useCallback(() => {
     const epoch = abortCurrentTurn();
     setStatusNote("");
-    playChime("listen");
+    setChatError("");
+    if (settingsRef.current.voiceOutputEnabled) {
+      playChime("listen");
+    }
     void runListenTurn(epoch, false);
   }, [abortCurrentTurn, runListenTurn]);
 
@@ -393,13 +467,19 @@ export function useCompanionChat({
     typingActiveRef.current = active;
   }, []);
 
+  const clearHistory = useCallback(() => {
+    setTurns([]);
+    setActiveSubtitle(null);
+  }, []);
+
   return {
     turns,
+    activeSubtitle,
     emotion,
-    audioLevel,
     silenceLeftSec,
     micAvailable,
     statusNote,
+    chatError,
     startChat,
     finishListeningNow,
     cancelThinking,
@@ -407,6 +487,7 @@ export function useCompanionChat({
     listenAgain,
     submitText,
     setTypingActive,
+    clearHistory,
     exitToStandby,
   };
 }
