@@ -70,6 +70,27 @@ export type DndSettings = {
   silenceTimeoutSec: number;
   sttPrompt: string;
   muteNotificationSound: boolean;
+  voiceOutputEnabled: boolean;
+};
+
+export type ApprovalItem = {
+  run_id: string;
+  tool: string;
+  args: Record<string, unknown>;
+  description: string;
+  created_at: string;
+  expires_at: string;
+  source: string;
+};
+
+export type IncidentItem = {
+  id: string;
+  subject: string;
+  kind: string;
+  severity: string;
+  status: string;
+  detected_at: string;
+  diagnosis_status?: string | null;
 };
 
 export type ConnState = "connecting" | "open" | "retrying";

@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS: DndSettings = {
   silenceTimeoutSec: 10,
   sttPrompt: "アンシラ、タイマー、キャンセル、ありがとう",
   muteNotificationSound: false,
+  voiceOutputEnabled: true,
 };
 
 export function loadSettings(): DndSettings {
@@ -20,6 +21,7 @@ export function loadSettings(): DndSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      voiceOutputEnabled: parsed.voiceOutputEnabled ?? true,
       silenceTimeoutSec: Math.min(60, Math.max(4, Number(parsed.silenceTimeoutSec ?? DEFAULT_SETTINGS.silenceTimeoutSec) || 10)),
     };
   } catch {

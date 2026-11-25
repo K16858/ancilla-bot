@@ -1,6 +1,8 @@
 import type {
+  ApprovalItem,
   CompanionChatResponse,
   ConnState,
+  IncidentItem,
   Me,
   NotificationItem,
   SessionEndResponse,
@@ -123,6 +125,22 @@ export async function fetchNotifications(
   return handleJsonResponse<NotificationItem[]>(r);
 }
 
+export async function fetchApprovals(signal?: AbortSignal): Promise<ApprovalItem[]> {
+  const r = await fetch("/api/v1/approvals", {
+    headers: authHeaders(),
+    signal,
+  });
+  return handleJsonResponse<ApprovalItem[]>(r);
+}
+
+export async function fetchIncidents(signal?: AbortSignal): Promise<IncidentItem[]> {
+  const r = await fetch("/api/v1/incidents", {
+    headers: authHeaders(),
+    signal,
+  });
+  return handleJsonResponse<IncidentItem[]>(r);
+}
+
 export async function sendCompanionChat(
   message: string,
   opts?: { sessionId?: string; resetPending?: boolean; signal?: AbortSignal },
@@ -200,6 +218,8 @@ export type StreamHandlers = {
   onTimersChanged: (payload: TimersPayload) => void;
   onTimerFired: (timer: TimerItem) => void;
   onNotification: (item: NotificationItem) => void;
+  onApprovalsChanged?: () => void;
+  onIncidentsChanged?: () => void;
   onGenericEvent?: (eventName: string) => void;
 };
 
@@ -280,6 +300,10 @@ export async function streamCompanion(
             } catch {
               // ignore malformed payload
             }
+          } else if (name === "approvals_changed") {
+            handlers.onApprovalsChanged?.();
+          } else if (name === "incidents_changed") {
+            handlers.onIncidentsChanged?.();
           } else {
             handlers.onGenericEvent?.(name);
           }

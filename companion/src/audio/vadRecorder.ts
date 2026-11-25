@@ -1,11 +1,12 @@
-import { getAudioContext } from "./audioEngine";
+import { computeAudioBands, getAudioContext } from "./audioEngine";
+import type { AudioBands } from "../presence/types";
 
 export type CaptureOptions = {
   speechThreshold?: number;
   silenceAfterSpeechMs?: number;
   noSpeechTimeoutMs: number;
   maxUtteranceMs?: number;
-  onLevel?: (level: number) => void;
+  onLevel?: (level: number, bands?: AudioBands) => void;
   onSpeechStart?: () => void;
   signal?: AbortSignal;
 };
@@ -88,6 +89,8 @@ export function startUtteranceCapture(
     analyser.fftSize = 1024;
     sourceNode.connect(analyser);
     const timeData = new Uint8Array(analyser.fftSize);
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+    const bands: [number, number, number, number] = [0, 0, 0, 0];
 
     const startedAt = performance.now();
     let speechStarted = false;
@@ -107,7 +110,7 @@ export function startUtteranceCapture(
       } catch {
         // ignore
       }
-      opts.onLevel?.(0);
+      opts.onLevel?.(0, [0, 0, 0, 0]);
     };
 
     const finalize = (mode: "recorded" | "timeout" | "aborted") => {
@@ -159,13 +162,14 @@ export function startUtteranceCapture(
     const loop = () => {
       if (finalizing) return;
       analyser.getByteTimeDomainData(timeData);
+      analyser.getByteFrequencyData(freqData);
       let sum = 0;
       for (let i = 0; i < timeData.length; i++) {
         const v = (timeData[i] - 128) / 128;
         sum += v * v;
       }
       const rms = Math.sqrt(sum / timeData.length);
-      opts.onLevel?.(Math.min(1, rms * 4.0));
+      opts.onLevel?.(Math.min(1, rms * 4.0), computeAudioBands(freqData, bands));
 
       const now = performance.now();
       if (!speechStarted) {
