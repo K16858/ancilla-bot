@@ -11,7 +11,7 @@ from ancilla_bot.tools.search.base import SearchHit
 
 load_dotenv()
 
-DEFAULT_URL = os.getenv("SEARXNG_URL") or os.getenv("SEARXNG_BASE_URL", "")
+DEFAULT_URL = os.getenv("SEARXNG_URL", "")
 DEFAULT_TIMEOUT = float(os.getenv("SEARXNG_TIMEOUT", "10"))
 
 

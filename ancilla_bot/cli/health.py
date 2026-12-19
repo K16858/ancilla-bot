@@ -17,7 +17,7 @@ def core_url() -> str:
     raw = (os.getenv("ANCILLA_CORE_URL") or "").strip()
     if raw:
         return raw.rstrip("/")
-    host = os.getenv("ANCILLA_API_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    host = api_bind_host()
     if host in {"0.0.0.0", "::", "[::]"}:
         host = "127.0.0.1"
     port = int(os.getenv("ANCILLA_API_PORT", "8765"))
@@ -26,10 +26,7 @@ def core_url() -> str:
 
 def api_bind_host() -> str:
     """Core が listen するホスト。"""
-    bind = (os.getenv("ANCILLA_API_BIND_HOST") or "").strip()
-    if bind:
-        return bind
-    return os.getenv("ANCILLA_API_HOST", "127.0.0.1").strip() or "127.0.0.1"
+    return (os.getenv("ANCILLA_API_BIND_HOST") or "").strip() or "127.0.0.1"
 
 
 def check_bind_hosts(hosts: dict[str, str]) -> None:

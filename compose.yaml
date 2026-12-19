@@ -6,7 +6,7 @@ services:
     environment:
       # コンテナ内は 0.0.0.0 で待ち受ける。ホストへの公開は ports の bind アドレス（既定 127.0.0.1）で制限される
       ANCILLA_INSECURE_BIND: "1"
-      ANCILLA_API_HOST: 0.0.0.0
+      ANCILLA_API_BIND_HOST: 0.0.0.0
       ANCILLA_API_PORT: 8765
       ANCILLA_MCP_HTTP_HOST: 0.0.0.0
       ANCILLA_MCP_HTTP_PORT: 8767
