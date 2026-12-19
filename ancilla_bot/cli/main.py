@@ -177,7 +177,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Ancilla-Bot CLI")
     parser.add_argument("-v", "--verbose", action="store_true", help="DEBUG レベルでログを出力")
     parser.add_argument("--log-file", metavar="PATH", help="ログをファイルにも出力（例: data/logs/ancilla.log）")
-    parser.add_argument("-r", "--show-reasoning", action="store_true", help="thought とツール呼び出しを薄く表示")
     parser.add_argument("--version", action="store_true", help="バージョンを表示")
     subparsers = parser.add_subparsers(dest="command", help="サブコマンド")
 
