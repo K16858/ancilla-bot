@@ -11,6 +11,7 @@ import discord
 import httpx
 
 from ancilla_bot.notifications.pending_take import requeue_pending_jsonl_lines, take_pending_jsonl_lines
+from ancilla_bot.runtime.approval import parse_approval_command, request_core_approval
 
 MAX_RESPONSE_CHARS = 1900
 NOTIFY_POLL_INTERVAL = 30
@@ -33,6 +34,14 @@ def _get_api_url() -> str:
 
 def _get_cancel_url() -> str:
     return f"{_core_base()}/cancel"
+
+
+async def _handle_approval(text: str) -> str | None:
+    """approve / reject は Core に頼む（承認したツールは Core 内で動く）。承認コマンドでなければ None。"""
+    parsed = parse_approval_command(text)
+    if parsed is None:
+        return None
+    return await asyncio.to_thread(request_core_approval, *parsed, "discord")
 
 
 async def _request_cancel() -> bool:
@@ -234,9 +243,7 @@ def run_bot() -> None:
         images = await _download_images(message.attachments)
         if not text and not images:
             return
-        from ancilla_bot.runtime.approval import try_handle_approval_command
-
-        handled = try_handle_approval_command(text, "discord") if text else None
+        handled = await _handle_approval(text)
         if handled is not None:
             response = handled
         else:
