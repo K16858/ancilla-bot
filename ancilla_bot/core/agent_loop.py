@@ -4,6 +4,7 @@ AgentLoop
 
 import json
 import os
+import uuid
 from datetime import datetime
 from typing import Any, Callable, Final
 
@@ -30,7 +31,6 @@ from ancilla_bot.memory.conversation_store import is_system_event_content
 from ancilla_bot.memory.router import MemoryContext, retrieve_context
 from ancilla_bot.runtime.policy import gated_call
 from ancilla_bot.tools import TOOL_REGISTRY, build_tools_system_prompt
-from ancilla_bot.tracing import new_run_id, write_event
 
 VERIFY_ANSWER = os.getenv("ANCILLA_VERIFY_ANSWER", "true").strip().lower() in ("1", "true", "yes")
 VERIFY_ONLY_AFTER_TOOL = os.getenv("ANCILLA_VERIFY_ONLY_AFTER_TOOL", "true").strip().lower() in ("1", "true", "yes")
@@ -78,10 +78,8 @@ def _force_final_summary(
         _finish_run(run_id, status)
     except Exception as exc:
         logger.warning("force summary failed: {}", exc)
-        write_event(run_id, "run_failed", turn_index=turn_index, payload={"error": str(exc)})
         _finish_run(run_id, "failed", last_error=str(exc))
         answer = "処理を完了できませんでした。"
-    write_event(run_id, "final_answer", turn_index=turn_index, payload={"final_answer": answer})
     return answer, None
 
 
@@ -205,17 +203,7 @@ def _run_agent_loop_with_tools(
     parent_run_id: str | None,
     task_key: str = "",
 ) -> tuple[str, str | None]:
-    run_id = new_run_id()
-    write_event(
-        run_id,
-        "run_started",
-        payload={
-            "source": source,
-            "user_input": user_input,
-            "has_images": bool(images),
-            "parent_run_id": parent_run_id,
-        },
-    )
+    run_id = uuid.uuid4().hex
     create_agent_run(run_id, source=source, user_input=user_input, parent_run_id=parent_run_id)
     history = list(conversation_history or [])
     messages: list[dict[str, Any]] = [
@@ -301,12 +289,6 @@ def continue_after_approval(
             observation=result,
             error=result if step_status != "tool_succeeded" else "",
         )
-        write_event(
-            run_id,
-            step_status,
-            turn_index=turn,
-            payload={"action": tool_name, "result": result, "approved": True},
-        )
 
         tool_content = result
         observation = f"Observation: {result}"
@@ -362,11 +344,9 @@ def _agent_loop_turns(
 
     for turn in range(start_turn, effective_max_turns):
         if is_cancelled():
-            write_event(run_id, "run_cancelled", turn_index=turn)
             _finish_run(run_id, "cancelled")
             return "処理をキャンセルしました。", None
         if is_suspended():
-            write_event(run_id, "run_suspended", turn_index=turn)
             _finish_run(run_id, "suspended")
             from ancilla_bot.core.execution import get_runtime
 
@@ -380,11 +360,9 @@ def _agent_loop_turns(
             parsed_result = tool_caller.call(messages, images=send_images)
         except Exception as e:
             if is_cancelled():
-                write_event(run_id, "run_cancelled", turn_index=turn)
                 _finish_run(run_id, "cancelled")
                 return "処理をキャンセルしました。", None
             if is_suspended():
-                write_event(run_id, "run_suspended", turn_index=turn)
                 _finish_run(run_id, "suspended")
                 from ancilla_bot.core.execution import get_runtime
 
@@ -392,8 +370,7 @@ def _agent_loop_turns(
                 return SUSPENDED_REPLY, None
             kind, user_message = describe_llm_error(e)
             logger.warning("tool caller failed ({}): {} ", kind, e)
-            write_event(run_id, "run_failed", turn_index=turn, payload={"error": str(e), "kind": kind})
-            _finish_run(run_id, "failed", last_error=str(e))
+            _finish_run(run_id, "failed", last_error=f"[{kind}] {e}")
             return user_message, None
 
         raw = parsed_result.raw
@@ -405,17 +382,6 @@ def _agent_loop_turns(
             action=parsed_result.action,
             action_input=parsed_result.action_input,
         )
-        write_event(
-            run_id,
-            "llm_responded",
-            turn_index=turn,
-            payload={
-                "thought": parsed_result.thought,
-                "action": parsed_result.action,
-                "action_input": parsed_result.action_input,
-                "has_final_answer": bool(parsed_result.final_answer),
-            },
-        )
         logger.debug("LLM raw={}", (raw or "")[:500] + "..." if len(raw or "") > 500 else raw)
         if (
             not (raw or "").strip()
@@ -423,7 +389,6 @@ def _agent_loop_turns(
             and not (parsed_result.final_answer or "").strip()
         ):
             logger.warning("LLM returned empty response")
-            write_event(run_id, "run_failed", turn_index=turn, payload={"error": "empty LLM response"})
             complete_agent_run_step(step_id, "failed", error="empty LLM response")
             _finish_run(run_id, "failed", last_error="empty LLM response")
             return (
@@ -438,12 +403,6 @@ def _agent_loop_turns(
                     "final_answer (after retry) returned len={}",
                     len(user_answer),
                 )
-                write_event(
-                    run_id,
-                    "final_answer",
-                    turn_index=turn,
-                    payload={"final_answer": user_answer},
-                )
                 complete_agent_run_step(step_id, "completed", observation=user_answer)
                 _finish_run(run_id, "completed", completed=True)
                 return user_answer, parsed_result.emotion
@@ -453,12 +412,6 @@ def _agent_loop_turns(
                 and (not VERIFY_ONLY_AFTER_TOOL or turn >= 1)
             )
             if do_verify and not verify_answer(user_input, user_answer):
-                write_event(
-                    run_id,
-                    "verification_failed",
-                    turn_index=turn,
-                    payload={"final_answer": user_answer},
-                )
                 complete_agent_run_step(step_id, "verification_failed", observation=user_answer)
                 messages.append(parsed_result.assistant_message)
                 messages.append({"role": "user", "content": RETRY_USER_MESSAGE})
@@ -467,12 +420,6 @@ def _agent_loop_turns(
             if on_turn is not None:
                 on_turn(parsed_result.thought, None, None, None)
             logger.info("final_answer returned len={}", len(user_answer))
-            write_event(
-                run_id,
-                "final_answer",
-                turn_index=turn,
-                payload={"final_answer": user_answer},
-            )
             complete_agent_run_step(step_id, "completed", observation=user_answer)
             _finish_run(run_id, "completed", completed=True)
             return user_answer, parsed_result.emotion
@@ -483,12 +430,6 @@ def _agent_loop_turns(
             if not user_answer:
                 user_answer = (parsed_result.thought or "").strip()
             logger.info("finish returned len={}", len(user_answer))
-            write_event(
-                run_id,
-                "final_answer",
-                turn_index=turn,
-                payload={"final_answer": user_answer},
-            )
             complete_agent_run_step(step_id, "completed", observation=user_answer)
             _finish_run(run_id, "completed", completed=True)
             return user_answer, parsed_result.emotion
@@ -501,12 +442,6 @@ def _agent_loop_turns(
                 if call_key == prev_call:
                     repeats += 1
                     logger.warning("repeated tool call action={} (#{})", parsed_result.action, repeats)
-                    write_event(
-                        run_id,
-                        "repeated_call",
-                        turn_index=turn,
-                        payload={"action": parsed_result.action, "count": repeats},
-                    )
                     complete_agent_run_step(step_id, "repeated_call", error=_REPEATED_CALL_WARNING)
                     if repeats >= 2:  # 警告を無視してまた繰り返した
                         return _force_final_summary(run_id, messages, turn, "repeated")
@@ -517,12 +452,6 @@ def _agent_loop_turns(
                     continue
                 prev_call = call_key
             logger.info("tool_call action={} args={}", parsed_result.action, args)
-            write_event(
-                run_id,
-                "tool_called",
-                turn_index=turn,
-                payload={"action": parsed_result.action, "action_input": args},
-            )
             append_audit_log(parsed_result.action, str(args))
             try:
                 step_status, result = gated_call(parsed_result.action, func, args)
@@ -531,12 +460,6 @@ def _agent_loop_turns(
 
                     complete_agent_run_step(
                         step_id, step_status, observation=result, error=result
-                    )
-                    write_event(
-                        run_id,
-                        step_status,
-                        turn_index=turn,
-                        payload={"action": parsed_result.action, "result": result},
                     )
                     msg = save_pending_approval(
                         run_id=run_id,
@@ -558,12 +481,6 @@ def _agent_loop_turns(
                 summary = result[:SUMMARY_MAX_LEN] + "..." if len(result) > SUMMARY_MAX_LEN else result
                 logger.info("tool_result status={} summary={!r}", step_status, summary)
                 logger.debug("tool_result full observation={!r}", observation[:500])
-                write_event(
-                    run_id,
-                    step_status,
-                    turn_index=turn,
-                    payload={"action": parsed_result.action, "result": result},
-                )
                 if step_status == "tool_succeeded":
                     complete_agent_run_step(step_id, step_status, observation=result)
                 else:
@@ -581,12 +498,6 @@ def _agent_loop_turns(
                 from ancilla_bot.skills.evolution import note_tool_failure
 
                 note_tool_failure()
-                write_event(
-                    run_id,
-                    "tool_failed",
-                    turn_index=turn,
-                    payload={"action": parsed_result.action, "error": str(e)},
-                )
                 complete_agent_run_step(step_id, "tool_failed", error=str(e))
             args_table = (parsed_result.action_input or {}).get("table", "")
             if parsed_result.action == "manage_state" and args_table == "agent_tasks":
@@ -605,12 +516,6 @@ def _agent_loop_turns(
                 tool_content = f"Unknown tool: {parsed_result.action}"
                 observation = f"Observation: {tool_content}"
                 logger.warning("unknown tool action={}", parsed_result.action)
-                write_event(
-                    run_id,
-                    "tool_failed",
-                    turn_index=turn,
-                    payload={"action": parsed_result.action, "error": tool_content},
-                )
                 from ancilla_bot.skills.evolution import note_tool_failure
 
                 note_tool_failure()
@@ -634,5 +539,4 @@ def _agent_loop_turns(
                 messages.append({"role": "user", "content": NATIVE_MISSING_ACTION_MESSAGE})
 
     logger.warning("max turns ({}) reached, forcing final answer", effective_max_turns)
-    write_event(run_id, "max_turns_reached", turn_index=effective_max_turns)
     return _force_final_summary(run_id, messages, effective_max_turns, "max_turns")

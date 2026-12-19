@@ -143,7 +143,7 @@ def test_caller_exception_returns_llm_error_message_and_fails_run(monkeypatch):
 
     assert out == (describe_llm_error(err)[1], None)
     run, steps = _only_run()
-    assert run["status"] == "failed" and run["last_error"] == "boom"
+    assert run["status"] == "failed" and run["last_error"] == "[parse] boom"
     assert steps == []
 
 

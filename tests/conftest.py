@@ -30,7 +30,6 @@ def _redirect(mp: pytest.MonkeyPatch, base: Path) -> None:
         "ANCILLA_PERSONAL_MODEL_PATH": base / "personal_model.yaml",
     }.items():
         mp.setenv(k, str(v))
-    import ancilla_bot.tracing.store  # noqa: F401  (TRACE_DIR は固定値)
 
     for mod, attr, val in [
         ("ancilla_bot.heartbeat.db", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
@@ -39,7 +38,6 @@ def _redirect(mp: pytest.MonkeyPatch, base: Path) -> None:
         ("ancilla_bot.discord_bot", "NOTIFICATIONS_DIR", base / "notifications"),
         ("ancilla_bot.slack_bot", "NOTIFICATIONS_DIR", base / "notifications"),
         ("ancilla_bot.personal_model", "DEFAULT_PATH", base / "personal_model.yaml"),
-        ("ancilla_bot.tracing.store", "TRACE_DIR", base / "traces"),
     ]:
         if mod in sys.modules:
             mp.setattr(sys.modules[mod], attr, val)
