@@ -84,7 +84,7 @@ ancilla api token create webui --role read # ブラウザのログイン画面�
 - 配信元は `ANCILLA_WEBUI_DIR`（既定 `<ANCILLA_ROOT>/webui/dist`）。未ビルドなら `/ui/` は 404 でビルド手順を返す。
 - トークンは localStorage に保存。「ログアウト」で消える。401 でもログイン画面に戻る。
 - 開発: `cd webui && npm run dev`（Vite、`/api` は `http://127.0.0.1:8765` へプロキシ）。
-- 画面: 概要 / Host / Service / Incident / Node / 承認。
+- 画面: 機能（最初のページ。`ancilla doctor` と同じ検査）/ HomeLab（概要）/ Host / Service / Incident / Node / 承認。HomeLab を設定していなくても、ログインと機能のページは使える。
 
 ## Companion（`/companion`）
 

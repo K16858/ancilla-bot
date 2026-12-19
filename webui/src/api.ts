@@ -74,6 +74,7 @@ export async function stream(
 }
 
 // ---- 型（API の返す形。必要な所だけ） ----
+export type Feature = { id: string; label: string; ok: boolean; detail: string; next: string | null; optional: boolean };
 export type Evidence = { source: string; freshness: string; observed_at: string | null; values: unknown };
 export type Status = { id: string; type: string; state: string; flags: string[]; evidence: Evidence[]; mismatches: string[] };
 export type Host = {

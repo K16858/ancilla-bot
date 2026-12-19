@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Unauthorized, clearToken, get, getToken, post, setToken, stream,
-  type Approval, type Conn, type Evidence, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Service, type Summary,
+  type Approval, type Conn, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Service, type Summary,
 } from "./api";
 
 type Ctx = { rev: number; now: number; logout: () => void };
@@ -136,6 +136,55 @@ function Back({ to, label }: { to: string; label: string }) {
 }
 
 // ---- 画面 ----
+
+function FeatureState({ f }: { f: Feature }) {
+  if (f.ok) return <span className="badge s-healthy"><span aria-hidden="true">✓ </span>設定済み</span>;
+  if (f.optional) return <span className="badge s-unknown"><span aria-hidden="true">– </span>未設定（任意）</span>;
+  return <span className="badge s-unhealthy"><span aria-hidden="true">✗ </span>要対応</span>;
+}
+
+/** Core が LLM サーバーなどに問い合わせる検査なので、SSE の更新では取り直さず、開いたときと「再確認」だけ取る。 */
+function Features() {
+  const { logout } = useContext(Ctx);
+  const [tick, setTick] = useState(0);
+  const [state, setState] = useState<{ data?: Feature[]; error?: string }>({});
+  useEffect(() => {
+    const ac = new AbortController();
+    get<Feature[]>("/features", ac.signal)
+      .then((data) => setState({ data }))
+      .catch((e) => {
+        if (ac.signal.aborted) return;
+        if (e instanceof Unauthorized) logout();
+        else setState((s) => ({ data: s.data, error: String(e.message ?? e) }));
+      });
+    return () => ac.abort();
+  }, [tick, logout]);
+  return (
+    <>
+      <p className="dim"><code>ancilla doctor</code> と同じ検査です。任意の項目は、使わないなら未設定のままで構いません。</p>
+      <p><button type="button" onClick={() => setTick((x) => x + 1)}>再確認</button></p>
+      <Async r={state}>
+        {(fs) => {
+          const rank = (f: Feature) => (!f.ok && !f.optional ? 0 : 1);
+          const rows = [...fs].sort((a, b) => rank(a) - rank(b));
+          return (
+            <table>
+              <thead><tr><th>項目</th><th>状態</th><th>詳細</th><th>直し方</th></tr></thead>
+              <tbody>
+                {rows.map((f) => (
+                  <tr key={f.id}>
+                    <td>{f.label}</td><td><FeatureState f={f} /></td><td>{f.detail}</td>
+                    <td>{!f.ok && f.next ? <code>{f.next}</code> : "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          );
+        }}
+      </Async>
+    </>
+  );
+}
 
 function Overview() {
   const r = useGet<Summary>("/summary");
@@ -472,7 +521,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-const NAV: [string, string][] = [["", "概要"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"]];
+const NAV: [string, string][] = [["", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"]];
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
 };
@@ -522,8 +571,9 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "incidents") view = id ? <IncidentView id={id} /> : <IncidentList />;
   else if (kind === "nodes") view = <Nodes />;
   else if (kind === "approvals") view = <Approvals me={me} onResult={() => setRev((x) => x + 1)} />;
-  else view = <Overview />;
-  const title = NAV.find(([k]) => k === kind)?.[1] ?? "概要";
+  else if (kind === "homelab") view = <Overview />;
+  else view = <Features />;
+  const title = NAV.find(([k]) => k === kind)?.[1] ?? "機能";
 
   return (
     <Ctx.Provider value={{ rev, now, logout }}>
