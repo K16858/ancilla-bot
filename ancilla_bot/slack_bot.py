@@ -23,6 +23,7 @@ import httpx
 from slack_bolt import App
 
 from ancilla_bot.notifications.pending_take import requeue_pending_jsonl_lines, take_pending_jsonl_lines
+from ancilla_bot.runtime.approval import parse_approval_command, request_core_approval
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 MAX_RESPONSE_CHARS = 3000
@@ -40,6 +41,12 @@ def _core_base() -> str:
 
 def _get_api_url() -> str:
     return f"{_core_base()}/chat"
+
+
+def _handle_approval(text: str) -> str | None:
+    """approve / reject は Core に頼む（承認したツールは Core 内で動く）。承認コマンドでなければ None。"""
+    parsed = parse_approval_command(text)
+    return None if parsed is None else request_core_approval(*parsed, "slack")
 
 
 def _call_daemon(message: str, images: list[str] | None = None) -> str:
@@ -164,9 +171,7 @@ def run_bot() -> None:
         images = _download_images(files, bot_token) if files else []
         if not text and not images:
             return
-        from ancilla_bot.runtime.approval import try_handle_approval_command
-
-        handled = try_handle_approval_command(text, "slack") if text else None
+        handled = _handle_approval(text)
         response = handled if handled is not None else _call_daemon(text, images if images else None)
         if not (response or "").strip():
             return
