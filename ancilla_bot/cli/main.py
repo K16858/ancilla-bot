@@ -13,10 +13,7 @@ from dotenv import load_dotenv
 
 from ancilla_bot.core.agent_loop import is_exit_command
 from ancilla_bot.core.daemon import (
-    _build_resume_prompt,
     _clip,
-    _max_history_chars,
-    _process_message_core,
     run_core,
 )
 from ancilla_bot.heartbeat.db import (
@@ -24,7 +21,6 @@ from ancilla_bot.heartbeat.db import (
     list_agent_run_steps,
     list_agent_runs,
 )
-from ancilla_bot.memory.conversation_store import load_active_history
 from ancilla_bot.utils.logging_config import init_logging
 
 load_dotenv()
@@ -128,23 +124,6 @@ def _run_trace(args: argparse.Namespace) -> None:
         )
 
 
-def _run_resume(args: argparse.Namespace) -> None:
-    run = get_agent_run(args.run_id)
-    if run is None:
-        print(f"agent_run not found: {args.run_id}")
-        return
-    history = load_active_history()
-    response = _process_message_core(
-        _build_resume_prompt(run, list_agent_run_steps(args.run_id)),
-        history,
-        max_chars=_max_history_chars(),
-        on_turn=None,
-        source="resume",
-        parent_run_id=args.run_id,
-    )
-    print(response)
-
-
 def _run_mcp_stdio(args: argparse.Namespace) -> None:
     level = "DEBUG" if args.verbose else os.getenv("ANCILLA_LOG_LEVEL", "INFO")
     log_file = args.log_file or os.getenv("ANCILLA_LOG_FILE") or None
@@ -242,8 +221,6 @@ def main() -> int:
     runs_parser.add_argument("--limit", type=int, default=20)
     trace_parser = subparsers.add_parser("trace", help="agent_run のステップを表示")
     trace_parser.add_argument("run_id")
-    resume_parser = subparsers.add_parser("resume", help="agent_run を再開")
-    resume_parser.add_argument("run_id")
     approve_parser = subparsers.add_parser("approve", help="承認待ちの tool call を実行して同一 run を続行")
     approve_parser.add_argument("run_id")
     reject_parser = subparsers.add_parser("reject", help="承認待ちの tool call を拒否して run を終了")
@@ -416,9 +393,6 @@ def main() -> int:
         return 0
     if args.command == "trace":
         _run_trace(args)
-        return 0
-    if args.command == "resume":
-        _run_resume(args)
         return 0
     if args.command in ("approve", "reject"):  # 承認したツールは Core 内で動かす（ローカル実行しない）
         from ancilla_bot.runtime.approval import request_core_approval

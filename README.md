@@ -117,7 +117,6 @@ ancilla persona list                  # List personas (* marks active)
 ancilla persona use <name>            # Switch active persona (general / researcher / developer / operator)
 ancilla runs                          # List recent agent runs
 ancilla trace <run_id>                # Inspect step-by-step execution trace
-ancilla resume <run_id>               # Resume an agent run
 ancilla approve <run_id>              # Approve a pending tool call
 ancilla reject <run_id>               # Reject a pending tool call
 ancilla timer list                    # List active/firing second-precision timers
