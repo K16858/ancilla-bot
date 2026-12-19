@@ -7,140 +7,27 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from typing import Any
 
 import httpx
 from dotenv import load_dotenv
 
 from ancilla_bot.core.agent_loop import is_exit_command
 from ancilla_bot.core.daemon import (
-    PENDING_MESSAGES,
     _build_resume_prompt,
     _clip,
-    _handle_message,
     _max_history_chars,
     _process_message_core,
     run_core,
 )
-from ancilla_bot.core.execution import ConversationBusy, AgentRuntime, get_runtime
 from ancilla_bot.heartbeat.db import (
     get_agent_run,
     list_agent_run_steps,
     list_agent_runs,
 )
-from ancilla_bot.memory.conversation_store import load_active_history, save_active_history
+from ancilla_bot.memory.conversation_store import load_active_history
 from ancilla_bot.utils.logging_config import init_logging
 
 load_dotenv()
-
-REASONING_THOUGHT_MAX = 200
-REASONING_OBSERVATION_MAX = 100
-DIM = "\033[2m"
-RESET = "\033[0m"
-
-# メッセージ待ち行列
-PENDING_MESSAGES: list[dict[str, Any]] = []
-
-
-def _reasoning_line(text: str, dim: bool) -> str:
-    if dim and sys.stderr.isatty():
-        return f"{DIM}{text}{RESET}"
-    return text
-
-
-def _print_reasoning(
-    thought: str,
-    action: str | None,
-    action_input: dict[str, Any] | None,
-    observation: str | None,
-) -> None:
-    dim = True
-    t = (thought or "")[:REASONING_THOUGHT_MAX]
-    if len(thought or "") > REASONING_THOUGHT_MAX:
-        t += "..."
-    if t:
-        print(_reasoning_line(f"  thought: {t}", dim))
-    if action is not None:
-        args_str = str(action_input or {})[:80]
-        if len(str(action_input or {})) > 80:
-            args_str += "..."
-        line = f"  action: {action} ({args_str})"
-        if observation:
-            obs = observation.replace("Observation: ", "", 1)[:REASONING_OBSERVATION_MAX]
-            if len(observation) > REASONING_OBSERVATION_MAX + 12:
-                obs += "..."
-            line += f" → Observation: {obs}"
-        print(_reasoning_line(line, dim))
-
-
-
-def _run_repl(
-    args: argparse.Namespace,
-    *,
-    agent_runtime: AgentRuntime | None = None,
-    conversation_history: list[dict[str, str]] | None = None,
-) -> None:
-    level = "DEBUG" if args.verbose else os.getenv("ANCILLA_LOG_LEVEL", "INFO")
-    log_file = args.log_file or os.getenv("ANCILLA_LOG_FILE") or None
-    init_logging(level=level, log_file=log_file)
-
-    print("Ancilla CLI を起動しました。終了するには 'exit', 'quit', ':q' のいずれかを入力してください。")
-    history = conversation_history if conversation_history is not None else load_active_history()
-    on_turn = _print_reasoning if args.show_reasoning else None
-
-    try:
-        while True:
-            while PENDING_MESSAGES:
-                runtime = agent_runtime or get_runtime()
-                if runtime.current_kind() == "interactive":
-                    break
-                pending = PENDING_MESSAGES.pop(0)
-                pending_input = (pending.get("input") or "").strip()
-                pending_images = pending.get("images")
-                if not pending_input and not pending_images:
-                    continue
-                try:
-                    response = _handle_message(
-                        pending_input,
-                        history,
-                        agent_runtime,
-                        _max_history_chars(),
-                        on_turn,
-                        pending_images,
-                        source=str(pending.get("source") or "queued"),
-                    )
-                except ConversationBusy:
-                    break
-                if response:
-                    print(f"Ancilla (queued): {response}")
-
-            try:
-                user_input = input("Ancilla CLI > ")
-            except (EOFError, KeyboardInterrupt):
-                print("\n終了します。")
-                break
-
-            if is_exit_command(user_input):
-                print("終了コマンドが入力されたため、REPL を終了します。")
-                break
-
-            try:
-                response = _handle_message(
-                    user_input,
-                    history,
-                    agent_runtime,
-                    _max_history_chars(),
-                    on_turn,
-                    source="repl",
-                )
-            except ConversationBusy:
-                continue
-            if response:
-                print(f"Ancilla: {response}")
-    finally:
-        if conversation_history is None:
-            save_active_history(history)
-
 
 def _run_client(args: argparse.Namespace) -> int:
     from ancilla_bot.cli.health import check_health, display_endpoint
@@ -205,7 +92,7 @@ def run_core_worker(args: argparse.Namespace) -> int:
     log_file = getattr(args, "log_file", None) or os.getenv("ANCILLA_LOG_FILE")
     init_logging(level=level, log_file=log_file)
     args.no_repl = True
-    run_core(args, _run_repl)
+    run_core(args)
     return 0
 
 
@@ -215,7 +102,7 @@ def run_core_foreground(args: argparse.Namespace) -> int:
     log_file = getattr(args, "log_file", None) or os.getenv("ANCILLA_LOG_FILE")
     init_logging(level=level, log_file=log_file)
     args.no_repl = True
-    run_core(args, _run_repl)
+    run_core(args)
     return 0
 
 

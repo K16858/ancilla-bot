@@ -223,7 +223,7 @@ def _build_resume_prompt(run: dict[str, Any], steps: list[dict[str, Any]]) -> st
     return "\n".join(lines)
 
 
-def run_core(args: argparse.Namespace, repl: Any = None) -> None:
+def run_core(args: argparse.Namespace) -> None:
     runtime = get_runtime()
     stop = threading.Event()
     conversation_history = load_active_history()
@@ -471,12 +471,9 @@ def run_core(args: argparse.Namespace, repl: Any = None) -> None:
 
     signal.signal(signal.SIGTERM, _request_resident_stop)
     try:
-        if args.no_repl or repl is None:
-            logger.info("resident mode started without REPL")
-            while not stop.wait(1):
-                pass
-        else:
-            repl(args, agent_runtime=runtime, conversation_history=conversation_history)
+        logger.info("resident mode started without REPL")
+        while not stop.wait(1):
+            pass
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
         save_active_history(conversation_history)
