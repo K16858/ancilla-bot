@@ -171,5 +171,6 @@ cd ../companion && npm ci && npm run build
 - [`.mcp.json.example`](.mcp.json.example) — Sample MCP server & plugin configuration
 - [`docs/homelab.md`](docs/homelab.md) — HomeLab monitoring, nodes, and self-healing guide _(Japanese)_
 - [`docs/routines.md`](docs/routines.md) — Routines and the morning brief _(Japanese)_
+- [`docs/models.md`](docs/models.md) — Reference model, tool modes, and measuring a model on your machine _(Japanese)_
 - [`docs/client_api.md`](docs/client_api.md) — Client HTTP/SSE API (`/api/v1`) and WebUI reference _(Japanese)_
 - [`docs/ws_client_api.md`](docs/ws_client_api.md) — Edge WebSocket protocol specification _(Japanese)_
