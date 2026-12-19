@@ -8,7 +8,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
 
 ## Features
 
-- **Flexible LLM Backends**: Supports [Ollama](https://ollama.com/) (default) and OpenAI-compatible APIs (`LLM_PROVIDER=openai`), with independent chat/embedding provider configuration and both JSON-schema constrained (`gbnf`) and native (`native`) tool-calling modes.
+- **Flexible LLM Backends**: Supports [Ollama](https://ollama.com/) (default) and OpenAI-compatible APIs (`LLM_PROVIDER=openai`), with independent chat/embedding provider configuration and native tool calling (the server and model must support tool calling).
 - **Multi-Channel Interfaces**:
   - Interactive CLI (`ancilla`) attached to the background Core daemon
   - Owner-restricted Discord and Slack (Socket Mode) bots
@@ -170,5 +170,5 @@ cd ../companion && npm ci && npm run build
 - [`.mcp.json.example`](.mcp.json.example) — Sample MCP server & plugin configuration
 - [`docs/homelab.md`](docs/homelab.md) — HomeLab monitoring, nodes, and self-healing guide _(Japanese)_
 - [`docs/routines.md`](docs/routines.md) — Routines and the morning brief _(Japanese)_
-- [`docs/models.md`](docs/models.md) — Reference model, tool modes, and measuring a model on your machine _(Japanese)_
+- [`docs/models.md`](docs/models.md) — Reference model, tool-calling requirement, and measuring a model on your machine _(Japanese)_
 - [`docs/client_api.md`](docs/client_api.md) — Client HTTP/SSE API (`/api/v1`) and WebUI reference _(Japanese)_
