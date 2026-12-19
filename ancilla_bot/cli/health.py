@@ -9,6 +9,8 @@ import time
 import httpx
 from loguru import logger
 
+from ancilla_bot.llm.openai_client import _auth_headers
+
 
 def core_url() -> str:
     """Client/Adapter が接続する Core URL。"""
@@ -113,7 +115,7 @@ def openai_models(base_url: str | None = None, *, timeout: float = 3.0) -> list[
         return None
     try:
         with httpx.Client(timeout=timeout) as client:
-            resp = client.get(f"{base}/v1/models")
+            resp = client.get(f"{base}/v1/models", headers=_auth_headers())
             if resp.status_code != 200:
                 return None
             return [str(m.get("id")) for m in (resp.json().get("data") or []) if m.get("id")]

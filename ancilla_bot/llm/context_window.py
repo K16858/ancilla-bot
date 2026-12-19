@@ -37,9 +37,12 @@ def _fetch_n_ctx_openai() -> int | None:
     if not base:
         return None
     timeout = float(os.getenv("LLM_TIMEOUT") or os.getenv("OLLAMA_TIMEOUT", "10"))
+    from ancilla_bot.llm.openai_client import _auth_headers
+
+    headers = _auth_headers()
     with httpx.Client(timeout=min(timeout, 15.0)) as client:
         try:
-            resp = client.get(f"{base}/props")
+            resp = client.get(f"{base}/props", headers=headers)
             if resp.status_code == 200:
                 data = resp.json()
                 n_ctx = (data.get("default_generation_settings") or {}).get("n_ctx")
@@ -47,7 +50,7 @@ def _fetch_n_ctx_openai() -> int | None:
                     return n_ctx
         except Exception:
             pass
-        resp = client.get(f"{base}/v1/models")
+        resp = client.get(f"{base}/v1/models", headers=headers)
         resp.raise_for_status()
         data = resp.json()
         models = data.get("data") or []
