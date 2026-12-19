@@ -15,7 +15,7 @@ ancilla api token list
 - DB には SHA-256 hash のみ保存。
 - 従来のエンドポイント（`/chat` `/cancel` `/health`）はループバックからは認証なし。
   ループバック外からは `operate` トークンが必要（無ければ 403）。
-  そのため API を `ANCILLA_API_BIND_HOST=0.0.0.0` 等で公開しても `ANCILLA_INSECURE_BIND` は不要（MCP HTTP / WS / Node の平文 ws は従来どおり必要）。
+  そのため API を `ANCILLA_API_BIND_HOST=0.0.0.0` 等で公開しても `ANCILLA_INSECURE_BIND` は不要（MCP HTTP / Node の平文 ws は従来どおり必要）。
 
 ## 参照（role: read、JSON）
 

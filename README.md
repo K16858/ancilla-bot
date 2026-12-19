@@ -13,7 +13,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
   - Interactive CLI (`ancilla`) attached to the background Core daemon
   - Owner-restricted Discord and Slack (Socket Mode) bots
   - Built-in React/Vite WebUI (`/ui/`), PWA Companion Mode (`/companion/`), and REST/SSE Client API (`/api/v1`)
-  - Edge WebSocket server (`ws://127.0.0.1:8766`) and Companion Voice APIs (`/api/v1/voice/stt`, `/api/v1/voice/tts`) using optional `faster-whisper-server` (STT) and `Coeiroink` (TTS)
+  - Companion Voice APIs (`/api/v1/voice/stt`, `/api/v1/voice/tts`) using optional `faster-whisper-server` (STT) and `Coeiroink` (TTS)
   - Second-precision timers (`ancilla timer` / `/api/v1/timers`) with real-time SSE alerts and notification event broadcast
   - Routines: recurring background jobs (daily / weekly / interval) created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template
   - MCP support as both client (`mcp.json`, including bundled `prometheus` and `wazuh` plugins) and server (`ancilla mcp` stdio & `/mcp` Streamable HTTP)
@@ -139,7 +139,7 @@ cp .env.docker.example .env
 docker compose up -d --build
 ```
 
-The container builds both the WebUI and Companion bundles into the image, runs Core via `ancilla run --no-repl`, mounts `./workspace` and `./data`, and connects to Ollama on the host via `http://host.docker.internal:11434`. Ports `8765`, `8766`, and `8767` are bound to `127.0.0.1` by default.
+The container builds both the WebUI and Companion bundles into the image, runs Core via `ancilla run --no-repl`, mounts `./workspace` and `./data`, and connects to Ollama on the host via `http://host.docker.internal:11434`. Ports `8765` and `8767` are bound to `127.0.0.1` by default.
 
 ## Configuration & Ports
 
@@ -147,7 +147,6 @@ The container builds both the WebUI and Companion bundles into the image, runs C
 - Prompts & workspace files: `ancilla install core` initializes `.env`, `data/prompts/CHARACTER.md` (from `data/prompts/CHARACTER.md.example`), and the runtime workspace (`data/home/workspace/`, seeded from `workspace/` with `AGENT.md`, `AGENT.native.md`, `USER.md`, and `NOTE.md`). Note that the default prompt templates instruct Ancilla to respond in Japanese—edit `CHARACTER.md` and `AGENT.md` / `AGENT.native.md` to change the language or style.
 - Default ports (all bound to `127.0.0.1` unless overridden):
   - `8765` — HTTP API (`/health`, `/chat`, `/cancel`, `/api/v1/...`), WebUI (`/ui/`), and Companion (`/companion/`)
-  - `8766` — Edge WebSocket server
   - `8767` — MCP Streamable HTTP server (`/mcp`)
   - `8768` — HomeLab Node WebSocket server (supports `wss://` via `ANCILLA_NODE_TLS_CERT` / `ANCILLA_NODE_TLS_KEY`)
 - Binding unauthenticated or plaintext endpoints (`WS`, `MCP HTTP`, or non-TLS `NODE`) to non-loopback interfaces requires `ANCILLA_INSECURE_BIND=1`. (`/api/v1/...` and non-loopback HTTP API requests are token-gated via `ancilla api token`).
@@ -173,4 +172,3 @@ cd ../companion && npm ci && npm run build
 - [`docs/routines.md`](docs/routines.md) — Routines and the morning brief _(Japanese)_
 - [`docs/models.md`](docs/models.md) — Reference model, tool modes, and measuring a model on your machine _(Japanese)_
 - [`docs/client_api.md`](docs/client_api.md) — Client HTTP/SSE API (`/api/v1`) and WebUI reference _(Japanese)_
-- [`docs/ws_client_api.md`](docs/ws_client_api.md) — Edge WebSocket protocol specification _(Japanese)_

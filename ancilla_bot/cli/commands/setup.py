@@ -388,9 +388,6 @@ def _setup_api() -> int:
     v = _prompt("ANCILLA_API_PORT", before.get("ANCILLA_API_PORT"), fallback="8765")
     if v is not None:
         updates["ANCILLA_API_PORT"] = v
-    v = _prompt("ANCILLA_WS_PORT", before.get("ANCILLA_WS_PORT"), fallback="8766")
-    if v is not None:
-        updates["ANCILLA_WS_PORT"] = v
     v = _prompt("ANCILLA_INSTANCE_NAME", before.get("ANCILLA_INSTANCE_NAME"))
     if v is not None:
         updates["ANCILLA_INSTANCE_NAME"] = v
@@ -463,7 +460,6 @@ _SHOW_KEYS = [
     "SEARXNG_USER",
     "ANCILLA_API_BIND_HOST",
     "ANCILLA_API_PORT",
-    "ANCILLA_WS_PORT",
     "ANCILLA_CORE_URL",
     "ANCILLA_INSTANCE_NAME",
     "ANCILLA_SANDBOX",

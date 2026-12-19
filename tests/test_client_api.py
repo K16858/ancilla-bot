@@ -182,8 +182,8 @@ def test_legacy_gating(api, monkeypatch):
 
 def test_bind_guard_keeps_ws_and_mcp(monkeypatch):
     monkeypatch.delenv("ANCILLA_INSECURE_BIND", raising=False)
-    check_bind_hosts({"MCP_HTTP": "127.0.0.1", "WS": "127.0.0.1"})  # API はガード対象に含めない
-    for name in ("WS", "MCP_HTTP"):
+    check_bind_hosts({"MCP_HTTP": "127.0.0.1", "OTHER": "127.0.0.1"})  # API はガード対象に含めない
+    for name in ("OTHER", "MCP_HTTP"):
         with pytest.raises(SystemExit):
             check_bind_hosts({name: "0.0.0.0"})
 
