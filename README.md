@@ -15,6 +15,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
   - Built-in React/Vite WebUI (`/ui/`), PWA Companion Mode (`/companion/`), and REST/SSE Client API (`/api/v1`)
   - Edge WebSocket server (`ws://127.0.0.1:8766`) and Companion Voice APIs (`/api/v1/voice/stt`, `/api/v1/voice/tts`) using optional `faster-whisper-server` (STT) and `Coeiroink` (TTS)
   - Second-precision timers (`ancilla timer` / `/api/v1/timers`) with real-time SSE alerts and notification event broadcast
+  - Routines: recurring background jobs (daily / weekly / interval) created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template
   - MCP support as both client (`mcp.json`, including bundled `prometheus` and `wazuh` plugins) and server (`ancilla mcp` stdio & `/mcp` Streamable HTTP)
 - **Persistent Memory & Customization**: SQLite-backed tasks, reminders, scoped memories, procedures, and artifacts; rolling history compression and daily conversation summarization; optional ChromaDB vector RAG; customizable prompts (`CHARACTER.md`, `AGENT.md`, `USER.md`), runtime personas (`general`, `researcher`, `developer`, `operator`), and `skills/`.
 - **Autonomous Loops & Policy Gate**: Scheduled task/reminder execution (Fast Heartbeat), daily summarization (Slow Heartbeat), Idle Reflection, proactive rules, fail-closed capability policies, approval workflows (via CLI, WebUI, Discord, or Slack), and optional Docker `bash` sandboxing.
@@ -123,6 +124,10 @@ ancilla timer list                    # List active/firing second-precision time
 ancilla timer set 180 --label "Tea"   # Start a 3-minute countdown timer
 ancilla timer stop [timer_id]         # Stop firing timer alarm(s)
 ancilla timer cancel <timer_id>       # Cancel a running timer
+ancilla routine list                  # List routines (recurring background jobs)
+ancilla routine add-template morning-brief --time 07:30  # Daily morning brief
+ancilla routine add "Weekly" --prompt "..." --weekly 18:00 --days fri
+ancilla routine stop <id>             # Stop a routine (start / delete also available)
 ancilla batch summarize               # Summarize overflow conversation history into long-term memory
 ```
 
@@ -165,5 +170,6 @@ cd ../companion && npm ci && npm run build
 - [`homelab.yaml.example`](homelab.yaml.example) — Sample HomeLab inventory
 - [`.mcp.json.example`](.mcp.json.example) — Sample MCP server & plugin configuration
 - [`docs/homelab.md`](docs/homelab.md) — HomeLab monitoring, nodes, and self-healing guide _(Japanese)_
+- [`docs/routines.md`](docs/routines.md) — Routines and the morning brief _(Japanese)_
 - [`docs/client_api.md`](docs/client_api.md) — Client HTTP/SSE API (`/api/v1`) and WebUI reference _(Japanese)_
 - [`docs/ws_client_api.md`](docs/ws_client_api.md) — Edge WebSocket protocol specification _(Japanese)_
