@@ -245,7 +245,7 @@ def run_core(args: argparse.Namespace) -> None:
 
     def _resume_suspended(run_id: str) -> None:
         run = get_agent_run(run_id)
-        if run is None:
+        if run is None or run.get("source") == "routine":  # ルーチンは期限のまま残り、次の確認でやり直す
             return
         history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
         runtime.begin("autonomous")
