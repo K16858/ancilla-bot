@@ -35,7 +35,7 @@ def test_autonomous_repeat_is_blocked_then_answer(monkeypatch):
 
     assert run_agent_loop_with_tools("hi", source="routine")[0] == "done"
     assert calls == [{"q": 1}]
-    assert caller.seen[2][-1] == {"role": "user", "content": f"Observation: {WARNING}"}
+    assert caller.seen[2][-1] == {"role": "tool", "content": WARNING, "tool_call_id": "call_1", "name": "demo_a"}
     run, steps = _only_run()
     assert run["status"] == "completed"
     assert [s["status"] for s in steps] == ["tool_succeeded", "repeated_call", "completed"]

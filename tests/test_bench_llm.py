@@ -10,7 +10,6 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "bench_llm.py"
 
 @pytest.fixture
 def bench(monkeypatch):
-    monkeypatch.setenv("ANCILLA_TOOL_MODE", "gbnf")
     spec = importlib.util.spec_from_file_location("bench_llm", SCRIPT)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

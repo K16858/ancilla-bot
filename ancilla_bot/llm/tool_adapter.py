@@ -17,7 +17,7 @@ from ancilla_bot.tools.schemas import get_native_parameters
 
 
 def is_native_tool_mode() -> bool:
-    return os.getenv("ANCILLA_TOOL_MODE", "gbnf").strip().lower() == "native"
+    return True  # ツール呼び出しは native のみ（gbnf は撤去中）
 
 
 class ToolCallResult(NamedTuple):
@@ -186,5 +186,4 @@ class NativeToolCaller:
 
 
 def get_tool_caller() -> ToolCaller:
-    mode = os.getenv("ANCILLA_TOOL_MODE", "gbnf").strip().lower()
-    return NativeToolCaller() if mode == "native" else GBNFToolCaller()
+    return NativeToolCaller()

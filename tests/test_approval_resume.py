@@ -54,10 +54,13 @@ def test_approve_runs_tool_and_continues(tmp_path: Path, monkeypatch):
 
     registry_mod.TOOL_REGISTRY["demo__write"] = demo_tool
 
+    seen: list[list[dict]] = []
+
     class FakeCaller:
         def call(self, messages, images=None):
             from ancilla_bot.llm.tool_adapter import ToolCallResult
 
+            seen.append(list(messages))
             return ToolCallResult(
                 action=None,
                 action_input=None,
@@ -65,7 +68,7 @@ def test_approve_runs_tool_and_continues(tmp_path: Path, monkeypatch):
                 final_answer="done after approve",
                 emotion=None,
                 raw="done after approve",
-                assistant_message=None,
+                assistant_message={"role": "assistant", "content": "done after approve"},
             )
 
     monkeypatch.setattr(
@@ -87,6 +90,11 @@ def test_approve_runs_tool_and_continues(tmp_path: Path, monkeypatch):
             action="demo__write",
             action_input={"x": 1},
         )
+        asst = {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "call_9", "function": {"name": "demo__write", "arguments": "{}"}}],
+        }
         save_pending_approval(
             run_id="run-2",
             tool_name="demo__write",
@@ -97,10 +105,14 @@ def test_approve_runs_tool_and_continues(tmp_path: Path, monkeypatch):
                 {"role": "system", "content": "sys"},
                 {"role": "user", "content": "write"},
             ],
-            assistant_raw='{"action":"demo__write"}',
+            assistant_message=asst,
             source="user",
         )
         out = approve_run("run-2")
+        assert seen[0][-2:] == [
+            asst,
+            {"role": "tool", "content": "wrote", "tool_call_id": "call_9", "name": "demo__write"},
+        ]
         assert called["n"] == 1
         assert "done after approve" in out
         assert db.get_agent_run("run-2")["status"] == "completed"

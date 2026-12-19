@@ -15,12 +15,27 @@ from ancilla_bot.runtime import capability
 from ancilla_bot.tools import registry as registry_mod
 
 
+def _assistant_tool_call(name, args):
+    return {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"id": "call_1", "function": {"name": name, "arguments": args}}],
+    }
+
+
 def _act(action, args=None, thought="t"):
-    return ToolCallResult(action, args or {}, thought, None, None, f"raw:{action}", None)
+    """native の tool_calls 付き assistant メッセージを持つ結果。"""
+    args = args or {}
+    msg = _assistant_tool_call(action, json.dumps(args))
+    return ToolCallResult(action, args, thought, None, None, "", msg)
 
 
 def _answer(text):
-    return ToolCallResult(None, None, "", text, None, text, None)
+    return ToolCallResult(None, None, "", text, None, text, {"role": "assistant", "content": text})
+
+
+def _tool_msg(name, content):
+    return {"role": "tool", "content": content, "tool_call_id": "call_1", "name": name}
 
 
 class FakeCaller:
@@ -76,8 +91,8 @@ def test_tool_then_answer(monkeypatch):
     assert out == ("final", None)
     assert calls == [{"q": 1}]
     second = caller.seen[1]
-    assert second[-2] == {"role": "assistant", "content": "raw:demo_a"}
-    assert second[-1] == {"role": "user", "content": "Observation: RESULT-A"}
+    assert second[-2] == _assistant_tool_call("demo_a", json.dumps({"q": 1}))
+    assert second[-1] == _tool_msg("demo_a", "RESULT-A")
     run, steps = _only_run()
     assert run["status"] == "completed" and run["source"] == "user"
     assert [(s["status"], s["action"]) for s in steps] == [
@@ -101,7 +116,8 @@ def test_multiple_tools_in_order(monkeypatch):
     assert run_agent_loop_with_tools("hi", source="user")[0] == "done"
     assert order == ["a", "b"]
     last = caller.seen[2]
-    assert [m["content"] for m in last[-4:]] == ["raw:demo_a", "Observation: A", "raw:demo_b", "Observation: B"]
+    assert [m["role"] for m in last[-4:]] == ["assistant", "tool", "assistant", "tool"]
+    assert [m["content"] for m in last[-4:][1::2]] == ["A", "B"]
     run, steps = _only_run()
     assert [s["action"] for s in steps] == ["demo_a", "demo_b", None]
     assert [s["turn_index"] for s in steps] == [0, 1, 2]
@@ -112,7 +128,7 @@ def test_unknown_tool_is_fed_back_and_loop_continues(monkeypatch):
     _use(monkeypatch, caller)
 
     assert run_agent_loop_with_tools("hi", source="user") == ("recovered", None)
-    assert caller.seen[1][-1] == {"role": "user", "content": "Observation: Unknown tool: no_such_tool"}
+    assert caller.seen[1][-1] == _tool_msg("no_such_tool", "Unknown tool: no_such_tool")
     run, steps = _only_run()
     assert run["status"] == "completed"
     assert steps[0]["status"] == "tool_failed"
@@ -149,16 +165,7 @@ def test_cancel_during_tool_stops_before_next_llm_call(monkeypatch):
     assert [s["status"] for s in steps] == ["tool_succeeded"]
 
 
-def _assistant_tool_call(name, args):
-    return {
-        "role": "assistant",
-        "content": "",
-        "tool_calls": [{"id": "call_1", "function": {"name": name, "arguments": args}}],
-    }
-
-
 def test_native_mode_real_caller(monkeypatch):
-    monkeypatch.setenv("ANCILLA_TOOL_MODE", "native")
     calls = []
     _tools(monkeypatch, demo_a=lambda **kw: calls.append(kw) or "NATIVE-RESULT")
     replies = [
@@ -186,22 +193,3 @@ def test_native_mode_real_caller(monkeypatch):
     assert _only_run()[0]["status"] == "completed"
 
 
-def test_gbnf_mode_real_caller(monkeypatch):
-    monkeypatch.setenv("ANCILLA_TOOL_MODE", "gbnf")
-    calls = []
-    _tools(monkeypatch, demo_a=lambda **kw: calls.append(kw) or "GBNF-RESULT")
-    first = json.dumps({"thought": "use it", "action": "demo_a", "action_input": {"n": 2}})
-    replies = [first, json.dumps({"thought": "ok", "final_answer": "gbnf final", "emotion": "joy"})]
-    sent = []
-
-    def fake_send(messages, format=None, images=None, **kw):
-        sent.append(copy.deepcopy(messages))
-        return replies.pop(0)
-
-    monkeypatch.setattr("ancilla_bot.llm.tool_adapter.send_chat", fake_send)
-
-    assert run_agent_loop_with_tools("hi", source="user") == ("gbnf final", "joy")
-    assert calls == [{"n": 2}]
-    assert sent[1][-2] == {"role": "assistant", "content": first}
-    assert sent[1][-1] == {"role": "user", "content": "Observation: GBNF-RESULT"}
-    assert _only_run()[0]["status"] == "completed"
