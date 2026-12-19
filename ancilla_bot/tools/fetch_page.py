@@ -30,7 +30,15 @@ class _ForbiddenTarget(Exception):
     pass
 
 
+# 共有アドレス空間 (CGNAT / Tailscale)。is_private は False なので個別に拒否する。
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
 def _ip_blocked(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv4Address) and ip in _CGNAT:
+        return True
     return bool(
         ip.is_private
         or ip.is_loopback
