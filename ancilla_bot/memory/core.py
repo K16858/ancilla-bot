@@ -35,7 +35,7 @@ def _section(content: str, title: str | None = None) -> str:
 def build_core_memory(tools_block: str) -> str:
     """
     主記憶を組み立てる。注入順: CHARACTER → USER → Persona → Runtime Self Model → AGENT → tools → skills → MCP。
-    ツール一覧の正本は tools_block（Capability / registry）。TOOLS.md は使わない。
+    ツール一覧の正本は tools_block（Capability / registry）。
     """
     prompts = DEFAULT_PROMPTS_DIR
     workspace = get_workspace()

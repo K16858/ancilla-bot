@@ -36,7 +36,7 @@ from ancilla_bot.personal_model import get_user_context, update_user_goal
 from ancilla_bot.skills.loader import read_skill as load_skill_impl
 from ancilla_bot.runtime.persona import set_persona as set_persona_impl
 
-# TOOL_DESCRIPTIONS は catalog 生成の説明文。TOOLS.md は prompt に使わない。
+# TOOL_DESCRIPTIONS は catalog 生成の説明文。
 TOOL_DESCRIPTIONS: dict[str, str] = {
     # ── Information retrieval ─────────────────────────────────────────────
     "get_time": "Return current date/time. action_input: {}.",
