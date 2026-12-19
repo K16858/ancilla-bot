@@ -17,7 +17,7 @@ from ancilla_bot.api.ws_server import ObservationConfig, run_ws_server
 from ancilla_bot.assistant import companion_session
 from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop, slow_heartbeat_loop
 from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
-from ancilla_bot.autonomy.routines import routine_loop
+from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.cancel import request_cancel, reset_cancel
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
