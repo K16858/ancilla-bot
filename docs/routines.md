@@ -46,6 +46,6 @@ ancilla routine stop <id> / start <id> / delete <id>
 
 1. 今日までが期限のリマインダーと、まだ終わっていない頼まれた仕事
 2. 動いているタイマー
-3. HomeLab の未解決の Incident と、状態の悪い機械（HomeLab を設定していなければ省く）
+3. HomeLab の未解決の Incident（HomeLab を設定していなければ省く）
 
 依頼文を変えたいときは、雛形を使わずに `ancilla routine add` で自分の文を書いて作る。

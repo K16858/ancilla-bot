@@ -84,7 +84,7 @@ def test_templates_and_add_template(run):
 
 def test_template_tools_exist_and_are_autonomous_safe():
     prompt = routines.TEMPLATES["morning-brief"]["prompt"]
-    names = ("manage_state", "timer_list", "homelab_list_incidents", "homelab_get_status")
+    names = ("manage_state", "timer_list", "homelab_list_incidents")
     for n in names:
         assert n in prompt and n in TOOL_REGISTRY
         assert capability.effect_for(n) not in ("external_write", "destructive", "privileged")
