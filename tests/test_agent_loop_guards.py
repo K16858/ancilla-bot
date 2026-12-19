@@ -49,7 +49,7 @@ def test_second_repeat_forces_summary(monkeypatch):
     assert run_agent_loop_with_tools("hi", source="heartbeat") == ("まとめ", None)
     assert len(calls) == 1
     run, steps = _only_run()
-    assert run["status"] == "repeated"
+    assert run["status"] == "repeated" and run["completed_at"]
     assert [s["status"] for s in steps] == ["tool_succeeded", "repeated_call", "repeated_call"]
 
 

@@ -460,7 +460,7 @@ def update_agent_run_status(
 ) -> None:
     ensure_schema()
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    completed_at = now if status in {"completed", "failed", "cancelled", "max_turns"} else None
+    completed_at = now if status in {"completed", "failed", "cancelled", "max_turns", "repeated"} else None
     with _conn() as c:
         c.execute(
             "UPDATE agent_runs "
