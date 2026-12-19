@@ -101,6 +101,27 @@ def test_interrupted_stays_due(calls):
     assert [x for x in list_notifications() if x["category"] == "routine"] == []
 
 
+def test_user_cancel_skips_this_slot(calls):
+    r = _make()
+    calls.box["reply"] = "処理をキャンセルしました。"
+    assert routine_runner.run_due_routines(AgentRuntime(), DUE) == 1
+    got = routines.get_routine(r["id"])
+    assert got["last_status"] == "cancelled" and got["next_run_at"] == "2026-12-20 08:00:00"
+    assert [x for x in list_notifications() if x["category"] == "routine"] == []
+
+
+def test_stale_cancel_flag_does_not_block(calls):
+    from ancilla_bot.core import cancel
+
+    _make()
+    cancel._cancel_event.set()  # 夜に取り消して、そのまま会話が無かった
+    try:
+        assert routine_runner.run_due_routines(AgentRuntime(), DUE) == 1
+        assert not cancel.is_cancelled()
+    finally:
+        cancel.reset_cancel()
+
+
 def test_busy_runtime_runs_nothing(calls):
     r = _make()
     rt = AgentRuntime()

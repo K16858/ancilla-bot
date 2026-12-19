@@ -8,10 +8,10 @@ from datetime import datetime, timedelta
 from loguru import logger
 
 from ancilla_bot.api.ws_server import is_edge_session
-from ancilla_bot.autonomy.heartbeat import _is_heartbeat_interrupted, is_agent_success
+from ancilla_bot.autonomy.heartbeat import is_agent_success
 from ancilla_bot.autonomy.routines import _parse, due_routines, record_run
-from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
-from ancilla_bot.core.cancel import is_cancelled
+from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
+from ancilla_bot.core.cancel import reset_cancel
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.memory.conversation_store import load_active_history
@@ -51,9 +51,13 @@ def _run_one(r: dict, now: datetime) -> bool:
     except Exception as e:
         logger.warning("routine {} failed: {}", r["id"], e)
         response = f"内部エラー: {e}"
-    if _is_heartbeat_interrupted(response):
-        logger.info("routine {}: interrupted", r["id"])
+    if (response or "").strip() == SUSPENDED_REPLY:  # 会話に譲った。次の確認でやり直す（再開の待ち行列からは動かさない）
+        logger.info("routine {}: suspended", r["id"])
         return False
+    if (response or "").startswith("処理をキャンセル"):  # 利用者が止めた。この回はやめて次の予定に回す
+        logger.info("routine {}: cancelled", r["id"])
+        record_run(r["id"], ran_at=now, status="cancelled")
+        return True
     if is_agent_success(response):
         append_notification(
             response.strip(),
@@ -81,10 +85,11 @@ def run_due_routines(runtime: AgentRuntime, now: datetime | None = None) -> int:
     now = now or datetime.now()
     ran = 0
     for r in due_routines(now):
-        if is_edge_session() or is_cancelled():
+        if is_edge_session():
             break
         if not runtime.try_begin("autonomous"):
             break
+        reset_cancel()  # 何も動いていないので、残っている取り消しは終わった Run に向けたもの
         try:
             if _run_one(r, now):
                 ran += 1
