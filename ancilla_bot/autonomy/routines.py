@@ -27,6 +27,7 @@ MAX_TITLE = 100
 MAX_PROMPT = 4000
 LATE_AFTER = timedelta(minutes=10)
 ROUTINE_POLL_SEC = 30
+ROUTINE_MAX_TOOL_TURNS = 12
 _FMT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -160,7 +161,7 @@ def _run_one(r: dict, now: datetime) -> bool:
     try:
         history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
         response, _emotion = run_agent_loop_with_tools(
-            _build_message(r, late), history, on_turn=None, source="routine"
+            _build_message(r, late), history, on_turn=None, source="routine", max_turns=ROUTINE_MAX_TOOL_TURNS
         )
     except Exception as e:
         logger.warning("routine {} failed: {}", r["id"], e)

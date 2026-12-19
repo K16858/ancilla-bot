@@ -16,6 +16,7 @@ DUE = datetime(2026, 12, 19, 8, 0)  # 初回の予定時刻ちょうど
 
 class _Calls(list):
     box: dict
+    kw: dict
 
 
 @pytest.fixture
@@ -25,6 +26,7 @@ def calls(monkeypatch):
 
     def fake(msg, history, on_turn=None, source="user", **kw):
         calls.append((msg, source))
+        calls.kw = kw
         r = box["reply"]
         if isinstance(r, Exception):
             raise r
@@ -53,6 +55,7 @@ def test_due_routine_runs_once(calls):
     r = _make()
     assert routines.run_due_routines(AgentRuntime(), DUE) == 1
     msg, source = calls[0]
+    assert calls.kw["max_turns"] == routines.ROUTINE_MAX_TOOL_TURNS == 12
     assert source == "routine" and "朝の報告" in msg and "天気を教えて" in msg and "遅れて" not in msg
     got = routines.get_routine(r["id"])
     assert got["last_status"] == "ok" and got["next_run_at"] == "2026-12-20 08:00:00"

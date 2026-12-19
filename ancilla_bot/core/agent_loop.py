@@ -2,6 +2,7 @@
 AgentLoop
 """
 
+import json
 import os
 from datetime import datetime
 from typing import Any, Callable, Final
@@ -11,7 +12,7 @@ from loguru import logger
 from ancilla_bot.api.ws_server import take_staged_vlm_images
 from ancilla_bot.core.cancel import is_cancelled, is_suspended
 from ancilla_bot.core.reflection import verify_answer
-from ancilla_bot.core.run_context import run_source
+from ancilla_bot.core.run_context import is_autonomous, run_source
 from ancilla_bot.heartbeat.db import (
     append_audit_log,
     complete_agent_run_step,
@@ -64,6 +65,30 @@ def _finish_run(run_id: str, status: str, *, last_error: str = "", completed: bo
 
     update_agent_run_status(run_id, status, last_error=last_error)
     flush_skill_runs(run_id, completed=completed)
+
+
+_REPEATED_CALL_WARNING: Final[str] = (
+    "同じツールを同じ引数で続けて呼んでいます。結果はすでに上にあります。"
+    "次の一手に進むか、結果をまとめて終えてください。"
+)
+
+
+def _force_final_summary(
+    run_id: str, messages: list[dict[str, Any]], turn_index: int, status: str
+) -> tuple[str, None]:
+    """ターンを打ち切り、ここまでの結果を要約させて終える。"""
+    try:
+        summary_msgs = list(messages) + [{"role": "user", "content": _FORCE_SUMMARY_PROMPT}]
+        raw_summary = send_chat(summary_msgs, format=None, think=False)
+        answer = (raw_summary or "").strip() or "処理を完了できませんでした。"
+        _finish_run(run_id, status)
+    except Exception as exc:
+        logger.warning("force summary failed: {}", exc)
+        write_event(run_id, "run_failed", turn_index=turn_index, payload={"error": str(exc)})
+        _finish_run(run_id, "failed", last_error=str(exc))
+        answer = "処理を完了できませんでした。"
+    write_event(run_id, "final_answer", turn_index=turn_index, payload={"final_answer": answer})
+    return answer, None
 
 
 def _inject_time_note(messages: list[dict[str, str]]) -> None:
@@ -338,6 +363,8 @@ def _agent_loop_turns(
     tool_caller = get_tool_caller()
     effective_max_turns = max_turns if max_turns is not None else MAX_TOOL_TURNS
     _turns_since_manage_state = turns_since_manage_state
+    prev_call: tuple[str, str] | None = None  # 自律実行だけ: 直前の呼び出し（同じ呼び出しの連続を止める）
+    repeats = 0
 
     for turn in range(start_turn, effective_max_turns):
         if is_cancelled():
@@ -484,6 +511,31 @@ def _agent_loop_turns(
         if parsed_result.action and parsed_result.action in TOOL_REGISTRY:
             func = TOOL_REGISTRY[parsed_result.action]
             args = parsed_result.action_input or {}
+            if is_autonomous():
+                call_key = (parsed_result.action, json.dumps(args, sort_keys=True, ensure_ascii=False))
+                if call_key == prev_call:
+                    repeats += 1
+                    logger.warning("repeated tool call action={} (#{})", parsed_result.action, repeats)
+                    write_event(
+                        run_id,
+                        "repeated_call",
+                        turn_index=turn,
+                        payload={"action": parsed_result.action, "count": repeats},
+                    )
+                    complete_agent_run_step(step_id, "repeated_call", error=_REPEATED_CALL_WARNING)
+                    if repeats >= 2:  # 警告を無視してまた繰り返した
+                        return _force_final_summary(run_id, messages, turn, "repeated")
+                    observation = f"Observation: {_REPEATED_CALL_WARNING}"
+                    if is_native_tool_mode() and parsed_result.assistant_message:
+                        messages.append(parsed_result.assistant_message)
+                        messages.append(
+                            _build_native_tool_message(parsed_result.assistant_message, _REPEATED_CALL_WARNING)
+                        )
+                    else:
+                        messages.append({"role": "assistant", "content": raw})
+                        messages.append({"role": "user", "content": observation})
+                    continue
+                prev_call = call_key
             logger.info("tool_call action={} args={}", parsed_result.action, args)
             write_event(
                 run_id,
@@ -618,25 +670,4 @@ def _agent_loop_turns(
 
     logger.warning("max turns ({}) reached, forcing final answer", effective_max_turns)
     write_event(run_id, "max_turns_reached", turn_index=effective_max_turns)
-    try:
-        summary_msgs = list(messages) + [{"role": "user", "content": _FORCE_SUMMARY_PROMPT}]
-        raw_summary = send_chat(summary_msgs, format=None, think=False)
-        answer = (raw_summary or "").strip() or "処理を完了できませんでした。"
-        _finish_run(run_id, "max_turns")
-    except Exception as exc:
-        logger.warning("force summary failed: {}", exc)
-        write_event(
-            run_id,
-            "run_failed",
-            turn_index=effective_max_turns,
-            payload={"error": str(exc)},
-        )
-        _finish_run(run_id, "failed", last_error=str(exc))
-        answer = "処理を完了できませんでした。"
-    write_event(
-        run_id,
-        "final_answer",
-        turn_index=effective_max_turns,
-        payload={"final_answer": answer},
-    )
-    return answer, None
+    return _force_final_summary(run_id, messages, effective_max_turns, "max_turns")
