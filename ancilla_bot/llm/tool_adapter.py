@@ -66,7 +66,8 @@ def _native_assistant_message(message: dict[str, Any]) -> dict[str, Any]:
     }
     tool_calls = message.get("tool_calls")
     if tool_calls:
-        out["tool_calls"] = tool_calls
+        # 実行・応答するのは先頭の 1 件だけ。残すと未応答の tool_call id が残り、厳密なサーバーが 400 を返す
+        out["tool_calls"] = tool_calls[:1]
     return out
 
 

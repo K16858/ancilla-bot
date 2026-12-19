@@ -193,3 +193,28 @@ def test_native_mode_real_caller(monkeypatch):
     assert _only_run()[0]["status"] == "completed"
 
 
+def test_multiple_tool_calls_leave_no_unanswered_id(monkeypatch):
+    """1 つの assistant メッセージに tool_calls が複数あっても、次の送信では全 id に tool メッセージが付いている。"""
+    _tools(monkeypatch, demo_a=lambda **kw: "A", demo_b=lambda **kw: "B")
+    two = {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [
+            {"id": "c1", "function": {"name": "demo_a", "arguments": "{}"}},
+            {"id": "c2", "function": {"name": "demo_b", "arguments": "{}"}},
+        ],
+    }
+    replies = [two, {"role": "assistant", "content": "ok"}]
+    sent = []
+
+    def fake_send(messages, images=None, tools=None):
+        sent.append(copy.deepcopy(messages))
+        return replies.pop(0)
+
+    monkeypatch.setattr("ancilla_bot.llm.tool_adapter.send_chat_message", fake_send)
+
+    assert run_agent_loop_with_tools("hi", source="user")[0] == "ok"
+    msgs = sent[1]
+    asked = {c["id"] for m in msgs if m["role"] == "assistant" for c in m.get("tool_calls", [])}
+    answered = {m["tool_call_id"] for m in msgs if m["role"] == "tool"}
+    assert asked == answered
