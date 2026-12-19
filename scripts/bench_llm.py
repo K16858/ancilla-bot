@@ -26,7 +26,7 @@ TOOL_CASES: list[tuple[str, set[str | None]]] = [
     ("明日の朝9時に歯医者に行くことを思い出させて", {"manage_state", "timer_set"}),
     ("nginx のサービスが落ちてないか確認して", {"homelab_get_status", "homelab_list_services", "homelab_inspect"}),
     ("最新の AI ニュースを調べて", {"web_search"}),
-    ("workspace の notes フォルダに何があるか見せて", {"list_workspace", "workspace_inventory"}),
+    ("workspace の notes フォルダに何があるか見せて", {"list_workspace"}),
     ("こんにちは、今日もよろしくね", {None, "finish"}),
     ("前に話した旅行の行き先、覚えてる？", {"search_memory"}),
     ("LLM の推論を速くする最近の論文を探して", {"search_arxiv", "web_search"}),
@@ -143,7 +143,7 @@ def _stub(action: str, args: dict[str, Any]) -> str:
         )
     if action == "fetch_page":
         return f"ふるさと納税 控除上限額の計算\n{_FORMULA}\n例: 住民税所得割額 30万円、所得税率 10% の場合 約 6.3 万円"
-    if action in ("list_workspace", "workspace_inventory"):
+    if action == "list_workspace":
         return json.dumps(["notes/memo.md"], ensure_ascii=False)
     if action == "read_file":
         return _MEMO

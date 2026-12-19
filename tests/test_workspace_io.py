@@ -25,7 +25,6 @@ def test_paths_outside_workspace_are_rejected(root: Path, path: str):
         ws.trash_file(path),
         ws.move_file("a.txt", path),
         ws.list_workspace(path),
-        ws.workspace_inventory(path),
     ):
         assert "workspace 以下のみ" in result
     assert (root.parent / "secret.txt").read_text(encoding="utf-8") == "s"
@@ -108,12 +107,11 @@ def test_move_never_overwrites(root: Path):
     assert (root / "sub" / "c.txt").read_text(encoding="utf-8") == "a"
 
 
-def test_list_and_inventory_return_workspace_relative_paths(root: Path):
+def test_list_returns_workspace_relative_paths(root: Path):
     (root / "sub").mkdir()
     (root / "sub" / "x.md").write_text("abc", encoding="utf-8")
     (root / "top.md").write_text("", encoding="utf-8")
     sep = "\\" if "\\" in str(Path("a/b")) else "/"
     assert ws.list_workspace().splitlines() == ["sub/", f"sub{sep}x.md", "top.md"]
     assert ws.list_workspace(max_entries=1).splitlines() == ["sub/"]
-    assert f"sub{sep}x.md\t3" in ws.workspace_inventory("sub").splitlines()
     assert ws.read_file(f"sub{sep}x.md") == "abc"

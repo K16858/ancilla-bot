@@ -14,7 +14,6 @@ _BUILTIN: dict[str, tuple[str, str]] = {
     "move_file": ("local_write", "workspace"),
     "read_file": ("local_read", "workspace"),
     "list_workspace": ("local_read", "workspace"),
-    "workspace_inventory": ("local_read", "workspace"),
     "manage_state": ("local_write", "memory"),
     "search_memory": ("local_read", "memory"),
     "load_skill": ("local_read", "memory"),

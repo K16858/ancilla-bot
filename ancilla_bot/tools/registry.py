@@ -30,7 +30,6 @@ from ancilla_bot.tools.workspace_io import list_workspace as workspace_list_work
 from ancilla_bot.tools.workspace_io import move_file as workspace_move_file
 from ancilla_bot.tools.workspace_io import read_file as workspace_read_file
 from ancilla_bot.tools.workspace_io import trash_file as workspace_trash_file
-from ancilla_bot.tools.workspace_io import workspace_inventory as workspace_inventory_impl
 from ancilla_bot.tools.workspace_io import write_file as workspace_write_file
 from ancilla_bot.skills.loader import read_skill as load_skill_impl
 from ancilla_bot.runtime.persona import set_persona as set_persona_impl
@@ -158,10 +157,6 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "move_file": (
         "Move a file or directory inside workspace. "
         "action_input: {\"src\": \"a.md\", \"dest\": \"b.md\"}."
-    ),
-    "workspace_inventory": (
-        "List workspace paths with file sizes. "
-        "action_input: {\"path\": \"\"}, optional {\"max_entries\": 200}."
     ),
     "bash": (
         "Run a shell command (cwd=workspace root). Returns stdout+stderr. "
@@ -313,10 +308,6 @@ def move_file(src: str, dest: str, **kwargs: Any) -> str:
     return workspace_move_file(src=src, dest=dest, **kwargs)
 
 
-def workspace_inventory(path: str = "", max_entries: int = 200, **kwargs: Any) -> str:
-    return workspace_inventory_impl(path=path, max_entries=max_entries, **kwargs)
-
-
 def load_skill(name: str, **kwargs: Any) -> str:
     """SKILL.md の本文を返す。"""
     from ancilla_bot.skills.evolution import note_skill_loaded
@@ -419,7 +410,6 @@ TOOL_REGISTRY: dict[str, Callable[..., str]] = {
     "write_file": write_file,
     "trash_file": trash_file,
     "move_file": move_file,
-    "workspace_inventory": workspace_inventory,
     "search_memory": search_memory,
     "manage_state": manage_state,
     "notify_user": notify_user,

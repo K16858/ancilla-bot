@@ -21,7 +21,6 @@ BUILTIN_TOOLS = {
     "write_file",
     "trash_file",
     "move_file",
-    "workspace_inventory",
     "search_memory",
     "manage_state",
     "notify_user",
