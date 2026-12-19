@@ -131,6 +131,33 @@ def record_run(routine_id: int, *, ran_at: datetime, status: str) -> dict | None
         return _get(c, routine_id)
 
 
+TEMPLATES: dict[str, dict] = {
+    "morning-brief": {
+        "title": "朝のまとめ",
+        "schedule": {"kind": "daily", "time": "08:00"},
+        "prompt": (
+            "利用者への朝のまとめを作る。次を順に確かめ、当てはまるものだけを短く書く。\n"
+            "1. 今日までが期限のリマインダーと、まだ終わっていない頼まれた仕事"
+            "（manage_state で reminders と user_tasks を select する。completed が 0 のもの）。"
+            "期限を過ぎたものは、過ぎていると書く。\n"
+            "2. 動いているタイマー（timer_list）。\n"
+            "3. HomeLab の未解決の Incident と、状態の悪い機械（homelab_list_incidents、homelab_get_status）。"
+            "HomeLab を設定していなければ、この項目は省く。\n"
+            "同じツールを何度も呼ばない。最後に、見出しと箇条書きで、全体を10行くらいにまとめて答える。"
+            "何も無い項目は書かない。どれも無ければ「今日の予定や気になる点はありません」と一言で答える。"
+        ),
+    },
+}
+
+
+def create_from_template(name: str, *, time: str | None = None, now: datetime | None = None) -> dict:
+    t = TEMPLATES.get(name)
+    if t is None:
+        raise ValueError(f"不明なテンプレートです: {name}（使えるもの: {', '.join(TEMPLATES)}）")
+    schedule = {**t["schedule"], **({"time": time} if time else {})}
+    return create_routine(t["title"], t["prompt"], schedule, source="template", now=now)
+
+
 # ── ツール（会話からルーチンを管理する） ─────────────────────────────
 
 

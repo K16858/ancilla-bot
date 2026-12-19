@@ -345,6 +345,10 @@ def main() -> int:
     ra_sched.add_argument("--weekly", metavar="HH:MM", help="毎週この時刻に（--days が必要）")
     ra_sched.add_argument("--every", type=int, metavar="MINUTES", help="この分ごとに（5以上）")
     ra_p.add_argument("--days", help="--weekly の曜日（例: mon,wed,fri または 月,水,金）")
+    routine_sub.add_parser("templates", help="用意されたテンプレート一覧")
+    rt_p = routine_sub.add_parser("add-template", help="テンプレートからルーチンを追加")
+    rt_p.add_argument("name", help="テンプレート名（templates で確認）")
+    rt_p.add_argument("--time", metavar="HH:MM", help="実行時刻を上書き")
     for name, text in (("stop", "ルーチンを停止"), ("start", "ルーチンを再開"), ("delete", "ルーチンを削除")):
         routine_sub.add_parser(name, help=text).add_argument("id", type=int, help="ルーチンID")
 

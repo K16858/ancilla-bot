@@ -1,10 +1,11 @@
-"""CLI: ancilla routine list|add|stop|start|delete"""
+"""CLI: ancilla routine list|add|add-template|templates|stop|start|delete"""
 
 from __future__ import annotations
 
 import argparse
 
 from ancilla_bot.autonomy import routines
+from ancilla_bot.autonomy.schedule import describe
 
 _DAYS = {n: i for i, n in enumerate(("mon", "tue", "wed", "thu", "fri", "sat", "sun"))}
 _DAYS.update({c: i for i, c in enumerate("月火水木金土日")})
@@ -49,6 +50,14 @@ def cmd_routine(args: argparse.Namespace) -> int:
         if action == "add":
             r = routines.create_routine(args.title, args.prompt, _schedule(args))
             print(f"#{r['id']} を作成しました: {r['schedule_text']} / next={r['next_run_at']}")
+            return 0
+        if action == "templates":
+            for name, t in routines.TEMPLATES.items():
+                print(f"{name}	{t['title']}	{describe(t['schedule'])}")
+            return 0
+        if action == "add-template":
+            r = routines.create_from_template(args.name, time=getattr(args, "time", None))
+            print(f"#{r['id']} を作成しました: {r['title']} / {r['schedule_text']} / next={r['next_run_at']}")
             return 0
         if action in ("stop", "start"):
             r = routines.set_enabled(args.id, action == "start")

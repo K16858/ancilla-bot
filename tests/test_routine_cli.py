@@ -4,6 +4,8 @@ import pytest
 
 from ancilla_bot.autonomy import routines
 from ancilla_bot.cli.main import main
+from ancilla_bot.runtime import capability
+from ancilla_bot.tools.registry import TOOL_REGISTRY
 
 
 @pytest.fixture
@@ -63,3 +65,26 @@ def test_stop_start_delete_and_not_found(run):
     for cmd in ("stop", "start", "delete"):
         code, out = run(cmd, "99")
         assert code == 1 and "Error:" in out
+
+
+def test_templates_and_add_template(run):
+    code, out = run("templates")
+    assert code == 0 and "morning-brief	朝のまとめ	毎日 08:00" in out
+    code, out = run("add-template", "morning-brief")
+    assert code == 0 and "毎日 08:00" in out
+    code, out = run("add-template", "morning-brief", "--time", "6:30")
+    assert code == 0 and "毎日 06:30" in out
+    a, b = routines.list_routines()
+    assert a["source"] == b["source"] == "template" and a["title"] == "朝のまとめ" and a["owner"] == "user"
+    code, out = run("add-template", "nope")
+    assert code == 1 and "Error:" in out and "morning-brief" in out
+    assert run("add-template", "morning-brief", "--time", "99:00")[0] == 1
+    assert len(routines.list_routines()) == 2
+
+
+def test_template_tools_exist_and_are_autonomous_safe():
+    prompt = routines.TEMPLATES["morning-brief"]["prompt"]
+    names = ("manage_state", "timer_list", "homelab_list_incidents", "homelab_get_status")
+    for n in names:
+        assert n in prompt and n in TOOL_REGISTRY
+        assert capability.effect_for(n) not in ("external_write", "destructive", "privileged")
