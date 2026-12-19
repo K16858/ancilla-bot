@@ -11,7 +11,29 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = []
+
+def _v2_routines(conn: sqlite3.Connection) -> None:
+    """定期ルーチン（毎朝のブリーフィングなど）。schedule は JSON、時刻はローカルのナイーブ文字列。"""
+    conn.execute(
+        """
+        CREATE TABLE routines (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            prompt TEXT NOT NULL,
+            schedule TEXT NOT NULL,
+            owner TEXT NOT NULL DEFAULT 'user',
+            source TEXT NOT NULL DEFAULT 'user',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            next_run_at TEXT NOT NULL,
+            last_run_at TEXT NOT NULL DEFAULT '',
+            last_status TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v2_routines]
 BASELINE = 1
 
 

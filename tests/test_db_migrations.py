@@ -5,6 +5,9 @@ import pytest
 from ancilla_bot.heartbeat import db, migrations
 
 
+LATEST = migrations.BASELINE + len(migrations.MIGRATIONS)
+
+
 def _version() -> int:
     with db._conn() as c:
         return c.execute("PRAGMA user_version").fetchone()[0]
@@ -17,16 +20,17 @@ def _tables() -> set[str]:
 
 def test_fresh_db_is_baseline():
     db.ensure_schema()
-    assert _version() == 1
+    assert _version() == LATEST
 
 
 def test_legacy_db_is_marked_baseline_with_data_intact():
     db.ensure_schema()
     with db._conn() as c:
         c.execute("INSERT INTO user_tasks (scheduled_at, content, created_at) VALUES ('2026-01-01', 'keep', '2026-01-01')")
+        c.execute("DROP TABLE routines")  # 版管理より前の DB には存在しない
         c.execute("PRAGMA user_version = 0")
     db.ensure_schema()
-    assert _version() == 1
+    assert _version() == LATEST
     with db._conn() as c:
         assert c.execute("SELECT content FROM user_tasks").fetchall() == [("keep",)]
 
@@ -36,7 +40,7 @@ def test_ensure_schema_twice_is_stable():
     with db._conn() as c:
         c.execute("INSERT INTO user_tasks (scheduled_at, content, created_at) VALUES ('2026-01-01', 'x', '2026-01-01')")
     db.ensure_schema()
-    assert _version() == 1
+    assert _version() == LATEST
     with db._conn() as c:
         assert c.execute("SELECT COUNT(*) FROM user_tasks").fetchone()[0] == 1
 
