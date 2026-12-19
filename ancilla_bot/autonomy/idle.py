@@ -9,7 +9,6 @@ from typing import Final
 
 from loguru import logger
 
-from ancilla_bot.api.ws_server import is_edge_session
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
@@ -122,8 +121,6 @@ def idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
         if stop.is_set():
             break
         try:
-            if is_edge_session():
-                continue
             now = time.time()
             idle_sec = now - STATE.last_user_input_time
             since_last = now - STATE.last_idle_reflection_time

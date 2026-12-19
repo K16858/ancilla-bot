@@ -9,7 +9,6 @@ from typing import Any, Callable, Final
 
 from loguru import logger
 
-from ancilla_bot.api.ws_server import take_staged_vlm_images
 from ancilla_bot.core.cancel import is_cancelled, is_suspended
 from ancilla_bot.core.reflection import verify_answer
 from ancilla_bot.core.run_context import is_autonomous, run_source
@@ -382,9 +381,6 @@ def _agent_loop_turns(
         send_images: list[str] | None = None
         if turn == 0 and images:
             send_images = images
-        staged = take_staged_vlm_images()
-        if staged:
-            send_images = staged
         try:
             parsed_result = tool_caller.call(messages, images=send_images)
         except Exception as e:

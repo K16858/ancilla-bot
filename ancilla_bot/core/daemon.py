@@ -1,4 +1,4 @@
-"""常駐 Core サービス（API/WS/MCP とハートビート・アイドルの起動）。"""
+"""常駐 Core サービス（API/MCP とハートビート・アイドルの起動）。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from typing import Any
 from loguru import logger
 
 from ancilla_bot.api.server import run_server
-from ancilla_bot.api.ws_server import ObservationConfig, run_ws_server
 from ancilla_bot.assistant import companion_session
 from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop, slow_heartbeat_loop
 from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
@@ -23,12 +22,10 @@ from ancilla_bot.core.cancel import request_cancel, reset_cancel
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat.db import get_agent_run, list_agent_run_steps
-from ancilla_bot.llm import send_chat
 from ancilla_bot.llm.context_window import resolve_max_history_chars
 from ancilla_bot.llm.ollama_client import VISION_ENABLED
 from ancilla_bot.memory.compress import compress_once, should_compress
 from ancilla_bot.memory.conversation_store import append_overflow, load_active_history, load_overflow, save_active_history
-from ancilla_bot.memory.core import build_character_prompt
 from ancilla_bot.memory.short_term import append_and_trim
 from ancilla_bot.notifications import append_notification
 
@@ -271,7 +268,6 @@ def run_core(args: argparse.Namespace) -> None:
     node_host, node_port, node_ssl = node_bind()
     bind_hosts = {  # API は /api/v1 のトークン認証があるのでガード対象外
         "MCP_HTTP": os.getenv("ANCILLA_MCP_HTTP_HOST", "127.0.0.1"),
-        "WS": os.getenv("ANCILLA_WS_HOST", "127.0.0.1"),
     }
     if node_ssl is None:  # TLS なしの平文 ws はループバック外なら ANCILLA_INSECURE_BIND=1 が必要
         bind_hosts["NODE"] = node_host
@@ -354,81 +350,6 @@ def run_core(args: argparse.Namespace) -> None:
         name="mcp-http",
     )
     mcp_http_thread.start()
-
-    ws_host = os.getenv("ANCILLA_WS_HOST", "127.0.0.1")
-    ws_port = int(os.getenv("ANCILLA_WS_PORT", "8766"))
-
-    def run_react_ws(text: str, history: list | None = None) -> tuple[str, str | None]:
-        """
-        WS 用: (answer, emotion) を返す
-        """
-        STATE.last_user_input_time = time.time()
-
-        conv_history: list[dict[str, str]] = history if history is not None else []
-        runtime.preempt_for_interactive()
-        try:
-            answer, emotion = run_agent_loop_with_tools(
-                text,
-                conv_history,
-                on_turn=None,
-                images=None,
-                source="ws",
-            )
-            user_msg: dict[str, str] = {"role": "user", "content": text}
-            assistant_msg: dict[str, str] = {"role": "assistant", "content": answer}
-            if history is not None:
-                history.append(user_msg)
-                history.append(assistant_msg)
-            # WS 会話を main 履歴にも追記してディスクに保存（idle/heartbeat 参照用）
-            dropped = append_and_trim(
-                conversation_history, [user_msg, assistant_msg], max_chars=_max_history_chars()
-            )
-            if dropped:
-                append_overflow(dropped)
-            save_active_history(conversation_history)
-            _run_compress_loop(conversation_history, _max_history_chars())
-            return answer, emotion
-        finally:
-            runtime.end()
-
-    def _run_observe_ws(image_b64: str, history: list[dict[str, str]] | None = None) -> str | None:
-        """エージェント自律観察: 画像を見て短いコメントを生成する（ReAct なし）。"""
-        if not runtime.try_begin("maintenance"):
-            return None
-        try:
-            system_prompt = build_character_prompt()
-            recent = (history or [])[-6:]  # 直近6件までをコンテキストとして挿入
-            msgs: list[dict] = [{"role": "system", "content": system_prompt}]
-            msgs.extend(recent)
-            msgs.append({"role": "user", "content": "今の状況を見て、自然に一言どうぞ。"})
-            result = send_chat(msgs, images=[image_b64])
-            return (result or "").strip() or None
-        except Exception as exc:
-            logger.warning("observe ws error: {}", exc)
-            return None
-        finally:
-            runtime.end()
-
-    obs_cfg = ObservationConfig(
-        enabled=os.getenv("ANCILLA_OBS_ENABLED", "true").strip().lower() in ("1", "true", "yes"),
-        poll_interval_sec=float(os.getenv("ANCILLA_OBS_POLL_SEC", "10")),
-        min_comment_interval_sec=float(os.getenv("ANCILLA_OBS_MIN_INTERVAL_SEC", "45")),
-        max_comment_interval_sec=float(os.getenv("ANCILLA_OBS_MAX_INTERVAL_SEC", "180")),
-    )
-
-    ws_thread = threading.Thread(
-        target=run_ws_server,
-        args=(ws_host, ws_port),
-        kwargs={
-            "run_react": run_react_ws,
-            "run_observe": _run_observe_ws if VISION_ENABLED else None,
-            "observe_cfg": obs_cfg,
-        },
-        daemon=True,
-        name="ws",
-    )
-    ws_thread.start()
-    logger.info("WebSocket ws://{}:{}", ws_host, ws_port)
 
     threading.Thread(
         target=run_node_server, args=(node_host, node_port, node_ssl), daemon=True, name="node"

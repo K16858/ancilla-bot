@@ -7,7 +7,6 @@ from datetime import datetime, timedelta
 
 from loguru import logger
 
-from ancilla_bot.api.ws_server import is_edge_session
 from ancilla_bot.autonomy.heartbeat import is_agent_success
 from ancilla_bot.autonomy.routines import _parse, due_routines, record_run
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
@@ -85,8 +84,6 @@ def run_due_routines(runtime: AgentRuntime, now: datetime | None = None) -> int:
     now = now or datetime.now()
     ran = 0
     for r in due_routines(now):
-        if is_edge_session():
-            break
         if not runtime.try_begin("autonomous"):
             break
         reset_cancel()  # 何も動いていないので、残っている取り消しは終わった Run に向けたもの

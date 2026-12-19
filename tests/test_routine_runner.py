@@ -33,7 +33,6 @@ def calls(monkeypatch):
         return r, None
 
     monkeypatch.setattr(routine_runner, "run_agent_loop_with_tools", fake)
-    monkeypatch.setattr(routine_runner, "is_edge_session", lambda: False)
     monkeypatch.setattr(routine_runner, "load_active_history", lambda: [])
     calls.box = box
     return calls

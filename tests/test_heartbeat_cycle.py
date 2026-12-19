@@ -49,7 +49,6 @@ def _hb_env(monkeypatch):
     heartbeat_retry._retry_at.clear()
     monkeypatch.setattr(STATE, "last_heartbeat_date", None)
     monkeypatch.setattr(STATE, "shared_history", [])
-    monkeypatch.setattr(hb, "is_edge_session", lambda: False)
     monkeypatch.setattr(hb, "collect_context_snapshot", lambda *_: {})
     yield
     heartbeat_retry._fails.clear()

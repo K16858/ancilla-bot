@@ -10,7 +10,6 @@ from typing import Any, Final
 
 from loguru import logger
 
-from ancilla_bot.api.ws_server import is_edge_session
 from ancilla_bot.ambient.aggregator import collect_context_snapshot
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
 from ancilla_bot.core.cancel import is_cancelled
@@ -133,9 +132,6 @@ def slow_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                 except OSError:
                     pass
             if now.hour == hour_target and now.minute == minute_target:
-                if is_edge_session():
-                    stop.wait(HEARTBEAT_INTERVAL_SEC)
-                    continue
                 if runtime.try_begin("maintenance"):
                     try:
                         from ancilla_bot.batch.summarize import run_summarize
@@ -243,7 +239,7 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
     """該当タスク・リマインダーがあれば擬似メッセージを ReAct に投入"""
     while not stop.is_set():
         try:
-            if is_edge_session() or is_cancelled():
+            if is_cancelled():
                 stop.wait(HEARTBEAT_INTERVAL_SEC)
                 continue
             now = datetime.now()
