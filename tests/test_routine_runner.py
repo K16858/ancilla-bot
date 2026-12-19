@@ -57,6 +57,7 @@ def test_due_routine_runs_once(calls):
     msg, source = calls[0]
     assert calls.kw["max_turns"] == routine_runner.ROUTINE_MAX_TOOL_TURNS == 12
     assert source == "routine" and "朝の報告" in msg and "天気を教えて" in msg and "遅れて" not in msg
+    assert "notify_user は使わない" in msg
     got = routines.get_routine(r["id"])
     assert got["last_status"] == "ok" and got["next_run_at"] == "2026-12-20 08:00:00"
     n = [x for x in list_notifications() if x["category"] == "routine"]

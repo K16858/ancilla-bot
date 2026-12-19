@@ -20,10 +20,18 @@ from ancilla_bot.notifications import append_notification
 LATE_AFTER = timedelta(minutes=10)
 ROUTINE_POLL_SEC = 30
 ROUTINE_MAX_TOOL_TURNS = 12
+# 最後の答えは runner が通知する。notify_user を使うと二重に届く。
+ROUTINE_RULES = (
+    "最後の答えが、そのまま利用者への通知になる。notify_user は使わない。"
+    "ツールで確かめたことだけを書く。確かめていないことや、エラーで確かめられなかったことを、問題が無いとは書かない。"
+)
 
 
 def _build_message(r: dict, late: bool) -> str:
-    parts = [f"[SYSTEM_EVENT:ROUTINE] ルーチン「{r['title']}」（{r['schedule_text']}）を実行する時刻です。"]
+    parts = [
+        f"[SYSTEM_EVENT:ROUTINE] ルーチン「{r['title']}」（{r['schedule_text']}）を実行する時刻です。",
+        ROUTINE_RULES,
+    ]
     if late:
         parts.append(
             f"予定時刻 {r['next_run_at']} から遅れて実行しています。結果にもそのことを一言添えてください。"
