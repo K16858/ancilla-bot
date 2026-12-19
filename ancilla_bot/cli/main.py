@@ -23,6 +23,7 @@ from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, is_exit_command, run_ag
 from ancilla_bot.core.cancel import is_cancelled, reset_cancel, request_cancel
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
 from ancilla_bot.llm import send_chat
+from ancilla_bot.llm.errors import LLM_ERROR_PREFIX
 from ancilla_bot.llm.context_window import resolve_max_history_chars
 from ancilla_bot.llm.ollama_client import VISION_ENABLED
 from ancilla_bot.memory.core import build_character_prompt
@@ -86,6 +87,7 @@ _AGENT_ERROR_PREFIXES: Final[tuple[str, ...]] = (
     "処理を完了できませんでした",
     "バックグラウンド処理中",
     "応答の解析に失敗",
+    LLM_ERROR_PREFIX,
     "処理をキャンセル",
 )
 

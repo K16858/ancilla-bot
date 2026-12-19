@@ -21,6 +21,7 @@ from ancilla_bot.heartbeat.db import (
     update_agent_run_status,
 )
 from ancilla_bot.llm import send_chat
+from ancilla_bot.llm.errors import describe_llm_error
 from ancilla_bot.llm.tool_adapter import (
     _build_native_tool_message,
     _coerce_user_answer,
@@ -371,10 +372,11 @@ def _agent_loop_turns(
 
                 get_runtime().note_suspended(run_id)
                 return SUSPENDED_REPLY, None
-            logger.warning("tool caller failed: {} ", e)
-            write_event(run_id, "run_failed", turn_index=turn, payload={"error": str(e)})
+            kind, user_message = describe_llm_error(e)
+            logger.warning("tool caller failed ({}): {} ", kind, e)
+            write_event(run_id, "run_failed", turn_index=turn, payload={"error": str(e), "kind": kind})
             _finish_run(run_id, "failed", last_error=str(e))
-            return "応答の解析に失敗しました。もう一度試してください。", None
+            return user_message, None
 
         raw = parsed_result.raw
         step_id = create_agent_run_step(

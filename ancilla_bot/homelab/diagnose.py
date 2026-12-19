@@ -15,6 +15,7 @@ from loguru import logger
 
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY
 from ancilla_bot.core.execution import get_runtime
+from ancilla_bot.llm.errors import LLM_ERROR_PREFIX
 
 from ancilla_bot.homelab import incidents
 
@@ -22,7 +23,7 @@ _q: queue.Queue[str] = queue.Queue()
 _worker: threading.Thread | None = None
 
 # ponytail: 待ち行列はメモリのみ。再起動で消える（再診断は CLI で）。永続化が要るなら agent_tasks に載せる。
-_ERROR_PREFIXES = ("内部エラー", "処理を完了できませんでした", "バックグラウンド処理中", "応答の解析に失敗", "処理をキャンセル", "Error")
+_ERROR_PREFIXES = ("内部エラー", "処理を完了できませんでした", "バックグラウンド処理中", "応答の解析に失敗", LLM_ERROR_PREFIX, "処理をキャンセル", "Error")
 
 
 def task_key(incident_id: str) -> str:
