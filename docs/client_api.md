@@ -27,7 +27,7 @@ ancilla api token list
 | `GET /api/v1/nodes` | `host_id` `connected` `last_seen` `os` `version` `hostname`（トークン hash は返さない） |
 | `GET /api/v1/incidents?all=1` | 既定は未解決のみ |
 | `GET /api/v1/incidents/{INC-000001}` | 詳細（Event・影響・診断） |
-| `GET /api/v1/features` | 機能の設定状況（`ancilla doctor` と同じ検査）。`[{id, label, ok, detail, next, optional}]`。`next` は直す手順のコマンド、`optional` が true の項目（Discord / Slack）は未設定でも問題ない |
+| `GET /api/v1/features` | 機能の設定状況（`ancilla doctor` の検査のうち、導入の検査（root・Python・Git・.env）と Core の生存確認を除いたもの）。`[{id, label, ok, detail, next, optional}]`。`next` は直す手順のコマンド、`optional` が true の項目（Discord / Slack / 埋め込み）は未設定でも問題ない |
 | `GET /api/v1/me` | トークン名と role（`{name, role}`）。UI が操作ボタンの出し分けに使う |
 | `GET /api/v1/approvals` | 承認待ち。`run_id` `tool` `args` `description`（操作・対象・引数・期限）`created_at` `expires_at`（TTL=`ANCILLA_APPROVAL_TTL_HOURS`）`source`（依頼元） |
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |

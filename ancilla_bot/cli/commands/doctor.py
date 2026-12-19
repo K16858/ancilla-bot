@@ -11,19 +11,24 @@ from ancilla_bot.cli.paths import get_root, get_workspace
 
 
 def collect_checks(*, include_core: bool = True) -> list[dict]:
-    """診断項目を [{id, label, ok, detail, next, optional}] で返す。include_core=False は Core 自身から呼ぶとき用。"""
+    """診断項目を [{id, label, ok, detail, next, optional}] で返す。
+
+    include_core=False は Core 自身から呼ぶとき用（機能の状態の API）。動いている Core には意味の無い
+    導入の検査（root / Python / Git / .env。Docker の image には Git も .env も無い）と Core の生存確認を外す。
+    """
     root = get_root()
     out: list[dict] = []
 
     def check(id: str, label: str, ok: bool, detail: str = "", *, next_cmd: str | None = None, optional: bool = False) -> None:
         out.append({"id": id, "label": label, "ok": ok, "detail": detail, "next": next_cmd, "optional": optional})
 
-    check("root", "Installation root", root.is_dir(), str(root))
-    check("python", "Python", sys.version_info >= (3, 11), f"{sys.version.split()[0]}", next_cmd=None)
-    check("git", "Git", shutil.which("git") is not None, shutil.which("git") or "not found")
+    if include_core:
+        check("root", "Installation root", root.is_dir(), str(root))
+        check("python", "Python", sys.version_info >= (3, 11), f"{sys.version.split()[0]}", next_cmd=None)
+        check("git", "Git", shutil.which("git") is not None, shutil.which("git") or "not found")
 
-    env_p = envfile.env_path(root)
-    check("env", ".env", env_p.is_file(), str(env_p) if env_p.is_file() else "missing", next_cmd="ancilla install core")
+        env_p = envfile.env_path(root)
+        check("env", ".env", env_p.is_file(), str(env_p) if env_p.is_file() else "missing", next_cmd="ancilla install core")
 
     ws = get_workspace()
     writable = False
@@ -81,9 +86,10 @@ def collect_checks(*, include_core: bool = True) -> list[dict]:
     rag_on = (envfile.get_value("ANCILLA_RAG_ENABLED") or "true").strip().lower() in ("1", "true", "yes")
     embed = (envfile.get_value("OLLAMA_EMBED_MODEL") or envfile.get_value("LLM_EMBED_MODEL") or "").strip()
     if rag_on:
-        check("embedding", "Embedding model configured", bool(embed), embed or "not set", next_cmd="ancilla setup embeddings")
+        # 埋め込みを使うのは会話の要約の保存（RAG）だけで、今は読む側が無い。未設定でも困らないので任意にする
+        check("embedding", "Embedding model configured", bool(embed), embed or "not set", next_cmd="ancilla setup embeddings", optional=True)
     else:
-        check("embedding", "Embedding model configured", True, "RAG disabled")
+        check("embedding", "Embedding model configured", True, "RAG disabled", optional=True)
 
     search = (envfile.get_value("WEB_SEARCH_PROVIDER") or "").strip().lower()
     search_ok = True

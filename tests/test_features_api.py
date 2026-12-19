@@ -31,12 +31,20 @@ def test_features_route(env):
     assert status == 200
     assert all(set(c) == KEYS for c in body)
     ids = [c["id"] for c in body]
-    assert "core_process" not in ids and "core_health" not in ids
+    assert not {"core_process", "core_health", "root", "python", "git", "env"} & set(ids)  # 導入の検査は外す
     by = {c["id"]: c for c in body}
-    assert by["discord"]["optional"] and by["slack"]["optional"]
+    assert by["discord"]["optional"] and by["slack"]["optional"] and by["embedding"]["optional"]
     assert by["discord"]["ok"] and not by["slack"]["ok"]
     assert by["ollama_model"]["ok"]
-    assert not any(c["optional"] for c in body if c["id"] not in ("discord", "slack"))
+    assert not any(c["optional"] for c in body if c["id"] not in ("discord", "slack", "embedding"))
+
+
+def test_embedding_optional_when_rag_on(env, monkeypatch):
+    monkeypatch.setenv("ANCILLA_RAG_ENABLED", "true")
+    for k in ("OLLAMA_EMBED_MODEL", "LLM_EMBED_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    by = {c["id"]: c for c in v1.route("/api/v1/features", {})[1]}
+    assert not by["embedding"]["ok"] and by["embedding"]["optional"]
 
 
 def test_cmd_doctor_output(env, monkeypatch, capsys):
@@ -46,6 +54,7 @@ def test_cmd_doctor_output(env, monkeypatch, capsys):
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == "Ancilla Doctor" and lines[1] == ""
     assert "[ok] Core process: pid=123" in lines
+    assert any(x.startswith("[ok] Python: ") for x in lines)  # CLI は導入の検査も出す
     assert "[ok] Discord configured: token set" in lines
     i = lines.index("[x] Slack configured: not configured")
     assert lines[i + 1] == "    -> ancilla setup keys"
