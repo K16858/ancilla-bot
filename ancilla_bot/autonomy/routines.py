@@ -1,4 +1,4 @@
-"""ルーチン（定期実行ジョブ）の永続化。実行は routine_runner（ここは保存と参照だけ）。時刻はナイーブなローカル時刻。"""
+"""ルーチン（定期実行ジョブ）の永続化。実行は routine_runner（ここは保存と、会話から使うツール）。時刻はナイーブなローカル時刻。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import json
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime
-from typing import Iterator
+from typing import Any, Iterator
 
 from ancilla_bot.autonomy.schedule import describe, next_run, validate
 from ancilla_bot.core.run_context import is_autonomous
@@ -129,3 +129,73 @@ def record_run(routine_id: int, *, ran_at: datetime, status: str) -> dict | None
             (_ts(ran_at), status, _ts(next_run(r["schedule"], ran_at)), routine_id),
         )
         return _get(c, routine_id)
+
+
+# ── ツール（会話からルーチンを管理する） ─────────────────────────────
+
+
+def _int(value: Any, label: str) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"{label}は整数で指定してください")
+    try:
+        return int(str(value).strip())
+    except ValueError:
+        raise ValueError(f"{label}は整数で指定してください") from None
+
+
+def _build_schedule(kind: str, time: str, weekdays: Any, every_min: Any) -> dict:
+    """kind に関係する項目だけを拾う（モデルが余計に送る空の値は無視する）。"""
+    if kind == "daily":
+        return {"kind": kind, "time": time}
+    if kind == "weekly":
+        if not isinstance(weekdays, list):
+            raise ValueError("曜日は0(月)〜6(日)の整数の配列で指定してください")
+        return {"kind": kind, "time": time, "weekdays": [_int(d, "曜日") for d in weekdays]}
+    if kind == "interval":
+        return {"kind": kind, "every_min": _int(every_min, "間隔")}
+    return {"kind": kind}  # validate が不正な kind として弾く
+
+
+def _public(r: dict) -> dict:
+    return {
+        k: r[k]
+        for k in ("id", "title", "prompt", "schedule_text", "enabled", "next_run_at", "last_run_at", "last_status", "owner")
+    }
+
+
+def tool_routine_create(
+    title: str = "",
+    prompt: str = "",
+    kind: str = "",
+    time: str = "",
+    weekdays: Any = None,
+    every_min: Any = None,
+    **kwargs: Any,
+) -> str:
+    _ = kwargs
+    try:
+        schedule = _build_schedule(kind, time, weekdays, every_min)
+        r = create_routine(title, prompt, schedule, source="agent" if is_autonomous() else "user")
+        return json.dumps(_public(r), ensure_ascii=False)
+    except ValueError as exc:
+        return f"Error: {exc}"
+
+
+def tool_routine_list(include_disabled: Any = False, **kwargs: Any) -> str:
+    _ = kwargs
+    on = include_disabled is True or str(include_disabled).strip().lower() in ("true", "1", "yes")
+    return json.dumps([_public(r) for r in list_routines(include_disabled=on)], ensure_ascii=False)
+
+
+def tool_routine_stop(routine_id: Any = None, **kwargs: Any) -> str:
+    _ = kwargs
+    try:
+        rid = _int(routine_id, "routine_id")
+    except ValueError as exc:
+        return f"Error: {exc}"
+    r = get_routine(rid)
+    if r is None:
+        return f"Error: ルーチン #{rid} が見つかりません"
+    if is_autonomous() and r["owner"] != "agent":
+        return "Error: 自律実行はユーザーのルーチンを止められません"
+    return json.dumps(_public(set_enabled(rid, False)), ensure_ascii=False)  # type: ignore[arg-type]

@@ -5,6 +5,7 @@
 from datetime import datetime
 from typing import Any, Callable
 
+from ancilla_bot.autonomy.routines import tool_routine_create, tool_routine_list, tool_routine_stop
 from ancilla_bot.assistant.timers import (
     tool_timer_cancel,
     tool_timer_list,
@@ -43,6 +44,20 @@ from ancilla_bot.tools.use_edgedevice import use_edgedevice
 TOOL_DESCRIPTIONS: dict[str, str] = {
     # ── Information retrieval ─────────────────────────────────────────────
     "get_time": "Return current date/time. action_input: {}.",
+    "routine_create": (
+        "Create a recurring routine: the agent runs `prompt` on a schedule in the background and notifies the result. "
+        "Times are local time. kind: daily (needs time), weekly (needs time and weekdays, 0=Mon..6=Sun), "
+        "interval (needs every_min >= 5). "
+        "action_input: {\"title\": \"Morning briefing\", \"prompt\": \"Summarize today's reminders, open tasks and HomeLab status.\", "
+        "\"kind\": \"daily\", \"time\": \"08:00\"}."
+    ),
+    "routine_list": (
+        "List routines (disabled ones hidden by default). "
+        "action_input: {} , optional {\"include_disabled\": true}."
+    ),
+    "routine_stop": (
+        "Stop (disable) a routine. action_input: {\"routine_id\": 3}."
+    ),
     "timer_set": (
         "Create a countdown timer in seconds. "
         "action_input: {\"duration_sec\": 180, \"label\": \"\"} (label optional)."
@@ -406,6 +421,9 @@ def finish(message: str, **kwargs: Any) -> str:
 
 TOOL_REGISTRY: dict[str, Callable[..., str]] = {
     "get_time": get_time,
+    "routine_create": tool_routine_create,
+    "routine_list": tool_routine_list,
+    "routine_stop": tool_routine_stop,
     "timer_set": tool_timer_set,
     "timer_list": tool_timer_list,
     "timer_update": tool_timer_update,
