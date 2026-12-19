@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from ancilla_bot.core.run_context import run_source
 from ancilla_bot.heartbeat.db import try_record_notification_send, user_commitment_exists
 from ancilla_bot.notifications import append_notification, append_report
 
@@ -28,6 +29,8 @@ def notify_user(
     通知を 1 件送る。intent は必須。remind / request_action は user-owned commitment_id が必要。
     """
     _ = kwargs
+    if run_source.get() == "routine":  # ルーチンは最後の答えを runner が通知する。ここで送ると二重に届く
+        return "Error: ルーチンの実行中は notify_user を使わない。伝えたいことは最後の答えに書く（それが通知になる）。"
     intent_n = str(intent or "").strip().lower()
     if intent_n not in _INTENTS:
         return "Error: intent must be inform, suggest, remind, request_action, or warning."

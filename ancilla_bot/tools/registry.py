@@ -46,6 +46,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "get_time": "Return current date/time. action_input: {}.",
     "routine_create": (
         "Create a recurring routine: the agent runs `prompt` on a schedule in the background and notifies the result. "
+        "The final answer of each run is delivered as the notification, so `prompt` should not ask to send notifications. "
         "Times are local time. kind: daily (needs time), weekly (needs time and weekdays, 0=Mon..6=Sun), "
         "interval (needs every_min >= 5). "
         "action_input: {\"title\": \"Morning briefing\", \"prompt\": \"Summarize today's reminders, open tasks and HomeLab status.\", "

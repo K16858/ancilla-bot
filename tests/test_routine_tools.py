@@ -89,3 +89,16 @@ def test_registered_with_effects():
     ):
         assert name in TOOL_REGISTRY and name in TOOL_PARAMETERS
         assert capability.effect_for(name) == eff
+
+
+def test_notify_user_refused_in_routine_runs():
+    from ancilla_bot.notifications.store import list_notifications
+    from ancilla_bot.tools.notify_user import notify_user
+
+    token = run_source.set("routine")
+    try:
+        out = notify_user("おはよう", intent="inform")
+    finally:
+        run_source.reset(token)
+    assert out.startswith("Error:") and list_notifications() == []
+    assert not notify_user("おはよう", intent="inform").startswith("Error:")  # ルーチンの外では送れる
