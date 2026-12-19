@@ -333,6 +333,21 @@ def main() -> int:
     tc_p = timer_sub.add_parser("cancel", help="タイマーを取り消す")
     tc_p.add_argument("id", help="例: TMR-0001")
 
+    routine_parser = subparsers.add_parser("routine", help="定期ルーチンの操作")
+    routine_sub = routine_parser.add_subparsers(dest="routine_command", required=True)
+    rl_p = routine_sub.add_parser("list", help="ルーチン一覧")
+    rl_p.add_argument("--all", action="store_true", help="停止中も含める")
+    ra_p = routine_sub.add_parser("add", help="ルーチンを追加")
+    ra_p.add_argument("title", help="タイトル")
+    ra_p.add_argument("--prompt", required=True, help="毎回やらせること")
+    ra_sched = ra_p.add_mutually_exclusive_group(required=True)
+    ra_sched.add_argument("--daily", metavar="HH:MM", help="毎日この時刻に")
+    ra_sched.add_argument("--weekly", metavar="HH:MM", help="毎週この時刻に（--days が必要）")
+    ra_sched.add_argument("--every", type=int, metavar="MINUTES", help="この分ごとに（5以上）")
+    ra_p.add_argument("--days", help="--weekly の曜日（例: mon,wed,fri または 月,水,金）")
+    for name, text in (("stop", "ルーチンを停止"), ("start", "ルーチンを再開"), ("delete", "ルーチンを削除")):
+        routine_sub.add_parser(name, help=text).add_argument("id", type=int, help="ルーチンID")
+
     skill_parser = subparsers.add_parser("skill", help="workspace Skill の昇格・ロールバック")
     skill_sub = skill_parser.add_subparsers(dest="skill_command", required=True)
     promote_p = skill_sub.add_parser("promote", help="trial Skill を active に昇格")
@@ -405,6 +420,10 @@ def main() -> int:
         from ancilla_bot.cli.commands.timer import cmd_timer
 
         return cmd_timer(args)
+    if args.command == "routine":
+        from ancilla_bot.cli.commands.routine import cmd_routine
+
+        return cmd_routine(args)
     if args.command == "skill":
         from ancilla_bot.skills.evolution import promote_skill, rollback_skill
 
