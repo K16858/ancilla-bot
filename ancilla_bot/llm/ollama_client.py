@@ -14,7 +14,6 @@ load_dotenv()
 
 DEFAULT_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
 DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "")
-DEFAULT_EMBED_MODEL = os.getenv("OLLAMA_EMBED_MODEL", "")
 DEFAULT_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "60"))
 VISION_ENABLED = os.getenv("OLLAMA_VISION_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 # think 未対応／不安定なモデル名の目印（既定 ON の例外）
@@ -193,40 +192,3 @@ def send_chat_message(
     if not message:
         raise ValueError("Ollama の応答に message が含まれていません")
     return message
-
-
-def embed_text(
-    text: str,
-    *,
-    base_url: str = DEFAULT_BASE_URL,
-    model: str = DEFAULT_EMBED_MODEL,
-    timeout: float = DEFAULT_TIMEOUT,
-) -> list[float]:
-    """
-    Ollama /api/embed でテキストの埋め込みベクトルを取得する。
-
-    Args:
-        text: 埋め込み対象のテキスト
-        base_url: 例 "http://localhost:11434"
-        model: 例 "nomic-embed-text"
-        timeout: リクエストタイムアウト（秒）
-
-    Returns:
-        埋め込みベクトル（float のリスト）。エラー時は例外を投げる。
-    """
-    if not model.strip():
-        raise ValueError("埋め込みには OLLAMA_EMBED_MODEL が必要です")
-    url = f"{base_url.rstrip('/')}/api/embed"
-    body: dict[str, Any] = {"model": model, "input": text}
-    logger.debug("ollama embed url={} model={} text_len={}", url, model, len(text))
-
-    from ancilla_bot.llm.http import post_json
-
-    resp = post_json(url, body, timeout=timeout)
-    resp.raise_for_status()
-
-    data = resp.json()
-    embeddings = data.get("embeddings")
-    if not embeddings:
-        raise ValueError("Ollama embed の応答に embeddings が含まれていません")
-    return [float(x) for x in embeddings[0]]

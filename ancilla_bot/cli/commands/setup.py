@@ -28,7 +28,6 @@ _KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 TOPIC_HELP = [
     "ancilla setup provider",
-    "ancilla setup embeddings",
     "ancilla setup search",
     "ancilla setup keys",
     "ancilla setup notify",
@@ -58,7 +57,6 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
     interactive = {
         "provider": _setup_provider,
-        "embeddings": _setup_embeddings,
         "search": _setup_web_search,
         "keys": _setup_keys,
         "notify": _setup_notify,
@@ -91,13 +89,12 @@ def _menu() -> int:
         print("Ancilla Setup")
         print()
         print("[1] LLM Provider")
-        print("[2] Embeddings")
-        print("[3] Web Search")
-        print("[4] API Keys / Tokens")
-        print("[5] Notification Targets")
-        print("[6] Core Connection")
-        print("[7] Show Configuration")
-        print("[8] Edit .env in $EDITOR")
+        print("[2] Web Search")
+        print("[3] API Keys / Tokens")
+        print("[4] Notification Targets")
+        print("[5] Core Connection")
+        print("[6] Show Configuration")
+        print("[7] Edit .env in $EDITOR")
         print("[0] Exit")
         choice = input("> ").strip()
         if choice == "0":
@@ -105,19 +102,17 @@ def _menu() -> int:
         if choice == "1":
             _setup_provider()
         elif choice == "2":
-            _setup_embeddings()
-        elif choice == "3":
             _setup_web_search()
-        elif choice == "4":
+        elif choice == "3":
             _setup_keys()
-        elif choice == "5":
+        elif choice == "4":
             _setup_notify()
-        elif choice == "6":
+        elif choice == "5":
             _setup_api()
-        elif choice == "7":
+        elif choice == "6":
             _setup_show()
             input("\nPress Enter to continue...")
-        elif choice == "8":
+        elif choice == "7":
             _setup_edit()
         else:
             print("Invalid choice.")
@@ -275,21 +270,6 @@ def _setup_provider() -> int:
                 print(f"  ! auto requires exactly one model ({len(listed)} found)")
         if not (updates.get("OPENAI_API_KEY") or before.get("OPENAI_API_KEY")):
             print("  ! OPENAI_API_KEY is not set (ancilla setup keys)")
-    return _apply(updates, before=before)
-
-
-def _setup_embeddings() -> int:
-    before = envfile.read_env_map()
-    updates: dict[str, str | None] = {}
-    v = _prompt("LLM_EMBED_PROVIDER", before.get("LLM_EMBED_PROVIDER"), fallback="same as LLM_PROVIDER")
-    if v is not None:
-        updates["LLM_EMBED_PROVIDER"] = v
-    v = _prompt("OLLAMA_EMBED_MODEL", before.get("OLLAMA_EMBED_MODEL"))
-    if v is not None:
-        updates["OLLAMA_EMBED_MODEL"] = v
-    v = _prompt("LLM_EMBED_MODEL", before.get("LLM_EMBED_MODEL"))
-    if v is not None:
-        updates["LLM_EMBED_MODEL"] = v
     return _apply(updates, before=before)
 
 
@@ -453,8 +433,6 @@ _SHOW_KEYS = [
     "OLLAMA_MODEL",
     "LLM_BASE_URL",
     "LLM_MODEL",
-    "LLM_EMBED_PROVIDER",
-    "OLLAMA_EMBED_MODEL",
     "WEB_SEARCH_PROVIDER",
     "SEARXNG_URL",
     "SEARXNG_USER",

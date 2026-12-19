@@ -13,7 +13,6 @@ load_dotenv()
 
 DEFAULT_BASE_URL = os.getenv("LLM_BASE_URL", "")
 DEFAULT_MODEL = os.getenv("LLM_MODEL", "")
-DEFAULT_EMBED_MODEL = os.getenv("LLM_EMBED_MODEL") or os.getenv("OLLAMA_EMBED_MODEL", "")
 DEFAULT_TIMEOUT = float(os.getenv("LLM_TIMEOUT") or os.getenv("OLLAMA_TIMEOUT", "60"))
 VISION_ENABLED = os.getenv("OLLAMA_VISION_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 # think 未対応／不安定なモデル名の目印（既定 ON の例外）
@@ -248,37 +247,3 @@ def _post_chat(url: str, body: dict[str, Any], *, timeout: float) -> dict[str, A
         logger.warning("openai timeout: {}", e)
         raise
     return resp.json()
-
-
-def embed_text(
-    text: str,
-    *,
-    base_url: str | None = None,
-    model: str = DEFAULT_EMBED_MODEL,
-    timeout: float = DEFAULT_TIMEOUT,
-) -> list[float]:
-    """
-    OpenAI 互換 /v1/embeddings で埋め込みベクトルを取得する。
-    """
-    resolved_base = (base_url if base_url is not None else DEFAULT_BASE_URL).strip().rstrip("/")
-    if not resolved_base:
-        raise ValueError("LLM_PROVIDER=openai のときは LLM_BASE_URL が必要です")
-    if not model.strip():
-        raise ValueError("埋め込みには LLM_EMBED_MODEL が必要です")
-    url = f"{resolved_base}/v1/embeddings"
-    body: dict[str, Any] = {"model": model, "input": text}
-    logger.debug("openai embed url={} model={} text_len={}", url, model, len(text))
-
-    from ancilla_bot.llm.http import post_json
-
-    resp = post_json(url, body, timeout=timeout, headers=_auth_headers())
-    resp.raise_for_status()
-    data = resp.json()
-
-    items = data.get("data")
-    if not items:
-        raise ValueError("OpenAI 互換 embed の応答に data が含まれていません")
-    embedding = items[0].get("embedding")
-    if not embedding:
-        raise ValueError("OpenAI 互換 embed の応答に embedding が含まれていません")
-    return [float(x) for x in embedding]

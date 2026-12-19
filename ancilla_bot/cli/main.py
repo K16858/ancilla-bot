@@ -215,7 +215,7 @@ def main() -> int:
         "topic",
         nargs="?",
         default="",
-        help="provider / embeddings / search / keys / notify / api / show / set / edit（省略時はメニュー）",
+        help="provider / search / keys / notify / api / show / set / edit（省略時はメニュー）",
     )
     setup_parser.add_argument(
         "args",

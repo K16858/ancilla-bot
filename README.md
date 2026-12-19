@@ -8,7 +8,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
 
 ## Features
 
-- **Flexible LLM Backends**: Supports [Ollama](https://ollama.com/) (default) and OpenAI-compatible APIs (`LLM_PROVIDER=openai`), with independent chat/embedding provider configuration and native tool calling (the server and model must support tool calling).
+- **Flexible LLM Backends**: Supports [Ollama](https://ollama.com/) (default) and OpenAI-compatible APIs (`LLM_PROVIDER=openai`), with native tool calling (the server and model must support tool calling).
 - **Multi-Channel Interfaces**:
   - Interactive CLI (`ancilla`) attached to the background Core daemon
   - Owner-restricted Discord and Slack (Socket Mode) bots

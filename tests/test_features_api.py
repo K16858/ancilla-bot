@@ -20,7 +20,6 @@ def env(tmp_path, monkeypatch):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
     monkeypatch.setenv("OLLAMA_MODEL", "m1")
-    monkeypatch.setenv("ANCILLA_RAG_ENABLED", "false")
     monkeypatch.setenv("DISCORD_BOT_TOKEN", "x")
     monkeypatch.setattr(health, "ollama_models", lambda base: ["m1"])
     monkeypatch.setattr(health, "check_health", lambda: pytest.fail("Core health は呼ばない"))
@@ -33,18 +32,10 @@ def test_features_route(env):
     ids = [c["id"] for c in body]
     assert not {"core_process", "core_health", "root", "python", "git", "env"} & set(ids)  # 導入の検査は外す
     by = {c["id"]: c for c in body}
-    assert by["discord"]["optional"] and by["slack"]["optional"] and by["embedding"]["optional"]
+    assert by["discord"]["optional"] and by["slack"]["optional"]
     assert by["discord"]["ok"] and not by["slack"]["ok"]
     assert by["ollama_model"]["ok"]
-    assert not any(c["optional"] for c in body if c["id"] not in ("discord", "slack", "embedding"))
-
-
-def test_embedding_optional_when_rag_on(env, monkeypatch):
-    monkeypatch.setenv("ANCILLA_RAG_ENABLED", "true")
-    for k in ("OLLAMA_EMBED_MODEL", "LLM_EMBED_MODEL"):
-        monkeypatch.delenv(k, raising=False)
-    by = {c["id"]: c for c in v1.route("/api/v1/features", {})[1]}
-    assert not by["embedding"]["ok"] and by["embedding"]["optional"]
+    assert not any(c["optional"] for c in body if c["id"] not in ("discord", "slack"))
 
 
 def test_cmd_doctor_output(env, monkeypatch, capsys):

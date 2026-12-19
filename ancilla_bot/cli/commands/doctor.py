@@ -83,14 +83,6 @@ def collect_checks(*, include_core: bool = True) -> list[dict]:
             model_ok = bool(model) and models is not None and health.ollama_has_model(models, model)
             check("ollama_model", "Ollama model", model_ok, model or "not set", next_cmd="ancilla setup provider")
 
-    rag_on = (envfile.get_value("ANCILLA_RAG_ENABLED") or "true").strip().lower() in ("1", "true", "yes")
-    embed = (envfile.get_value("OLLAMA_EMBED_MODEL") or envfile.get_value("LLM_EMBED_MODEL") or "").strip()
-    if rag_on:
-        # 埋め込みを使うのは会話の要約の保存（RAG）だけで、今は読む側が無い。未設定でも困らないので任意にする
-        check("embedding", "Embedding model configured", bool(embed), embed or "not set", next_cmd="ancilla setup embeddings", optional=True)
-    else:
-        check("embedding", "Embedding model configured", True, "RAG disabled", optional=True)
-
     search = (envfile.get_value("WEB_SEARCH_PROVIDER") or "").strip().lower()
     search_ok = True
     search_detail = search or "ddgs (fallback only)"

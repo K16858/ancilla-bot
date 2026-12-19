@@ -121,12 +121,3 @@ def test_missing_config_raises():
     with pytest.raises(ValueError, match="LLM_MODEL"):
         oc.send_chat([], base_url=BASE, model="")
 
-
-def test_embed_text(monkeypatch):
-    _set_reply(monkeypatch, {"data": [{"embedding": [1, 2.5]}]})
-    assert oc.embed_text("x", base_url=BASE, model="e") == [1.0, 2.5]
-    _set_reply(monkeypatch, {"data": []})
-    with pytest.raises(ValueError):
-        oc.embed_text("x", base_url=BASE, model="e")
-    with pytest.raises(ValueError, match="LLM_EMBED_MODEL"):
-        oc.embed_text("x", base_url=BASE, model=" ")
