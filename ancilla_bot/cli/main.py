@@ -1604,15 +1604,10 @@ def main() -> int:
     if args.command == "resume":
         _run_resume(args)
         return 0
-    if args.command == "approve":
-        from ancilla_bot.runtime.approval import approve_run
+    if args.command in ("approve", "reject"):  # 承認したツールは Core 内で動かす（ローカル実行しない）
+        from ancilla_bot.runtime.approval import request_core_approval
 
-        print(approve_run(args.run_id))
-        return 0
-    if args.command == "reject":
-        from ancilla_bot.runtime.approval import reject_run
-
-        print(reject_run(args.run_id))
+        print(request_core_approval(args.command, args.run_id, "cli"))
         return 0
     if args.command == "batch":
         if args.batch_command == "summarize":
