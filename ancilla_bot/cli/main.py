@@ -86,17 +86,8 @@ def run_client_repl(args: argparse.Namespace) -> int:
     return _run_client(args)
 
 
-def run_core_worker(args: argparse.Namespace) -> int:
-    """バックグラウンド worker: REPL 無し Core。"""
-    level = "DEBUG" if getattr(args, "verbose", False) else "INFO"
-    log_file = getattr(args, "log_file", None) or os.getenv("ANCILLA_LOG_FILE")
-    init_logging(level=level, log_file=log_file)
-    run_core(args)
-    return 0
-
-
 def run_core_foreground(args: argparse.Namespace) -> int:
-    """フォアグラウンドで Core を占有。"""
+    """Core を占有して動かす（ancilla start --foreground と、バックグラウンドの worker の両方）。"""
     level = "DEBUG" if getattr(args, "verbose", False) else "INFO"
     log_file = getattr(args, "log_file", None) or os.getenv("ANCILLA_LOG_FILE")
     init_logging(level=level, log_file=log_file)
@@ -230,7 +221,6 @@ def main() -> int:
     subparsers.add_parser("doctor", help="環境診断")
     update_parser = subparsers.add_parser("update", help="ソースと依存を更新")
     update_parser.add_argument("--check", action="store_true", help="更新の有無だけ確認")
-    subparsers.add_parser("version", help="バージョン表示")
 
     stop_parser = subparsers.add_parser("stop", help="マネージドプロセスを停止")
     stop_parser.add_argument("targets", nargs="*", help="core / discord / slack / all")
@@ -415,10 +405,6 @@ def main() -> int:
             print(rollback_skill(args.name))
             return 0
         return 1
-    if args.command == "version":
-        from ancilla_bot.cli.commands import update as update_cmd
-
-        return update_cmd.cmd_version()
     if args.command == "mcp":
         _run_mcp_stdio(args)
         return 0

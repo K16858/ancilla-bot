@@ -94,7 +94,7 @@ def cmd_update(args: argparse.Namespace) -> int:
     if pip.returncode != 0:
         return ux.fail("pip install failed.", cause=pip.stderr.strip()[-2000:], next_cmds=["ancilla doctor"])
 
-    ver = _run([sys.executable, "-m", "ancilla_bot.cli", "version"], cwd=root)
+    ver = _run([sys.executable, "-m", "ancilla_bot.cli", "--version"], cwd=root)
     print()
     print(ver.stdout.strip() or "Update complete.")
     print()

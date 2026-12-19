@@ -300,9 +300,9 @@ def cmd_logs(args: argparse.Namespace) -> int:
 def cmd_worker(args: argparse.Namespace) -> int:
     name = args.worker_name
     if name == CORE:
-        from ancilla_bot.cli.main import run_core_worker
+        from ancilla_bot.cli.main import run_core_foreground
 
-        return run_core_worker(args)
+        return run_core_foreground(args)
     if name == "discord":
         from ancilla_bot.discord_bot import main as discord_main
 
