@@ -20,6 +20,7 @@ from dotenv import load_dotenv
 from loguru import logger
 
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, is_exit_command, run_agent_loop_with_tools
+from ancilla_bot.core.state import STATE
 from ancilla_bot.core.cancel import is_cancelled, reset_cancel, request_cancel
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
 from ancilla_bot.llm import send_chat
@@ -77,9 +78,6 @@ DEFAULT_CONVERSATION_DIR = Path(os.getenv("ANCILLA_CONVERSATION_DIR", "data/conv
 
 # メッセージ待ち行列
 PENDING_MESSAGES: list[dict[str, Any]] = []
-
-# Fast Heartbeat 用の直近日付（YYYY-MM-DD）。プロセス内でのみ保持する。
-_LAST_HEARTBEAT_DATE: str | None = None
 
 # エージェント応答がエラーとみなされるプレフィックス（ハートビート完了判定用）
 _AGENT_ERROR_PREFIXES: Final[tuple[str, ...]] = (
@@ -145,16 +143,6 @@ def _poison_due_rows(rows: list[dict[str, Any]], response: str) -> None:
         detail=(response or "")[:200],
     )
     logger.warning("fast heartbeat: poisoned ids={}", ids)
-
-# Idle Reflection: 最終ユーザー入力時刻・最終 reflection 実行時刻（epoch 秒）。
-_last_user_input_time: float = time.time()
-_last_proactive_dt: datetime | None = None
-_user_has_interacted: bool = False
-_last_idle_reflection_time: float = 0.0
-
-# 常駐モードで管理するインメモリ会話履歴。WS/API/REPL 全経路で共有。
-# None のうちは未初期化（常駐モード未起動）。
-_shared_history: list[dict[str, Any]] | None = None
 
 # Idle Reflection 設定（環境変数で上書き可）
 IDLE_THRESHOLD_SEC: Final[int] = int(os.getenv("ANCILLA_IDLE_THRESHOLD_MIN", "30")) * 60
@@ -297,27 +285,26 @@ def _load_proactive_rules() -> list[dict[str, Any]]:
 
 
 def _maybe_run_proactive(snapshot: dict[str, Any], runtime: AgentRuntime) -> None:
-    global _last_proactive_dt
     from ancilla_bot.personal_model import load as load_personal_model
     from ancilla_bot.proactive import can_interrupt, evaluate, note_interrupt
 
     rules = _load_proactive_rules()
-    if not rules or not _user_has_interacted:
+    if not rules or not STATE.user_has_interacted:
         return
     last_interaction = (
-        datetime.fromtimestamp(_last_user_input_time)
-        if _last_user_input_time > 0
+        datetime.fromtimestamp(STATE.last_user_input_time)
+        if STATE.last_user_input_time > 0
         else datetime.now()
     )
     action = evaluate(snapshot, load_personal_model(), rules, last_interaction)
-    if action is None or not can_interrupt(action, _last_proactive_dt):
+    if action is None or not can_interrupt(action, STATE.last_proactive_dt):
         return
     if not runtime.try_begin("autonomous"):
         return
     note_interrupt()
     try:
         pseudo = f"[SYSTEM_EVENT:PROACTIVE:{action.trigger}] {action.content}"
-        history = _shared_history if _shared_history is not None else load_active_history()
+        history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
         response, _emotion = run_agent_loop_with_tools(
             pseudo, history, on_turn=None, source="proactive"
         )
@@ -329,7 +316,7 @@ def _maybe_run_proactive(snapshot: dict[str, Any], runtime: AgentRuntime) -> Non
                 detail=f"proactive={action.trigger}",
             )
         # SYSTEM_EVENT 往復は共有履歴/overflow に残さない
-        _last_proactive_dt = datetime.now()
+        STATE.last_proactive_dt = datetime.now()
         logger.info("proactive action triggered: {}", action.trigger)
     except Exception as e:
         logger.warning("proactive run failed: {}", e)
@@ -346,12 +333,11 @@ def _fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                 continue
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
-            global _LAST_HEARTBEAT_DATE
-            date_changed = _LAST_HEARTBEAT_DATE is not None and today != _LAST_HEARTBEAT_DATE
-            _LAST_HEARTBEAT_DATE = today
+            date_changed = STATE.last_heartbeat_date is not None and today != STATE.last_heartbeat_date
+            STATE.last_heartbeat_date = today
 
             if not date_changed and not has_due_work(at=now):
-                snapshot = collect_context_snapshot(_last_user_input_time)
+                snapshot = collect_context_snapshot(STATE.last_user_input_time)
                 if snapshot:
                     logger.debug("ambient snapshot keys={}", list(snapshot.keys()))
                     threading.Thread(
@@ -372,7 +358,7 @@ def _fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                 stop.wait(HEARTBEAT_INTERVAL_SEC)
                 continue
             try:
-                history = _shared_history if _shared_history is not None else load_active_history()
+                history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
                 from ancilla_bot.runtime.persona import begin_temporary_persona, end_temporary_persona
 
                 if date_changed or tasks or reminders:
@@ -576,7 +562,6 @@ def _idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
     ANCILLA_IDLE_THRESHOLD_MIN（デフォルト30分）以上入力がなく、
     かつ ANCILLA_IDLE_COOLDOWN_MIN（デフォルト60分）以上前に最後の reflection が実行されていれば発動。
     """
-    global _last_idle_reflection_time
     while not stop.is_set():
         stop.wait(IDLE_POLL_SEC)
         if stop.is_set():
@@ -585,8 +570,8 @@ def _idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
             if is_edge_session():
                 continue
             now = time.time()
-            idle_sec = now - _last_user_input_time
-            since_last = now - _last_idle_reflection_time
+            idle_sec = now - STATE.last_user_input_time
+            since_last = now - STATE.last_idle_reflection_time
             if idle_sec < IDLE_THRESHOLD_SEC:
                 continue
             if since_last < IDLE_COOLDOWN_SEC:
@@ -596,7 +581,7 @@ def _idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
             try:
                 idle_min = int(idle_sec / 60)
                 msg = _build_idle_reflection_message(idle_min)
-                history = _shared_history if _shared_history is not None else load_active_history()
+                history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
                 run_agent_loop_with_tools(
                     msg,
                     history,
@@ -607,7 +592,7 @@ def _idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                     source="idle_reflection",
                 )
                 # SYSTEM_EVENT 往復は共有履歴/overflow に残さない（要約肥大化を防ぐ）
-                _last_idle_reflection_time = time.time()
+                STATE.last_idle_reflection_time = time.time()
                 logger.info("idle reflection triggered after {} min idle", idle_min)
             except Exception as e:
                 logger.warning("idle reflection failed: {}", e)
@@ -628,10 +613,9 @@ def _handle_message(
     source: str | None = None,
     parent_run_id: str | None = None,
 ) -> str:
-    global _last_user_input_time, _user_has_interacted
-    _last_user_input_time = time.time()
+    STATE.last_user_input_time = time.time()
     if (user_input or "").strip():
-        _user_has_interacted = True
+        STATE.user_has_interacted = True
     reset_cancel()
 
     if not (user_input or "").strip() and not images:
@@ -1010,11 +994,10 @@ def _run_mcp_stdio(args: argparse.Namespace) -> None:
 
 
 def _run_resident(args: argparse.Namespace) -> None:
-    global _shared_history
     runtime = get_runtime()
     stop = threading.Event()
     conversation_history = load_active_history()
-    _shared_history = conversation_history  # 全スレッドで共有
+    STATE.shared_history = conversation_history  # 全スレッドで共有
     from ancilla_bot.memory.store import maybe_import_user_md
 
     maybe_import_user_md()
@@ -1033,7 +1016,7 @@ def _run_resident(args: argparse.Namespace) -> None:
         run = get_agent_run(run_id)
         if run is None:
             return
-        history = _shared_history if _shared_history is not None else load_active_history()
+        history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
         runtime.begin("autonomous")
         try:
             prompt = _build_resume_prompt(run, list_agent_run_steps(run_id))
@@ -1148,8 +1131,7 @@ def _run_resident(args: argparse.Namespace) -> None:
         """
         WS 用: (answer, emotion) を返す
         """
-        global _last_user_input_time
-        _last_user_input_time = time.time()
+        STATE.last_user_input_time = time.time()
 
         conv_history: list[dict[str, str]] = history if history is not None else []
         runtime.preempt_for_interactive()

@@ -6,6 +6,7 @@ from ancilla_bot.cli import main as cli_main
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY
 from ancilla_bot.core.cancel import reset_cancel
 from ancilla_bot.core.execution import AgentRuntime
+from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import db
 from ancilla_bot.heartbeat import retry as heartbeat_retry
 from ancilla_bot.notifications.store import list_notifications
@@ -46,8 +47,8 @@ def _hb_env(monkeypatch):
     reset_cancel()
     heartbeat_retry._fails.clear()
     heartbeat_retry._retry_at.clear()
-    monkeypatch.setattr(cli_main, "_LAST_HEARTBEAT_DATE", None)
-    monkeypatch.setattr(cli_main, "_shared_history", [])
+    monkeypatch.setattr(STATE, "last_heartbeat_date", None)
+    monkeypatch.setattr(STATE, "shared_history", [])
     monkeypatch.setattr(cli_main, "is_edge_session", lambda: False)
     monkeypatch.setattr(cli_main, "collect_context_snapshot", lambda *_: {})
     yield
