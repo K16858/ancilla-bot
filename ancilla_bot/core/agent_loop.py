@@ -98,8 +98,8 @@ def _inject_time_note(messages: list[dict[str, str]]) -> None:
     """
     if not messages:
         return
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
-    note = f"[System Note: 現在時刻: {now_str}]"
+    now = datetime.now()
+    note = f"[System Note: 現在時刻: {now:%Y-%m-%d %H:%M}（{'月火水木金土日'[now.weekday()]}曜日）]"
 
     if messages[0].get("role") == "system":
         first = dict(messages[0])
