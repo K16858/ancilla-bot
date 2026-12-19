@@ -298,10 +298,18 @@ def make_server(
                     return
                 self._json(201, item)
                 return
-            m = re.fullmatch(r"/api/v1/approvals/([^/]+)/(approve|reject)", u.path)
-            if m:  # CLI / Discord / Slack と同じ関数。TTL・policy の再検査は Core 側。承認は同期実行（最大 ~60s）
+            m = re.fullmatch(r"(?:/api/v1)?/approvals/([^/]+)/(approve|reject)", u.path)
+            if m:  # 承認は常に Core 内で実行（TTL・policy の再検査もここ）。同期実行（最大 ~60s）
                 fn = approval.approve_run if m[2] == "approve" else approval.reject_run
-                self._json(200, {"message": fn(unquote(m[1]), f"webui:{self._token_name}")})
+                if is_v1:
+                    by = f"webui:{self._token_name}"
+                else:  # 従来パス（Discord / Slack / CLI）: 承認者ラベルは body の via（許可リスト以外は local）
+                    try:
+                        via = json.loads(raw.decode("utf-8") or "{}").get("via")
+                    except (ValueError, AttributeError):
+                        via = None
+                    by = via if via in ("discord", "slack", "cli") else "local"
+                self._json(200, {"message": fn(unquote(m[1]), by)})
                 return
             if u.path not in ("/chat", "/api/v1/chat"):
                 self.send_error(404)

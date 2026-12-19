@@ -8,6 +8,7 @@ import os
 import re
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import quote
 
 from ancilla_bot.heartbeat.db import (
     create_pending_approval,
@@ -83,15 +84,40 @@ def save_pending_approval(
     return approval_request_message(run_id, tool_name, args)
 
 
-def try_handle_approval_command(text: str, by: str = "chat") -> str | None:
+def parse_approval_command(text: str) -> tuple[str, str] | None:
+    """`approve <id>` / `reject <id>` なら ("approve"|"reject", run_id)、それ以外は None。"""
     raw = (text or "").strip()
-    m = _APPROVE_RE.match(raw)
-    if m:
-        return approve_run(m.group(1), by)
-    m = _REJECT_RE.match(raw)
-    if m:
-        return reject_run(m.group(1), by)
+    for action, rx in (("approve", _APPROVE_RE), ("reject", _REJECT_RE)):
+        m = rx.match(raw)
+        if m:
+            return action, m.group(1)
     return None
+
+
+def try_handle_approval_command(text: str, by: str = "chat") -> str | None:
+    parsed = parse_approval_command(text)
+    if parsed is None:
+        return None
+    action, run_id = parsed
+    return (approve_run if action == "approve" else reject_run)(run_id, by)
+
+
+def request_core_approval(action: str, run_id: str, via: str) -> str:
+    """Discord / Slack / CLI 用: 承認・拒否を Core に頼む（承認したツールは Core 内で動く）。ローカルでは実行しない。"""
+    import httpx
+
+    from ancilla_bot.cli.health import core_url
+
+    try:
+        r = httpx.post(f"{core_url()}/approvals/{quote(run_id, safe='')}/{action}", json={"via": via}, timeout=90)
+        r.raise_for_status()
+        return str(r.json().get("message", ""))
+    except httpx.ConnectError:
+        return "デーモンに接続できません。ancilla run が起動しているか確認してください。"
+    except httpx.TimeoutException:
+        return "Core の応答がタイムアウトしました。承認したツールはまだ実行中かもしれません。結果は WebUI か `ancilla runs` で確認してください。"
+    except (httpx.HTTPError, ValueError) as e:
+        return f"承認の依頼に失敗しました: {e}"
 
 
 def list_pending() -> list[dict[str, Any]]:

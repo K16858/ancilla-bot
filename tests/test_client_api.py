@@ -653,3 +653,31 @@ def test_companion_and_webui_static_serving(api, monkeypatch, tmp_path):
     assert httpx.get(f"{api}/ui/unknown/route").text == "<html>WEBUI</html>"
     ui_js = httpx.get(f"{api}/ui/assets/main.js")
     assert ui_js.status_code == 200 and "immutable" in ui_js.headers["cache-control"]
+
+
+def test_legacy_approval_path_loopback_without_token(api, tool):
+    _pending("r1")
+    out = httpx.post(f"{api}/approvals/r1/approve", json={"via": "discord"}, timeout=10)
+    assert out.status_code == 200 and "resumed" in out.json()["message"]
+    assert len(tool) == 1
+    with db._conn() as c:
+        assert c.execute("SELECT status, resolved_by FROM pending_approvals").fetchone() == ("approved", "discord")
+
+
+@pytest.mark.parametrize("body", [{"via": "evil"}, {}, None])
+def test_legacy_approval_unknown_via_is_local(api, tool, body):
+    _pending("r1")
+    assert httpx.post(f"{api}/approvals/r1/reject", json=body, timeout=10).status_code == 200
+    with db._conn() as c:
+        assert c.execute("SELECT resolved_by FROM pending_approvals").fetchone() == ("local",)
+
+
+def test_legacy_approval_empty_body_allowed(api, tool):
+    _pending("r1")
+    assert httpx.post(f"{api}/approvals/r1/reject", timeout=10).status_code == 200
+
+
+def test_v1_approval_still_requires_token(api, tool):
+    _pending("r1")
+    assert httpx.post(f"{api}/api/v1/approvals/r1/approve", json={"via": "cli"}, timeout=10).status_code == 401
+    assert tool == [] and db.get_pending_approval("r1")
