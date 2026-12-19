@@ -17,6 +17,7 @@ from ancilla_bot.api.ws_server import ObservationConfig, run_ws_server
 from ancilla_bot.assistant import companion_session
 from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop, slow_heartbeat_loop
 from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
+from ancilla_bot.autonomy.routines import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.cancel import request_cancel, reset_cancel
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
@@ -445,6 +446,12 @@ def run_core(args: argparse.Namespace) -> None:
         daemon=True,
         name="fast_heartbeat",
     )
+    routine_thread = threading.Thread(
+        target=routine_loop,
+        args=(runtime, stop),
+        daemon=True,
+        name="routines",
+    )
     idle_thread = threading.Thread(
         target=idle_reflection_loop,
         args=(runtime, stop),
@@ -454,6 +461,7 @@ def run_core(args: argparse.Namespace) -> None:
     if preflight_error is None:
         slow_thread.start()
         fast_thread.start()
+        routine_thread.start()
         idle_thread.start()
         logger.info(
             "idle reflection: threshold={}min cooldown={}min",
@@ -485,6 +493,7 @@ def run_core(args: argparse.Namespace) -> None:
         if preflight_error is None:
             slow_thread.join(timeout=3)
             fast_thread.join(timeout=3)
+            routine_thread.join(timeout=3)
             idle_thread.join(timeout=3)
         from ancilla_bot.cli import process as cli_process
 

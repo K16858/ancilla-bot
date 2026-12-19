@@ -4,16 +4,29 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Iterator
 
+from loguru import logger
+
+from ancilla_bot.api.ws_server import is_edge_session
+from ancilla_bot.autonomy.heartbeat import _is_heartbeat_interrupted, is_agent_success
 from ancilla_bot.autonomy.schedule import describe, next_run, validate
+from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
+from ancilla_bot.core.cancel import is_cancelled
+from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.run_context import is_autonomous
+from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import db
+from ancilla_bot.memory.conversation_store import load_active_history
+from ancilla_bot.notifications import append_notification
 
 MAX_TITLE = 100
 MAX_PROMPT = 4000
+LATE_AFTER = timedelta(minutes=10)
+ROUTINE_POLL_SEC = 30
 _FMT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -129,3 +142,75 @@ def record_run(routine_id: int, *, ran_at: datetime, status: str) -> dict | None
             (_ts(ran_at), status, _ts(next_run(r["schedule"], ran_at)), routine_id),
         )
         return _get(c, routine_id)
+
+
+def _build_message(r: dict, late: bool) -> str:
+    parts = [f"[SYSTEM_EVENT:ROUTINE] ルーチン「{r['title']}」（{r['schedule_text']}）を実行する時刻です。"]
+    if late:
+        parts.append(
+            f"予定時刻 {r['next_run_at']} から遅れて実行しています。結果にもそのことを一言添えてください。"
+        )
+    parts.append(r["prompt"])
+    return "\n".join(parts)
+
+
+def _run_one(r: dict, now: datetime) -> bool:
+    """1件実行する。実行済み（成功・失敗とも記録した）なら True、中断なら False。"""
+    late = now - _parse(r["next_run_at"]) > LATE_AFTER
+    try:
+        history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
+        response, _emotion = run_agent_loop_with_tools(
+            _build_message(r, late), history, on_turn=None, source="routine"
+        )
+    except Exception as e:
+        logger.warning("routine {} failed: {}", r["id"], e)
+        response = f"内部エラー: {e}"
+    if _is_heartbeat_interrupted(response):
+        logger.info("routine {}: interrupted", r["id"])
+        return False
+    if is_agent_success(response):
+        append_notification(
+            response.strip(),
+            source="routine",
+            level="info",
+            category="routine",
+            detail=r["title"] + ("（遅れて実行）" if late else ""),
+        )
+        record_run(r["id"], ran_at=now, status="late" if late else "ok")
+    else:
+        logger.warning("routine {}: response looks like an error: {!r}", r["id"], (response or "")[:120])
+        append_notification(
+            f"ルーチン「{r['title']}」の実行に失敗しました",
+            source="routine",
+            level="warning",
+            category="routine",
+            detail=(response or "")[:200],
+        )
+        record_run(r["id"], ran_at=now, status="failed")
+    return True
+
+
+def run_due_routines(runtime: AgentRuntime, now: datetime | None = None) -> int:
+    """期限の来たルーチンを順に実行し、実行した件数を返す。取りこぼしは record_run が1回に畳む。"""
+    now = now or datetime.now()
+    ran = 0
+    for r in due_routines(now):
+        if is_edge_session() or is_cancelled():
+            break
+        if not runtime.try_begin("autonomous"):
+            break
+        try:
+            if _run_one(r, now):
+                ran += 1
+        finally:
+            runtime.end()
+    return ran
+
+
+def routine_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
+    while not stop.is_set():
+        try:
+            run_due_routines(runtime)
+        except Exception as e:
+            logger.warning("routine loop error: {}", e)
+        stop.wait(ROUTINE_POLL_SEC)
