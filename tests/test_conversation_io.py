@@ -1,9 +1,9 @@
+import json
 from pathlib import Path
 
 from ancilla_bot.memory.conversation_store import (
     append_overflow,
     load_active_history,
-    load_overflow,
     save_active_history,
 )
 
@@ -36,5 +36,5 @@ def test_overflow_skips_system_events(tmp_path: Path, monkeypatch):
             {"role": "user", "content": "keep"},
         ]
     )
-    overflow = load_overflow()
-    assert [m["content"] for m in overflow] == ["keep"]
+    rows = [json.loads(line) for line in (tmp_path / "overflow.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [m["content"] for m in rows] == ["keep"]

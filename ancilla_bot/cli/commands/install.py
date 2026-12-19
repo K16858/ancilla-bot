@@ -50,7 +50,6 @@ def _install_core() -> int:
     workspace = ensure_workspace(root)
     conv = root / "data" / "conversation"
     conv.mkdir(parents=True, exist_ok=True)
-    (root / "data" / "vector_store").mkdir(parents=True, exist_ok=True)
     (root / "data" / "notifications").mkdir(parents=True, exist_ok=True)
     created_character = _ensure_character(root)
 

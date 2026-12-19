@@ -1,4 +1,4 @@
-"""Slow/Fast ハートビートと proactive 実行。"""
+"""Fast ハートビートと proactive 実行。"""
 
 from __future__ import annotations
 
@@ -31,9 +31,7 @@ from ancilla_bot.llm.errors import LLM_ERROR_PREFIX
 from ancilla_bot.memory.conversation_store import load_active_history
 from ancilla_bot.notifications import append_notification
 
-HEARTBEAT_TIME_STR = os.getenv("ANCILLA_HEARTBEAT_TIME", "03:00")
 HEARTBEAT_INTERVAL_SEC = 60
-DEFAULT_CONVERSATION_DIR = Path(os.getenv("ANCILLA_CONVERSATION_DIR", "data/conversation"))
 
 # エージェント応答がエラーとみなされるプレフィックス（ハートビート完了判定用）
 _AGENT_ERROR_PREFIXES: Final[tuple[str, ...]] = (
@@ -99,54 +97,6 @@ def _poison_due_rows(rows: list[dict[str, Any]], response: str) -> None:
         detail=(response or "")[:200],
     )
     logger.warning("fast heartbeat: poisoned ids={}", ids)
-
-
-def _parse_heartbeat_time(s: str) -> tuple[int, int]:
-    """ANCILLA_HEARTBEAT_TIME を (hour, minute) にパース。デフォルト (3, 0)。"""
-    s = (s or "03:00").strip()
-    try:
-        parts = s.split(":")
-        hour = int(parts[0]) % 24
-        minute = int(parts[1]) if len(parts) > 1 else 0
-        return (hour, minute)
-    except (ValueError, IndexError):
-        return (3, 0)
-
-
-def slow_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
-    """1分ごとに時刻を確認し、設定時刻かつ未実行なら run_summarize を実行。"""
-    hour_target, minute_target = _parse_heartbeat_time(HEARTBEAT_TIME_STR)
-    last_run_path = Path(os.getenv("ANCILLA_CONVERSATION_DIR", str(DEFAULT_CONVERSATION_DIR))) / "heartbeat_last_run.txt"
-    last_run_path.parent.mkdir(parents=True, exist_ok=True)
-
-    while not stop.is_set():
-        try:
-            now = datetime.now()
-            today = now.strftime("%Y-%m-%d")
-            if last_run_path.exists():
-                try:
-                    last = last_run_path.read_text(encoding="utf-8").strip()
-                    if last == today:
-                        stop.wait(HEARTBEAT_INTERVAL_SEC)
-                        continue
-                except OSError:
-                    pass
-            if now.hour == hour_target and now.minute == minute_target:
-                if runtime.try_begin("maintenance"):
-                    try:
-                        from ancilla_bot.batch.summarize import run_summarize
-
-                        # その日の要約・ベクトル化
-                        run_summarize()
-                        last_run_path.write_text(today, encoding="utf-8")
-                        logger.info("run_summarize done for {}", today)
-                    except Exception as e:
-                        logger.warning("run_summarize failed: {}", e)
-                    finally:
-                        runtime.end()
-        except Exception as e:
-            logger.warning("loop error: {}", e)
-        stop.wait(HEARTBEAT_INTERVAL_SEC)
 
 
 def _build_fast_heartbeat_message(

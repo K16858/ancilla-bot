@@ -59,7 +59,8 @@ def _now_str() -> str:
 
 def append_overflow(messages: Iterable[Message]) -> None:
     """
-    オーバーフローしたメッセージを overflow.jsonl に追記する。
+    アクティブ履歴から溢れたメッセージを overflow.jsonl に追記する（退避した記録）。
+    今は読み出す処理は無く、会話の記録を失わないために残している。
     各行には role, content とあわせてタイムスタンプも保存する。
     SYSTEM_EVENT 由来の往復は保存しない。
     """
@@ -126,30 +127,3 @@ def load_active_history() -> list[Message]:
     return result
 
 
-def load_overflow() -> list[Message]:
-    """
-    overflow.jsonl からオーバーフローしたメッセージを読み込む。ファイルが無ければ空リスト。
-    時系列では active より古い（先に読むべき）側。
-    """
-    p = _path(OVERFLOW_FILE)
-    if not p.exists():
-        return []
-    result: list[Message] = []
-    with p.open("r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-                msg: Message = {
-                    "role": rec.get("role", ""),
-                    "content": rec.get("content", ""),
-                }
-                ts = rec.get("ts")
-                if isinstance(ts, str) and ts:
-                    msg["ts"] = ts
-                result.append(msg)
-            except json.JSONDecodeError:
-                continue
-    return result

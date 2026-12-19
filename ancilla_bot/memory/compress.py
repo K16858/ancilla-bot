@@ -1,12 +1,8 @@
 from __future__ import annotations
 
 import os
-import time
-from datetime import datetime
 from typing import List
 
-from ancilla_bot.batch.summary_search import append_summary_records
-from ancilla_bot.batch.vector_store import add_summaries_to_store
 from ancilla_bot.llm import send_chat
 from ancilla_bot.memory.short_term import Message, estimate_chars
 
@@ -61,21 +57,4 @@ def compress_once(history: List[Message], max_chars: int) -> bool:
     for _ in range(len(block)):
         history.pop(0)
     history.insert(0, {"role": "system", "content": "[要約] " + summary})
-    date_str = datetime.now().strftime("%Y-%m-%d")
-    record = {
-        "date": date_str,
-        "start_index": time.time_ns(),
-        "end_index": len(block) - 1,
-        "summary": summary,
-        "message_count": len(block),
-        "tool_used": False,
-    }
-    try:
-        append_summary_records([record])
-    except Exception:
-        pass
-    try:
-        add_summaries_to_store([record])
-    except Exception:
-        pass
     return True

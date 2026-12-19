@@ -106,12 +106,6 @@ def run_core_foreground(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_batch_summarize() -> None:
-    from ancilla_bot.batch.summarize import run_summarize
-
-    run_summarize()
-
-
 def _run_runs(args: argparse.Namespace) -> None:
     rows = list_agent_runs(limit=args.limit)
     if not rows:
@@ -273,10 +267,6 @@ def main() -> int:
     approve_parser.add_argument("run_id")
     reject_parser = subparsers.add_parser("reject", help="承認待ちの tool call を拒否して run を終了")
     reject_parser.add_argument("run_id")
-
-    batch_parser = subparsers.add_parser("batch", help="バッチ処理")
-    batch_sub = batch_parser.add_subparsers(dest="batch_command", required=True)
-    batch_sub.add_parser("summarize", help="会話を結合し summaries に出力")
 
     persona_parser = subparsers.add_parser("persona", help="実行 Persona を一覧・表示・切替")
     persona_sub = persona_parser.add_subparsers(dest="persona_command")
@@ -520,11 +510,6 @@ def main() -> int:
 
         print(request_core_approval(args.command, args.run_id, "cli"))
         return 0
-    if args.command == "batch":
-        if args.batch_command == "summarize":
-            _run_batch_summarize()
-        return 0
-
     # 引数なし: Client（Core とはライフサイクル分離）
     return _run_client(args)
 

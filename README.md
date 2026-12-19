@@ -17,8 +17,8 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
   - Second-precision timers (`ancilla timer` / `/api/v1/timers`) with real-time SSE alerts and notification event broadcast
   - Routines: recurring background jobs (daily / weekly / interval) created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template
   - MCP support as both client (`mcp.json`, including bundled `prometheus` and `wazuh` plugins) and server (`ancilla mcp` stdio & `/mcp` Streamable HTTP)
-- **Persistent Memory & Customization**: SQLite-backed tasks, reminders, scoped memories, procedures, and artifacts; rolling history compression and daily conversation summarization; optional ChromaDB vector RAG; customizable prompts (`CHARACTER.md`, `AGENT.native.md`, `USER.md`), runtime personas (`general`, `researcher`, `developer`, `operator`), and `skills/`.
-- **Autonomous Loops & Policy Gate**: Scheduled task/reminder execution (Fast Heartbeat), daily summarization (Slow Heartbeat), Idle Reflection, proactive rules, fail-closed capability policies, approval workflows (via CLI, WebUI, Discord, or Slack), and optional Docker `bash` sandboxing.
+- **Persistent Memory & Customization**: SQLite-backed tasks, reminders, scoped memories, procedures, and artifacts; rolling history compression; customizable prompts (`CHARACTER.md`, `AGENT.native.md`, `USER.md`), runtime personas (`general`, `researcher`, `developer`, `operator`), and `skills/`.
+- **Autonomous Loops & Policy Gate**: Scheduled task/reminder execution (Fast Heartbeat), Idle Reflection, proactive rules, fail-closed capability policies, approval workflows (via CLI, WebUI, Discord, or Slack), and optional Docker `bash` sandboxing.
 - **HomeLab Monitoring & Self-Healing**: Inventory-driven (`data/homelab.yaml`) monitoring via `ancilla node` agents (Linux `systemd` / Windows Task Scheduler) and Core health checks, confirmed state-change events, incident deduplication with automated LLM diagnosis, and conditional self-healing with a global `autoheal` kill switch.
 
 ## Requirements
@@ -128,7 +128,6 @@ ancilla routine list                  # List routines (recurring background jobs
 ancilla routine add-template morning-brief --time 07:30  # Daily morning brief
 ancilla routine add "Weekly" --prompt "..." --weekly 18:00 --days fri
 ancilla routine stop <id>             # Stop a routine (start / delete also available)
-ancilla batch summarize               # Summarize overflow conversation history into long-term memory
 ```
 
 ## Docker Compose (Optional)

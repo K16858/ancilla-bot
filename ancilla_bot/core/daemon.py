@@ -14,7 +14,7 @@ from loguru import logger
 
 from ancilla_bot.api.server import run_server
 from ancilla_bot.assistant import companion_session
-from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop, slow_heartbeat_loop
+from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop
 from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
 from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
@@ -25,7 +25,7 @@ from ancilla_bot.heartbeat.db import get_agent_run, list_agent_run_steps
 from ancilla_bot.llm.context_window import resolve_max_history_chars
 from ancilla_bot.llm.ollama_client import VISION_ENABLED
 from ancilla_bot.memory.compress import compress_once, should_compress
-from ancilla_bot.memory.conversation_store import append_overflow, load_active_history, load_overflow, save_active_history
+from ancilla_bot.memory.conversation_store import append_overflow, load_active_history, save_active_history
 from ancilla_bot.memory.short_term import append_and_trim
 from ancilla_bot.notifications import append_notification
 
@@ -98,12 +98,6 @@ def _handle_message(
                 daemon=True,
                 name="compress",
             ).start()
-            threading.Thread(
-                target=_run_summarize_with_lock,
-                args=(runtime,),
-                daemon=True,
-                name="summarize",
-            ).start()
 
     if detach:
         t = threading.Thread(target=work, daemon=True, name="interactive")
@@ -157,7 +151,7 @@ def _process_message_core(
 
 
 def _run_compress_loop(history: list[dict[str, str]], max_chars: int) -> None:
-    """会話履歴が閾値を超えていれば要約・長期記憶書き込みを繰り返す。"""
+    """会話履歴が閾値を超えていれば古い部分を要約に置き換えることを繰り返す。"""
     while should_compress(history, max_chars):
         compress_once(history, max_chars)
 
@@ -169,21 +163,6 @@ def _run_compress_with_lock(
     runtime.begin("maintenance")
     try:
         _run_compress_loop(history, max_chars)
-    finally:
-        runtime.end()
-
-
-def _run_summarize_with_lock(runtime: AgentRuntime) -> None:
-    """overflow が十分たまったらバッチ要約を実行する（バックグラウンド用）。"""
-    from ancilla_bot.batch.summarize import TURNS_PER_BLOCK, run_summarize
-
-    if len(load_overflow()) < 2 * TURNS_PER_BLOCK:
-        return
-    runtime.begin("maintenance")
-    try:
-        run_summarize()
-    except Exception as e:
-        logger.warning("batch summarize failed: {}", e)
     finally:
         runtime.end()
 
@@ -355,12 +334,6 @@ def run_core(args: argparse.Namespace) -> None:
         target=run_node_server, args=(node_host, node_port, node_ssl), daemon=True, name="node"
     ).start()
 
-    slow_thread = threading.Thread(
-        target=slow_heartbeat_loop,
-        args=(runtime, stop),
-        daemon=True,
-        name="slow_heartbeat",
-    )
     fast_thread = threading.Thread(
         target=fast_heartbeat_loop,
         args=(runtime, stop),
@@ -380,7 +353,6 @@ def run_core(args: argparse.Namespace) -> None:
         name="idle_reflection",
     )
     if preflight_error is None:
-        slow_thread.start()
         fast_thread.start()
         routine_thread.start()
         idle_thread.start()
@@ -412,7 +384,6 @@ def run_core(args: argparse.Namespace) -> None:
 
         get_manager().shutdown()
         if preflight_error is None:
-            slow_thread.join(timeout=3)
             fast_thread.join(timeout=3)
             routine_thread.join(timeout=3)
             idle_thread.join(timeout=3)

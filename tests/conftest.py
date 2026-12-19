@@ -27,7 +27,6 @@ def _redirect(mp: pytest.MonkeyPatch, base: Path) -> None:
         "ANCILLA_ROOT": base,
         "ANCILLA_CONVERSATION_DIR": base / "conversation",
         "ANCILLA_NOTIFICATIONS_DIR": base / "notifications",
-        "ANCILLA_VECTOR_STORE_DIR": base / "vector_store",
         "ANCILLA_PERSONAL_MODEL_PATH": base / "personal_model.yaml",
     }.items():
         mp.setenv(k, str(v))
@@ -36,9 +35,6 @@ def _redirect(mp: pytest.MonkeyPatch, base: Path) -> None:
     for mod, attr, val in [
         ("ancilla_bot.heartbeat.db", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
         ("ancilla_bot.memory.conversation_store", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
-        ("ancilla_bot.batch.summary_search", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
-        ("ancilla_bot.autonomy.heartbeat", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
-        ("ancilla_bot.batch.vector_store", "DEFAULT_VECTOR_STORE_DIR", base / "vector_store"),
         ("ancilla_bot.notifications.store", "DEFAULT_NOTIFICATIONS_DIR", base / "notifications"),
         ("ancilla_bot.discord_bot", "NOTIFICATIONS_DIR", base / "notifications"),
         ("ancilla_bot.slack_bot", "NOTIFICATIONS_DIR", base / "notifications"),
