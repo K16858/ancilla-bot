@@ -138,7 +138,7 @@ cp .env.docker.example .env
 docker compose up -d --build
 ```
 
-The container builds both the WebUI and Companion bundles into the image, runs Core via `ancilla run --no-repl`, mounts `./workspace` and `./data`, and connects to Ollama on the host via `http://host.docker.internal:11434`. Ports `8765` and `8767` are bound to `127.0.0.1` by default.
+The container builds both the WebUI and Companion bundles into the image, runs Core via `ancilla start --foreground`, mounts `./workspace` and `./data`, and connects to Ollama on the host via `http://host.docker.internal:11434`. Ports `8765` and `8767` are bound to `127.0.0.1` by default.
 
 ## Configuration & Ports
 

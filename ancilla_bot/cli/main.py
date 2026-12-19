@@ -91,7 +91,6 @@ def run_core_worker(args: argparse.Namespace) -> int:
     level = "DEBUG" if getattr(args, "verbose", False) else "INFO"
     log_file = getattr(args, "log_file", None) or os.getenv("ANCILLA_LOG_FILE")
     init_logging(level=level, log_file=log_file)
-    args.no_repl = True
     run_core(args)
     return 0
 
@@ -101,7 +100,6 @@ def run_core_foreground(args: argparse.Namespace) -> int:
     level = "DEBUG" if getattr(args, "verbose", False) else "INFO"
     log_file = getattr(args, "log_file", None) or os.getenv("ANCILLA_LOG_FILE")
     init_logging(level=level, log_file=log_file)
-    args.no_repl = True
     run_core(args)
     return 0
 
@@ -250,11 +248,7 @@ def main() -> int:
     worker_parser = subparsers.add_parser("_worker", help=argparse.SUPPRESS)
     worker_parser.add_argument("worker_name", choices=["core", "discord", "slack"])
 
-    subparsers.add_parser("run", help="常駐モード（REPL + API + Heartbeat）。終了は exit 等。")
     subparsers.add_parser("mcp", help="MCP Server（stdio）。Cursor 等から子プロセスとして起動する。")
-    subparsers.add_parser("client", help="API に接続する REPL クライアント。先に ancilla run を起動すること。")
-    subparsers.add_parser("discord", help="Discord Bot。先に ancilla run を起動し、DISCORD_BOT_TOKEN を設定すること。")
-    subparsers.add_parser("slack", help="Slack Bot（Socket Mode）。先に ancilla run を起動し、SLACK_BOT_TOKEN と SLACK_APP_TOKEN を設定すること。")
     plugin_parser = subparsers.add_parser("plugin", help="同梱プラグイン（stdio MCP サーバー）を起動")
     plugin_parser.add_argument("name", choices=["prometheus", "wazuh"])
     runs_parser = subparsers.add_parser("runs", help="agent_runs を一覧表示")
@@ -349,12 +343,6 @@ def main() -> int:
     rollback_p = skill_sub.add_parser("rollback", help="直前の昇格を戻して trial にする")
     rollback_p.add_argument("name", help="Skill 名")
 
-    subparsers.choices["run"].add_argument(
-        "--no-repl",
-        action="store_true",
-        help="REPLなしでAPI・Heartbeat・WebSocketだけを常駐させる",
-    )
-
     args = parser.parse_args()
 
     if getattr(args, "version", False):
@@ -432,36 +420,6 @@ def main() -> int:
         from ancilla_bot.cli.commands import update as update_cmd
 
         return update_cmd.cmd_version()
-    if args.command == "run":
-        print(
-            "Warning: 'ancilla run' is deprecated.",
-            file=sys.stderr,
-        )
-        if getattr(args, "no_repl", False):
-            print("Use: ancilla start --foreground", file=sys.stderr)
-            from ancilla_bot.cli.commands import lifecycle
-
-            fg = argparse.Namespace(
-                targets=["core"],
-                foreground=True,
-                cli=False,
-                verbose=getattr(args, "verbose", False),
-                log_file=getattr(args, "log_file", None),
-                show_reasoning=getattr(args, "show_reasoning", False),
-            )
-            return lifecycle.cmd_start(fg)
-        print("Use: ancilla start --cli", file=sys.stderr)
-        from ancilla_bot.cli.commands import lifecycle
-
-        cli_args = argparse.Namespace(
-            targets=["core"],
-            foreground=False,
-            cli=True,
-            verbose=getattr(args, "verbose", False),
-            log_file=getattr(args, "log_file", None),
-            show_reasoning=getattr(args, "show_reasoning", False),
-        )
-        return lifecycle.cmd_start(cli_args)
     if args.command == "mcp":
         _run_mcp_stdio(args)
         return 0
@@ -470,32 +428,6 @@ def main() -> int:
 
         importlib.import_module(f"ancilla_bot.plugins.{args.name}").run_stdio()
         return 0
-    if args.command == "client":
-        print(
-            "Warning: 'ancilla client' is deprecated. Use: ancilla",
-            file=sys.stderr,
-        )
-        return _run_client(args)
-    if args.command == "discord":
-        print(
-            "Warning: 'ancilla discord' is deprecated. Use: ancilla start discord",
-            file=sys.stderr,
-        )
-        from ancilla_bot.cli.commands import lifecycle
-
-        return lifecycle.cmd_start(
-            argparse.Namespace(targets=["discord"], foreground=False, cli=False)
-        )
-    if args.command == "slack":
-        print(
-            "Warning: 'ancilla slack' is deprecated. Use: ancilla start slack",
-            file=sys.stderr,
-        )
-        from ancilla_bot.cli.commands import lifecycle
-
-        return lifecycle.cmd_start(
-            argparse.Namespace(targets=["slack"], foreground=False, cli=False)
-        )
     if args.command == "runs":
         _run_runs(args)
         return 0

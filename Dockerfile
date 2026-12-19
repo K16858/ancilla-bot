@@ -32,4 +32,4 @@ RUN mkdir -p /app/workspace /app/data
 
 EXPOSE 8765 8767
 
-CMD ["ancilla", "run", "--no-repl"]
+CMD ["ancilla", "start", "--foreground"]

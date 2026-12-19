@@ -61,7 +61,7 @@ def _call_daemon(message: str, images: list[str] | None = None) -> str:
             data = resp.json()
             return (data.get("response") or "")[:MAX_RESPONSE_CHARS]
     except httpx.ConnectError:
-        return "デーモンに接続できません。ancilla run が起動しているか確認してください。"
+        return "デーモンに接続できません。ancilla start で起動しているか確認してください。"
     except httpx.TimeoutException:
         return "エラー: 応答がタイムアウトしました。処理に時間がかかっている可能性があります。"
     except httpx.HTTPStatusError as e:

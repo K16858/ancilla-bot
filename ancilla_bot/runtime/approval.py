@@ -113,7 +113,7 @@ def request_core_approval(action: str, run_id: str, via: str) -> str:
         r.raise_for_status()
         return str(r.json().get("message", ""))
     except httpx.ConnectError:
-        return "デーモンに接続できません。ancilla run が起動しているか確認してください。"
+        return "デーモンに接続できません。ancilla start で起動しているか確認してください。"
     except httpx.TimeoutException:
         return "Core の応答がタイムアウトしました。承認したツールはまだ実行中かもしれません。結果は WebUI か `ancilla runs` で確認してください。"
     except (httpx.HTTPError, ValueError) as e:
