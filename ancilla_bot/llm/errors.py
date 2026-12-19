@@ -20,7 +20,15 @@ def describe_llm_error(exc: BaseException) -> tuple[str, str]:
         status = exc.response.status_code
         if status in (401, 403):
             return "auth", f"{LLM_ERROR_PREFIX}しました（認証エラー）。API キーを確かめてください。"
-        if status == 404 or (status in (400, 422) and "model" in exc.response.text.lower()):
+        body = exc.response.text.lower()
+        # ツール呼び出しに対応していないモデル・サーバーの応答（例: "does not support tools"、
+        # "tools param requires --jinja"、"tool choice requires ..."）。本文に model を含むこともあるので先に見る
+        if status in (400, 422, 500) and "tool" in body:
+            return "tools", (
+                f"{LLM_ERROR_PREFIX}しました（ツール呼び出しに未対応）。"
+                "モデルとサーバーがツール呼び出し（tools）に対応しているかを確かめてください（docs/models.md）。"
+            )
+        if status == 404 or (status in (400, 422) and "model" in body):
             return "model", f"{LLM_ERROR_PREFIX}しました（モデル名の誤り）。設定したモデル名を確かめてください。"
         return "http", f"{LLM_ERROR_PREFIX}しました（HTTP {status}）。"
     if isinstance(exc, ValueError) and "接続できません" in str(exc):
