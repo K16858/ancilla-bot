@@ -451,7 +451,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
     e.preventDefault();
     setToken(v.trim());
     try {
-      await get("/summary");
+      await get("/me"); // HomeLab の設定が無くても通る
       onLogin();
     } catch (x) {
       clearToken();
