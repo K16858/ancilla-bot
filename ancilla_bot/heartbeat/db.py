@@ -1258,10 +1258,6 @@ def _validate_insert_payload(table: str, payload: dict[str, Any]) -> str | None:
         if not payload.get("name"):
             return "Error: interests require name. description, status, url are optional."
         return None
-    if table == "audit_log":
-        if not payload.get("tool_name"):
-            return "Error: audit_log requires tool_name. args_summary optional."
-        return None
     if table == "idle_memory":
         if not payload.get("kind") or not payload.get("content"):
             return "Error: idle_memory requires kind and content."
@@ -1318,6 +1314,8 @@ def manage_state(
         return f"Error: table must be one of {list(ALLOWED_TABLES)}."
     if operation not in ("insert", "select", "update", "delete"):
         return "Error: operation must be insert, select, update, or delete."
+    if table == "audit_log" and operation != "select":
+        return "Error: audit_log is read-only for tools (select only)."
     ensure_schema()
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -1617,13 +1615,6 @@ def manage_state(
                                 "UPDATE memories SET supersedes = ? WHERE id = ?",
                                 (old_ids[0], new_id),
                             )
-                else:  # audit_log
-                    tool_name = str(payload.get("tool_name", "")).strip() or "unknown"
-                    args_summary = str(payload.get("args_summary", "")).strip()[:500]
-                    c.execute(
-                        "INSERT INTO audit_log (tool_name, args_summary, created_at) VALUES (?, ?, ?)",
-                        (tool_name, args_summary, now),
-                    )
                 row_id = c.lastrowid
                 if table == "memories":
                     conn.commit()

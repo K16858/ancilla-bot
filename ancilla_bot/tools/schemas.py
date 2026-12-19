@@ -167,7 +167,7 @@ TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
                     "procedures",
                     "artifacts",
                 ],
-                "description": "Target table",
+                "description": "Target table (audit_log is select-only)",
             },
             "operation": {
                 "type": "string",

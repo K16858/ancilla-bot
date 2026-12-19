@@ -186,6 +186,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "manage_state": (
         "CRUD on user_tasks, agent_tasks, reminders, finances, interests, audit_log, idle_memory, "
         "memories, working_memory, procedures, artifacts. "
+        "audit_log is select-only (insert/update/delete are rejected). "
         "action_input: {\"table\": \"reminders\", \"operation\": \"select|insert|update|delete\", "
         "\"payload\": {}}. select: optional completed/limit. update/delete: payload.id required. "
         "insert: reminders/tasks need scheduled_at+content; finances need amount+category; interests need name; "
