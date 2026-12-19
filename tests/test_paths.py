@@ -30,13 +30,13 @@ def test_pid_and_log_paths(tmp_path: Path, monkeypatch):
 def test_ensure_workspace_copies_templates(tmp_path: Path, monkeypatch):
     src = tmp_path / "workspace"
     src.mkdir()
-    (src / "AGENT.md").write_text("agent", encoding="utf-8")
+    (src / "AGENT.native.md").write_text("agent", encoding="utf-8")
     (src / "USER.md").write_text("user", encoding="utf-8")
     monkeypatch.setenv("ANCILLA_ROOT", str(tmp_path))
     monkeypatch.delenv("ANCILLA_WORKSPACE_DIR", raising=False)
     monkeypatch.delenv("ANCILLA_HOME", raising=False)
     dest = ensure_workspace()
-    assert (dest / "AGENT.md").read_text(encoding="utf-8") == "agent"
+    assert (dest / "AGENT.native.md").read_text(encoding="utf-8") == "agent"
     assert (dest / "USER.md").read_text(encoding="utf-8") == "user"
     assert (dest / "skills").is_dir()
     assert (dest / ".trash").is_dir()

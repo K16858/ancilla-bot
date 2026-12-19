@@ -60,22 +60,19 @@ def test_api_key_and_max_tokens_from_env(sent, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "model,env,fmt,expected",
+    "model,env,expected",
     [
-        ("sarashina3-mini", "", None, False),
-        ("org/Llama-3:8b", "", None, False),
-        ("qwen3", "", {"type": "object"}, False),
-        ("sarashina3-mini", "true", None, True),
-        ("qwen3", "0", None, False),
+        ("sarashina3-mini", "", False),
+        ("org/Llama-3:8b", "", False),
+        ("sarashina3-mini", "true", True),
+        ("qwen3", "0", False),
     ],
 )
-def test_thinking_switch(sent, monkeypatch, model, env, fmt, expected):
+def test_thinking_switch(sent, monkeypatch, model, env, expected):
     monkeypatch.setenv("OLLAMA_THINK", env)
-    oc.send_chat([{"role": "user", "content": "x"}], base_url=BASE, model=model, format=fmt)
+    oc.send_chat([{"role": "user", "content": "x"}], base_url=BASE, model=model)
     body = sent[0]["body"]
     assert body["chat_template_kwargs"]["enable_thinking"] is expected
-    if fmt:
-        assert body["response_format"]["json_schema"]["schema"] == fmt
 
 
 def test_images_are_attached_to_last_user_message(sent, monkeypatch):

@@ -39,11 +39,10 @@ def ensure_workspace(root: Path | None = None) -> Path:
     (dest / "skills").mkdir(parents=True, exist_ok=True)
     (dest / ".trash").mkdir(parents=True, exist_ok=True)
     src = template_workspace(r)
-    for name in ("AGENT.md", "AGENT.native.md"):
-        target = dest / name
-        source = src / name
-        if not target.exists() and source.is_file():
-            target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    target = dest / "AGENT.native.md"
+    source = src / "AGENT.native.md"
+    if not target.exists() and source.is_file():
+        target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
     if dest.resolve() != src.resolve() and src.is_dir():
         for name in ("USER.md", "NOTE.md"):
             target = dest / name

@@ -17,7 +17,10 @@ def bench(monkeypatch):
 
 
 def _r(action=None, args=None, answer=None):
-    return ToolCallResult(action, args, "", answer, None, answer or "raw", None)
+    msg = {"role": "assistant", "content": answer or ""}
+    if action:
+        msg["tool_calls"] = [{"id": "c1", "function": {"name": action, "arguments": "{}"}}]
+    return ToolCallResult(action, args, "", answer, None, answer or "raw", msg)
 
 
 class Fake:

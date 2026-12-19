@@ -17,7 +17,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
   - Second-precision timers (`ancilla timer` / `/api/v1/timers`) with real-time SSE alerts and notification event broadcast
   - Routines: recurring background jobs (daily / weekly / interval) created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template
   - MCP support as both client (`mcp.json`, including bundled `prometheus` and `wazuh` plugins) and server (`ancilla mcp` stdio & `/mcp` Streamable HTTP)
-- **Persistent Memory & Customization**: SQLite-backed tasks, reminders, scoped memories, procedures, and artifacts; rolling history compression and daily conversation summarization; optional ChromaDB vector RAG; customizable prompts (`CHARACTER.md`, `AGENT.md`, `USER.md`), runtime personas (`general`, `researcher`, `developer`, `operator`), and `skills/`.
+- **Persistent Memory & Customization**: SQLite-backed tasks, reminders, scoped memories, procedures, and artifacts; rolling history compression and daily conversation summarization; optional ChromaDB vector RAG; customizable prompts (`CHARACTER.md`, `AGENT.native.md`, `USER.md`), runtime personas (`general`, `researcher`, `developer`, `operator`), and `skills/`.
 - **Autonomous Loops & Policy Gate**: Scheduled task/reminder execution (Fast Heartbeat), daily summarization (Slow Heartbeat), Idle Reflection, proactive rules, fail-closed capability policies, approval workflows (via CLI, WebUI, Discord, or Slack), and optional Docker `bash` sandboxing.
 - **HomeLab Monitoring & Self-Healing**: Inventory-driven (`data/homelab.yaml`) monitoring via `ancilla node` agents (Linux `systemd` / Windows Task Scheduler) and Core health checks, confirmed state-change events, incident deduplication with automated LLM diagnosis, and conditional self-healing with a global `autoheal` kill switch.
 
@@ -144,7 +144,7 @@ The container builds both the WebUI and Companion bundles into the image, runs C
 ## Configuration & Ports
 
 - Full environment reference: [`.env.example`](.env.example) (or run `ancilla setup show --all`).
-- Prompts & workspace files: `ancilla install core` initializes `.env`, `data/prompts/CHARACTER.md` (from `data/prompts/CHARACTER.md.example`), and the runtime workspace (`data/home/workspace/`, seeded from `workspace/` with `AGENT.md`, `AGENT.native.md`, `USER.md`, and `NOTE.md`). Note that the default prompt templates instruct Ancilla to respond in Japanese—edit `CHARACTER.md` and `AGENT.md` / `AGENT.native.md` to change the language or style.
+- Prompts & workspace files: `ancilla install core` initializes `.env`, `data/prompts/CHARACTER.md` (from `data/prompts/CHARACTER.md.example`), and the runtime workspace (`data/home/workspace/`, seeded from `workspace/` with `AGENT.native.md`, `USER.md`, and `NOTE.md`). Note that the default prompt templates instruct Ancilla to respond in Japanese—edit `CHARACTER.md` and `AGENT.native.md` to change the language or style.
 - Default ports (all bound to `127.0.0.1` unless overridden):
   - `8765` — HTTP API (`/health`, `/chat`, `/cancel`, `/api/v1/...`), WebUI (`/ui/`), and Companion (`/companion/`)
   - `8767` — MCP Streamable HTTP server (`/mcp`)

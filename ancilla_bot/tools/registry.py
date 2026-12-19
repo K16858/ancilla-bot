@@ -449,7 +449,6 @@ def build_tools_system_prompt() -> str:
     """
     ツール呼び出し用の System メッセージを組み立てる。
     """
-    from ancilla_bot.llm.tool_adapter import is_native_tool_mode
     from ancilla_bot.runtime.capability import format_tools_block
 
-    return build_core_memory(format_tools_block(native=is_native_tool_mode()))
+    return build_core_memory(format_tools_block())

@@ -53,10 +53,8 @@ def _model_base_name(model: str) -> str:
     return model.split(":", 1)[0].lower()
 
 
-def _should_think(model: str, *, format: dict[str, Any] | None) -> bool:
-    """既定は ON。format 指定・OLLAMA_THINK・非対応モデル名で上書き。"""
-    if format is not None:
-        return False
+def _should_think(model: str) -> bool:
+    """既定は ON。OLLAMA_THINK・非対応モデル名で上書き。"""
     env = os.getenv("OLLAMA_THINK", "").strip().lower()
     if env in ("1", "true", "yes"):
         return True
@@ -68,15 +66,10 @@ def _should_think(model: str, *, format: dict[str, Any] | None) -> bool:
     return True
 
 
-def _resolve_think(
-    model: str,
-    *,
-    format: dict[str, Any] | None,
-    think: bool | None,
-) -> bool:
+def _resolve_think(model: str, *, think: bool | None) -> bool:
     if think is not None:
         return think
-    return _should_think(model, format=format)
+    return _should_think(model)
 
 
 def send_chat(
@@ -85,7 +78,6 @@ def send_chat(
     base_url: str = DEFAULT_BASE_URL,
     model: str | None = None,
     timeout: float = DEFAULT_TIMEOUT,
-    format: dict[str, Any] | None = None,
     images: list[str] | None = None,
     think: bool | None = None,
 ) -> str:
@@ -97,12 +89,10 @@ def send_chat(
         base_url: 例 "http://localhost:11434"
         model: 例 "qwen3:4b"
         timeout: リクエストタイムアウト（秒）
-        format: 省略時は自由出力。指定時は JSON Schema（例: Pydantic の model_json_schema()）
-                を渡し、Ollama が GBNF で出力を制約する。
         think: None ならモデル/OLLAMA_THINK から判定。明示指定で上書き。
 
     Returns:
-        LLM が返したテキスト。format 指定時は JSON 文字列。エラー時は例外を投げる。
+        LLM が返したテキスト。エラー時は例外を投げる。
     """
     use_model = resolve_model(model, base_url)
     messages = _attach_images(messages, images)
@@ -111,10 +101,8 @@ def send_chat(
         "model": use_model,
         "messages": messages,
         "stream": False,
-        "think": _resolve_think(use_model, format=format, think=think),
+        "think": _resolve_think(use_model, think=think),
     }
-    if format is not None:
-        body["format"] = format
     logger.debug("ollama request url={} model={} messages_count={}", url, use_model, len(messages))
 
     from ancilla_bot.llm.http import post_json
@@ -169,7 +157,6 @@ def send_chat_message(
     base_url: str = DEFAULT_BASE_URL,
     model: str | None = None,
     timeout: float = DEFAULT_TIMEOUT,
-    format: dict[str, Any] | None = None,
     images: list[str] | None = None,
     tools: list[dict[str, Any]] | None = None,
     think: bool | None = None,
@@ -184,10 +171,8 @@ def send_chat_message(
         "model": use_model,
         "messages": messages,
         "stream": False,
-        "think": _resolve_think(use_model, format=format, think=think),
+        "think": _resolve_think(use_model, think=think),
     }
-    if format is not None:
-        body["format"] = format
     if tools is not None:
         body["tools"] = tools
     logger.debug(

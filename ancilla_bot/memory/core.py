@@ -39,12 +39,7 @@ def build_core_memory(tools_block: str) -> str:
     """
     prompts = DEFAULT_PROMPTS_DIR
     workspace = get_workspace()
-    from ancilla_bot.llm.tool_adapter import is_native_tool_mode
-
-    native = is_native_tool_mode()
-
-    agent_name = "AGENT.native.md" if native else "AGENT.md"
-    agent = _load_file(workspace / agent_name)
+    agent = _load_file(workspace / "AGENT.native.md")
     from ancilla_bot.core.run_context import run_source
 
     include_user = run_source.get() != "idle_reflection"
@@ -76,13 +71,8 @@ def build_core_memory(tools_block: str) -> str:
 
     result = "\n".join(p.strip() for p in parts if p.strip())
     if not result:
-        if native:
-            return (
-                "You are a helpful assistant. Respond in plain Japanese. "
-                "Use tools when needed.\n\n## Available tools\n\n" + tools_block
-            )
         return (
-            "You are an assistant that outputs thought and tool calls or final_answer in JSON format.\n\n"
-            "## Available tools\n\n" + tools_block
+            "You are a helpful assistant. Respond in plain Japanese. "
+            "Use tools when needed.\n\n## Available tools\n\n" + tools_block
         )
     return result

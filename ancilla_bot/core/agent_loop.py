@@ -24,9 +24,7 @@ from ancilla_bot.llm import send_chat
 from ancilla_bot.llm.errors import describe_llm_error
 from ancilla_bot.llm.tool_adapter import (
     _build_native_tool_message,
-    _coerce_user_answer,
     get_tool_caller,
-    is_native_tool_mode,
 )
 from ancilla_bot.memory.conversation_store import is_system_event_content
 from ancilla_bot.memory.router import MemoryContext, retrieve_context
@@ -37,9 +35,6 @@ from ancilla_bot.tracing import new_run_id, write_event
 VERIFY_ANSWER = os.getenv("ANCILLA_VERIFY_ANSWER", "true").strip().lower() in ("1", "true", "yes")
 VERIFY_ONLY_AFTER_TOOL = os.getenv("ANCILLA_VERIFY_ONLY_AFTER_TOOL", "true").strip().lower() in ("1", "true", "yes")
 RETRY_USER_MESSAGE: Final[str] = (
-    "Self-verification found the answer insufficient. Call a tool once more or revise and output final_answer again."
-)
-NATIVE_RETRY_USER_MESSAGE: Final[str] = (
     "Self-verification found the answer insufficient. Use a tool once more or revise your reply."
 )
 NATIVE_MISSING_ACTION_MESSAGE: Final[str] = (
@@ -78,7 +73,7 @@ def _force_final_summary(
     """ターンを打ち切り、ここまでの結果を要約させて終える。"""
     try:
         summary_msgs = list(messages) + [{"role": "user", "content": _FORCE_SUMMARY_PROMPT}]
-        raw_summary = send_chat(summary_msgs, format=None, think=False)
+        raw_summary = send_chat(summary_msgs, think=False)
         answer = (raw_summary or "").strip() or "処理を完了できませんでした。"
         _finish_run(run_id, status)
     except Exception as exc:
@@ -315,10 +310,10 @@ def continue_after_approval(
 
         tool_content = result
         observation = f"Observation: {result}"
-        if is_native_tool_mode() and isinstance(assistant_message, dict):
+        if isinstance(assistant_message, dict):
             messages.append(assistant_message)
             messages.append(_build_native_tool_message(assistant_message, tool_content))
-        else:
+        else:  # 古い保存形式（assistant_message なし）
             messages.append({"role": "assistant", "content": assistant_raw})
             messages.append({"role": "user", "content": observation})
 
@@ -437,7 +432,7 @@ def _agent_loop_turns(
             )
 
         if parsed_result.final_answer:
-            user_answer = _coerce_user_answer(parsed_result.final_answer) or parsed_result.final_answer
+            user_answer = parsed_result.final_answer
             if retry_after_verify:
                 logger.info(
                     "final_answer (after retry) returned len={}",
@@ -465,14 +460,8 @@ def _agent_loop_turns(
                     payload={"final_answer": user_answer},
                 )
                 complete_agent_run_step(step_id, "verification_failed", observation=user_answer)
-                if is_native_tool_mode() and parsed_result.assistant_message:
-                    messages.append(parsed_result.assistant_message)
-                else:
-                    messages.append({"role": "assistant", "content": raw})
-                retry_msg = (
-                    NATIVE_RETRY_USER_MESSAGE if is_native_tool_mode() else RETRY_USER_MESSAGE
-                )
-                messages.append({"role": "user", "content": retry_msg})
+                messages.append(parsed_result.assistant_message)
+                messages.append({"role": "user", "content": RETRY_USER_MESSAGE})
                 retry_after_verify = True
                 continue
             if on_turn is not None:
@@ -521,15 +510,10 @@ def _agent_loop_turns(
                     complete_agent_run_step(step_id, "repeated_call", error=_REPEATED_CALL_WARNING)
                     if repeats >= 2:  # 警告を無視してまた繰り返した
                         return _force_final_summary(run_id, messages, turn, "repeated")
-                    observation = f"Observation: {_REPEATED_CALL_WARNING}"
-                    if is_native_tool_mode() and parsed_result.assistant_message:
-                        messages.append(parsed_result.assistant_message)
-                        messages.append(
-                            _build_native_tool_message(parsed_result.assistant_message, _REPEATED_CALL_WARNING)
-                        )
-                    else:
-                        messages.append({"role": "assistant", "content": raw})
-                        messages.append({"role": "user", "content": observation})
+                    messages.append(parsed_result.assistant_message)
+                    messages.append(
+                        _build_native_tool_message(parsed_result.assistant_message, _REPEATED_CALL_WARNING)
+                    )
                     continue
                 prev_call = call_key
             logger.info("tool_call action={} args={}", parsed_result.action, args)
@@ -562,9 +546,7 @@ def _agent_loop_turns(
                         step_id=step_id,
                         messages=messages,
                         assistant_raw=raw or "",
-                        assistant_message=parsed_result.assistant_message
-                        if is_native_tool_mode()
-                        else None,
+                        assistant_message=parsed_result.assistant_message,
                         source=source,
                     )
                     if on_turn is not None:
@@ -612,19 +594,12 @@ def _agent_loop_turns(
             else:
                 _turns_since_manage_state += 1
             if nag_interval and nag_message and _turns_since_manage_state >= nag_interval:
-                if is_native_tool_mode():
-                    tool_content += f"\n<reminder>{nag_message}</reminder>"
-                else:
-                    observation += f"\n<reminder>{nag_message}</reminder>"
+                tool_content += f"\n<reminder>{nag_message}</reminder>"
                 _turns_since_manage_state = 0
             if on_turn is not None:
                 on_turn(parsed_result.thought, parsed_result.action, args, observation)
-            if is_native_tool_mode() and parsed_result.assistant_message:
-                messages.append(parsed_result.assistant_message)
-                messages.append(_build_native_tool_message(parsed_result.assistant_message, tool_content))
-            else:
-                messages.append({"role": "assistant", "content": raw})
-                messages.append({"role": "user", "content": observation})
+            messages.append(parsed_result.assistant_message)
+            messages.append(_build_native_tool_message(parsed_result.assistant_message, tool_content))
         else:
             if parsed_result.action:
                 tool_content = f"Unknown tool: {parsed_result.action}"
@@ -652,17 +627,11 @@ def _agent_loop_turns(
                     parsed_result.action_input,
                     observation,
                 )
-            if is_native_tool_mode() and parsed_result.assistant_message:
-                messages.append(parsed_result.assistant_message)
-                if parsed_result.action:
-                    messages.append(
-                        _build_native_tool_message(parsed_result.assistant_message, tool_content)
-                    )
-                else:
-                    messages.append({"role": "user", "content": NATIVE_MISSING_ACTION_MESSAGE})
+            messages.append(parsed_result.assistant_message)
+            if parsed_result.action:
+                messages.append(_build_native_tool_message(parsed_result.assistant_message, tool_content))
             else:
-                messages.append({"role": "assistant", "content": raw})
-                messages.append({"role": "user", "content": observation})
+                messages.append({"role": "user", "content": NATIVE_MISSING_ACTION_MESSAGE})
 
     logger.warning("max turns ({}) reached, forcing final answer", effective_max_turns)
     write_event(run_id, "max_turns_reached", turn_index=effective_max_turns)

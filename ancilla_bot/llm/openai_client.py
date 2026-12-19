@@ -54,10 +54,8 @@ def _model_base_name(model: str) -> str:
     return name.split(":", 1)[0]
 
 
-def _should_think(model: str, *, format: dict[str, Any] | None) -> bool:
-    """既定は ON。format 指定・OLLAMA_THINK・非対応モデル名で上書き。"""
-    if format is not None:
-        return False
+def _should_think(model: str) -> bool:
+    """既定は ON。OLLAMA_THINK・非対応モデル名で上書き。"""
     env = os.getenv("OLLAMA_THINK", "").strip().lower()
     if env in ("1", "true", "yes"):
         return True
@@ -69,15 +67,10 @@ def _should_think(model: str, *, format: dict[str, Any] | None) -> bool:
     return True
 
 
-def _resolve_think(
-    model: str,
-    *,
-    format: dict[str, Any] | None,
-    think: bool | None,
-) -> bool:
+def _resolve_think(model: str, *, think: bool | None) -> bool:
     if think is not None:
         return think
-    return _should_think(model, format=format)
+    return _should_think(model)
 
 
 def _with_images(messages: list[dict[str, Any]], images: list[str]) -> list[dict[str, Any]]:
@@ -142,13 +135,11 @@ def send_chat(
     base_url: str | None = None,
     model: str | None = None,
     timeout: float = DEFAULT_TIMEOUT,
-    format: dict[str, Any] | None = None,
     images: list[str] | None = None,
     think: bool | None = None,
 ) -> str:
     """
     OpenAI 互換 /v1/chat/completions に messages を送り、assistant の content を返す。
-    format 指定時は response_format=json_schema で出力を制約する。
     think: None ならモデル/OLLAMA_THINK から判定。明示指定で上書き。
     """
     resolved_base, use_model = _require_config(model, base_url)
@@ -164,18 +155,9 @@ def send_chat(
         "messages": messages,
         "stream": False,
         "chat_template_kwargs": {
-            "enable_thinking": _resolve_think(use_model, format=format, think=think)
+            "enable_thinking": _resolve_think(use_model, think=think)
         },
     }
-    if format is not None:
-        body["response_format"] = {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "response",
-                "strict": True,
-                "schema": format,
-            },
-        }
     max_tokens = os.getenv("LLM_MAX_TOKENS", "").strip()
     if max_tokens:
         body["max_tokens"] = int(max_tokens)
@@ -197,7 +179,6 @@ def send_chat_message(
     base_url: str | None = None,
     model: str | None = None,
     timeout: float = DEFAULT_TIMEOUT,
-    format: dict[str, Any] | None = None,
     images: list[str] | None = None,
     tools: list[dict[str, Any]] | None = None,
     think: bool | None = None,
@@ -219,18 +200,9 @@ def send_chat_message(
         "messages": messages,
         "stream": False,
         "chat_template_kwargs": {
-            "enable_thinking": _resolve_think(use_model, format=format, think=think)
+            "enable_thinking": _resolve_think(use_model, think=think)
         },
     }
-    if format is not None:
-        body["response_format"] = {
-            "type": "json_schema",
-            "json_schema": {
-                "name": "response",
-                "strict": True,
-                "schema": format,
-            },
-        }
     if tools is not None:
         body["tools"] = tools
     max_tokens = os.getenv("LLM_MAX_TOKENS", "").strip()

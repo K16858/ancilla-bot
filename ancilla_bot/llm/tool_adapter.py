@@ -1,23 +1,15 @@
 """
-ツール呼び出しモード切り替え（GBNF / Ollama native tools）
+ツール呼び出しモード切り替え（Ollama / OpenAI 互換の native tools）
 """
 
 from __future__ import annotations
 
 import json
-import os
-from typing import Any, NamedTuple, Protocol
+from typing import Any, NamedTuple
 
-from loguru import logger
-
-from ancilla_bot.llm.client import send_chat, send_chat_message
-from ancilla_bot.llm.schemas import AgentResponseWithTools
+from ancilla_bot.llm.client import send_chat_message
 from ancilla_bot.tools.registry import TOOL_DESCRIPTIONS, _short_tool_description
 from ancilla_bot.tools.schemas import get_native_parameters
-
-
-def is_native_tool_mode() -> bool:
-    return True  # ツール呼び出しは native のみ（gbnf は撤去中）
 
 
 class ToolCallResult(NamedTuple):
@@ -28,35 +20,6 @@ class ToolCallResult(NamedTuple):
     emotion: str | None
     raw: str
     assistant_message: dict[str, Any] | None
-
-
-class ToolCaller(Protocol):
-    def call(
-        self,
-        messages: list[dict[str, Any]],
-        *,
-        images: list[str] | None = None,
-    ) -> ToolCallResult: ...
-
-
-def _coerce_user_answer(text: str | None) -> str | None:
-    """final_answer が JSON 全体になっている場合にユーザー向け本文だけを取り出す。"""
-    if not text or not text.strip():
-        return text
-    s = text.strip()
-    if not s.startswith("{"):
-        return s
-    for candidate in (s, s[s.find("{") : s.rfind("}") + 1] if "{" in s else s):
-        try:
-            parsed = AgentResponseWithTools.model_validate_json(candidate)
-        except Exception:
-            continue
-        if parsed.final_answer and parsed.final_answer.strip():
-            if is_native_tool_mode():
-                logger.warning("native_json_fallback: extracted final_answer from JSON body")
-            return parsed.final_answer.strip()
-        return None
-    return s
 
 
 def _native_assistant_message(message: dict[str, Any]) -> dict[str, Any]:
@@ -131,47 +94,6 @@ def _native_message_to_result(message: dict[str, Any]) -> ToolCallResult:
     return ToolCallResult(None, None, thought, content or None, None, content, assistant_message)
 
 
-def _parse_gbnf_response(raw: str) -> ToolCallResult:
-    text = (raw or "").strip()
-    if not text:
-        raise ValueError("empty LLM response")
-    try:
-        parsed = AgentResponseWithTools.model_validate_json(text)
-    except Exception:
-        start = text.find("{")
-        end = text.rfind("}")
-        if start >= 0 and end > start:
-            parsed = AgentResponseWithTools.model_validate_json(text[start : end + 1])
-        else:
-            return ToolCallResult(None, None, "", text, None, text, None)
-    answer = parsed.final_answer
-    if answer:
-        answer = _coerce_user_answer(answer) or answer
-    return ToolCallResult(
-        parsed.action,
-        parsed.action_input,
-        parsed.thought,
-        answer,
-        parsed.emotion,
-        text,
-        None,
-    )
-
-
-class GBNFToolCaller:
-    """GBNF + JSON Schema でツール呼び出しを制約するモード。"""
-
-    def call(
-        self,
-        messages: list[dict[str, Any]],
-        *,
-        images: list[str] | None = None,
-    ) -> ToolCallResult:
-        schema = AgentResponseWithTools.model_json_schema()
-        raw = send_chat(messages, format=schema, images=images)
-        return _parse_gbnf_response(raw)
-
-
 class NativeToolCaller:
     """Ollama tools= パラメータを使うモード。"""
 
@@ -186,5 +108,5 @@ class NativeToolCaller:
         return _native_message_to_result(message)
 
 
-def get_tool_caller() -> ToolCaller:
+def get_tool_caller() -> NativeToolCaller:
     return NativeToolCaller()

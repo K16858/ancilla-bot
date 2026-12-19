@@ -118,12 +118,9 @@ def get_capability(name: str) -> Capability | None:
     )
 
 
-def format_tools_block(*, native: bool) -> str:
+def format_tools_block() -> str:
     lines = []
     for name in TOOL_REGISTRY:
         desc = TOOL_DESCRIPTIONS.get(name, name)
-        if native:
-            lines.append(f"- {name}: {_short_tool_description(desc)}")
-        else:
-            lines.append(f"- {name}: {desc}")
+        lines.append(f"- {name}: {_short_tool_description(desc)}")
     return "\n".join(lines)

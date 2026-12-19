@@ -3,8 +3,8 @@
 
     python scripts/bench_llm.py [tools|idle|all] [--reps N] [--max-steps N] [--json PATH]
 
-接続先は Ancilla が使う環境変数（LLM_PROVIDER / LLM_BASE_URL / LLM_MODEL / LLM_API_KEY /
-ANCILLA_TOOL_MODE など）だけから決まる。ツールは実行せず、結果はスタブを返す。
+接続先は Ancilla が使う環境変数（LLM_PROVIDER / LLM_BASE_URL / LLM_MODEL / LLM_API_KEY）
+だけから決まる。ツールは実行せず、結果はスタブを返す。
 """
 
 from __future__ import annotations
@@ -76,14 +76,10 @@ def _initial_messages(system: str, history: list[dict[str, Any]], user_input: st
 
 def _append_observation(messages: list[dict[str, Any]], r: Any, content: str) -> None:
     """agent loop と同じ形で、ツールの結果を会話に足す。"""
-    from ancilla_bot.llm.tool_adapter import _build_native_tool_message, is_native_tool_mode
+    from ancilla_bot.llm.tool_adapter import _build_native_tool_message
 
-    if is_native_tool_mode() and r.assistant_message:
-        messages.append(r.assistant_message)
-        messages.append(_build_native_tool_message(r.assistant_message, content))
-    else:
-        messages.append({"role": "assistant", "content": r.raw})
-        messages.append({"role": "user", "content": f"Observation: {content}"})
+    messages.append(r.assistant_message)
+    messages.append(_build_native_tool_message(r.assistant_message, content))
 
 
 def run_tools_bench(caller: Any, reps: int = 1, max_skill_loads: int = 2) -> dict[str, Any]:
@@ -280,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
 
     key = "set" if os.getenv("LLM_API_KEY") else "unset"
     print(
-        f"provider={os.getenv('LLM_PROVIDER', '')} tool_mode={os.getenv('ANCILLA_TOOL_MODE', 'gbnf')} "
+        f"provider={os.getenv('LLM_PROVIDER', '')} "
         f"model={os.getenv('LLM_MODEL', '')} api_key={'***' if key == 'set' else key}\n"
     )
     caller = get_tool_caller()
