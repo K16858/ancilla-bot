@@ -32,7 +32,6 @@ from ancilla_bot.tools.workspace_io import read_file as workspace_read_file
 from ancilla_bot.tools.workspace_io import trash_file as workspace_trash_file
 from ancilla_bot.tools.workspace_io import workspace_inventory as workspace_inventory_impl
 from ancilla_bot.tools.workspace_io import write_file as workspace_write_file
-from ancilla_bot.personal_model import get_user_context, update_user_goal
 from ancilla_bot.skills.loader import read_skill as load_skill_impl
 from ancilla_bot.runtime.persona import set_persona as set_persona_impl
 
@@ -188,12 +187,6 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Matches tokens in the scoped active rows; order is match count then newer id. "
         "action_input: {\"query\": \"...\", \"memory_class\": \"semantic\", "
         "\"scope_type\": \"user\", \"scope_id\": \"default\", \"max_results\": 3}."
-    ),
-    "get_user_context": (
-        "Return structured user profile from MemoryStore. action_input: {}."
-    ),
-    "update_user_goal": (
-        "Add a user goal. action_input: {\"goal\": \"...\", \"term\": \"short|long\"}. term defaults to short."
     ),
     "manage_state": (
         "CRUD on user_tasks, agent_tasks, reminders, finances, interests, audit_log, idle_memory, "
@@ -428,8 +421,6 @@ TOOL_REGISTRY: dict[str, Callable[..., str]] = {
     "move_file": move_file,
     "workspace_inventory": workspace_inventory,
     "search_memory": search_memory,
-    "get_user_context": get_user_context,
-    "update_user_goal": update_user_goal,
     "manage_state": manage_state,
     "notify_user": notify_user,
     "finish": finish,

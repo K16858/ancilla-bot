@@ -138,18 +138,6 @@ TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
         },
         required=["query", "memory_class", "scope_type", "scope_id"],
     ),
-    "get_user_context": _EMPTY_OBJECT,
-    "update_user_goal": _schema(
-        {
-            "goal": {"type": "string", "description": "Goal text"},
-            "term": {
-                "type": "string",
-                "enum": ["short", "long"],
-                "description": "Goal term (default short)",
-            },
-        },
-        required=["goal"],
-    ),
     "manage_state": _schema(
         {
             "table": {

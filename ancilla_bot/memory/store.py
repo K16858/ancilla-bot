@@ -1,4 +1,4 @@
-"""長期記憶の正本は ancilla.db の memories。USER.md と personal_model.yaml は projection。"""
+"""長期記憶の正本は ancilla.db の memories。USER.md は projection。"""
 
 from __future__ import annotations
 
@@ -6,9 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import yaml
 
-from ancilla_bot.personal_model import DEFAULT_PATH as PERSONAL_MODEL_PATH
 from ancilla_bot.personal_model import _default_model
 from ancilla_bot.tools.workspace_io import get_workspace_root
 
@@ -80,10 +78,6 @@ def project_memories() -> None:
     user_path = _user_md_path()
     user_path.parent.mkdir(parents=True, exist_ok=True)
     user_path.write_text(memories_to_user_md(rows), encoding="utf-8")
-    model = memories_to_personal_model(rows)
-    PERSONAL_MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with PERSONAL_MODEL_PATH.open("w", encoding="utf-8") as f:
-        yaml.safe_dump(model, f, allow_unicode=True, sort_keys=False)
 
 
 def maybe_import_user_md() -> None:

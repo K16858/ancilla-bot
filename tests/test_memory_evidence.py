@@ -8,7 +8,6 @@ def _db(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path / "ws"))
     (tmp_path / "ws").mkdir()
-    monkeypatch.setattr("ancilla_bot.memory.store.PERSONAL_MODEL_PATH", tmp_path / "model.yaml")
 
 
 def _step(*, status: str, action: str | None, observation: str) -> int:

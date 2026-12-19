@@ -28,7 +28,7 @@ TOOL_CASES: list[tuple[str, set[str | None]]] = [
     ("最新の AI ニュースを調べて", {"web_search"}),
     ("workspace の notes フォルダに何があるか見せて", {"list_workspace", "workspace_inventory"}),
     ("こんにちは、今日もよろしくね", {None, "finish"}),
-    ("前に話した旅行の行き先、覚えてる？", {"search_memory", "get_user_context"}),
+    ("前に話した旅行の行き先、覚えてる？", {"search_memory"}),
     ("LLM の推論を速くする最近の論文を探して", {"search_arxiv", "web_search"}),
 ]
 

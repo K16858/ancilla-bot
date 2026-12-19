@@ -13,7 +13,6 @@ services:
       ANCILLA_WORKSPACE_DIR: /app/workspace
       ANCILLA_CONVERSATION_DIR: /app/data/conversation
       ANCILLA_NOTIFICATIONS_DIR: /app/data/notifications
-      ANCILLA_PERSONAL_MODEL_PATH: /app/data/personal_model.yaml
       ANCILLA_PROACTIVE_RULES_PATH: /app/data/proactive_rules.yaml
       ANCILLA_LOG_FILE: /app/data/logs/ancilla.log
       ANCILLA_SANDBOX: none

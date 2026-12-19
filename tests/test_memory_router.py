@@ -9,7 +9,6 @@ def _db(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path / "ws"))
     (tmp_path / "ws").mkdir()
-    monkeypatch.setattr("ancilla_bot.memory.store.PERSONAL_MODEL_PATH", tmp_path / "model.yaml")
 
 
 def test_router_prefers_near_scope_and_loads_working(tmp_path: Path, monkeypatch):

@@ -23,8 +23,6 @@ BUILTIN_TOOLS = {
     "move_file",
     "workspace_inventory",
     "search_memory",
-    "get_user_context",
-    "update_user_goal",
     "manage_state",
     "notify_user",
     "finish",
@@ -74,7 +72,6 @@ def test_memories_insert_projects_user_md(tmp_path: Path, monkeypatch):
     ws.mkdir()
     monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(ws))
-    monkeypatch.setattr("ancilla_bot.memory.store.PERSONAL_MODEL_PATH", tmp_path / "model.yaml")
     result = db.manage_state(
         "memories",
         "insert",

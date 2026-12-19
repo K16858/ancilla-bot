@@ -9,7 +9,6 @@ def test_search_memory_requires_scope_and_class(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path / "ws"))
     (tmp_path / "ws").mkdir()
-    monkeypatch.setattr("ancilla_bot.memory.store.PERSONAL_MODEL_PATH", tmp_path / "model.yaml")
     db.manage_state(
         "memories",
         "insert",
@@ -43,7 +42,6 @@ def test_search_memory_orders_by_match_count(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path / "ws"))
     (tmp_path / "ws").mkdir()
-    monkeypatch.setattr("ancilla_bot.memory.store.PERSONAL_MODEL_PATH", tmp_path / "model.yaml")
     db.manage_state(
         "memories",
         "insert",
@@ -81,7 +79,6 @@ def test_search_memory_returns_full_text(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path / "ws"))
     (tmp_path / "ws").mkdir()
-    monkeypatch.setattr("ancilla_bot.memory.store.PERSONAL_MODEL_PATH", tmp_path / "model.yaml")
     body = "needle " + ("x" * 500)
     db.manage_state(
         "memories",
