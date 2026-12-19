@@ -32,13 +32,6 @@ Use the tool names exactly as listed. Tool parameters are defined by the API; ca
 - notify_user: Send a proactive notification. Requires intent (inform|suggest|remind|request_action|warning). remind/request_action need commitment_id.
 - finish: Optional. End the turn with the user-facing message. A reply without a tool call is already finished.
 
-### Edge device
-
-- use_edgedevice: Switch to edge session for microphone and camera.
-- end_edge_session: End the edge session and return to main session.
-- get_image: Capture a camera frame during an edge session (vision on next turn).
-- get_audio: Capture microphone audio during an edge session (returns STT text).
-
 ### MCP
 
 - mcp_list_resources: List resources from connected MCP servers.
@@ -50,5 +43,4 @@ Use the tool names exactly as listed. Tool parameters are defined by the API; ca
 
 - Tasks, reminders, finances, and interests all go through manage_state.
 - scheduled_at must be YYYY-MM-DD HH:MM:SS.
-- Edge device tools require an active edge session (use_edgedevice first).
 - MCP tools from connected servers appear in the MCP catalog as server__tool_name.

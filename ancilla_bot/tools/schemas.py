@@ -253,25 +253,6 @@ TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
         {"message": {"type": "string", "description": "User-facing reply"}},
         required=["message"],
     ),
-    "use_edgedevice": _schema(
-        {
-            "target": {"type": "string", "description": "Optional edge device target"},
-            "reason": {"type": "string", "description": "Why edge session is needed"},
-        },
-    ),
-    "end_edge_session": _EMPTY_OBJECT,
-    "get_image": _schema(
-        {
-            "reason": {"type": "string", "description": "Why capture is needed"},
-            "timeout_sec": {"type": "integer", "description": "Timeout in seconds (default 60)"},
-        },
-    ),
-    "get_audio": _schema(
-        {
-            "reason": {"type": "string", "description": "Why capture is needed"},
-            "timeout_sec": {"type": "integer", "description": "Timeout in seconds (default 60)"},
-        },
-    ),
     "homelab_list_hosts": _EMPTY_OBJECT,
     "homelab_list_services": _schema(
         {"host": {"type": "string", "description": "Optional host id to filter by"}},

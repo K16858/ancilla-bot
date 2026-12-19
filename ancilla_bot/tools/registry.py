@@ -20,10 +20,7 @@ from ancilla_bot.homelab.events import homelab_get_events
 from ancilla_bot.homelab.operations import homelab_get_actions, homelab_run_action
 from ancilla_bot.homelab.incidents import homelab_get_incident, homelab_list_incidents
 from ancilla_bot.homelab.status import homelab_get_metrics, homelab_get_status
-from ancilla_bot.tools.end_edge_session import end_edge_session
 from ancilla_bot.tools.fetch_page import fetch_page
-from ancilla_bot.tools.get_audio import get_audio
-from ancilla_bot.tools.get_image import get_image
 from ancilla_bot.tools.notify_user import notify_user
 from ancilla_bot.tools.bash import bash as bash_impl
 from ancilla_bot.tools.search import search as web_search_impl
@@ -38,7 +35,6 @@ from ancilla_bot.tools.workspace_io import write_file as workspace_write_file
 from ancilla_bot.personal_model import get_user_context, update_user_goal
 from ancilla_bot.skills.loader import read_skill as load_skill_impl
 from ancilla_bot.runtime.persona import set_persona as set_persona_impl
-from ancilla_bot.tools.use_edgedevice import use_edgedevice
 
 # TOOL_DESCRIPTIONS は catalog 生成の説明文。TOOLS.md は prompt に使わない。
 TOOL_DESCRIPTIONS: dict[str, str] = {
@@ -225,28 +221,6 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
     "finish": (
         "End the turn and send the user-facing reply. "
         "action_input: {\"message\": \"...\"}."
-    ),
-    # ── Edge device ───────────────────────────────────────────────────────
-    "use_edgedevice": (
-        "Switch to edge session to enable microphone and camera. "
-        "action_input: {\"reason\": \"...\"} (optional). "
-        "Use when the user wants to speak by voice or use the camera."
-    ),
-    "end_edge_session": (
-        "End the edge session and return to main session. "
-        "action_input: {}. "
-        "Use when the agent has finished its edge-session goal."
-    ),
-    "get_image": (
-        "Agent-initiated camera capture during an edge session. "
-        "action_input: {\"reason\": \"...\", \"timeout_sec\": 60}. "
-        "On success, the image is passed to the vision model in the next LLM turn. "
-        "Requires an active edge session (use_edgedevice first)."
-    ),
-    "get_audio": (
-        "Agent-initiated microphone capture during an edge session; returns STT text. "
-        "action_input: {\"reason\": \"...\", \"timeout_sec\": 60}. "
-        "Requires an active edge session (use_edgedevice first)."
     ),
 }
 
@@ -459,10 +433,6 @@ TOOL_REGISTRY: dict[str, Callable[..., str]] = {
     "manage_state": manage_state,
     "notify_user": notify_user,
     "finish": finish,
-    "end_edge_session": end_edge_session,
-    "use_edgedevice": use_edgedevice,
-    "get_image": get_image,
-    "get_audio": get_audio,
 }
 
 from ancilla_bot.mcp.bridge import register_meta_tools

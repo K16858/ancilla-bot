@@ -30,13 +30,6 @@ Use the tool name exactly as listed. action must be a string matching the tool n
 - notify_user: Send a proactive notification. action_input: {"message": "...", "intent": "inform|suggest|remind|request_action|warning"}. remind/request_action require commitment_id of a user-owned reminder or user_task. Optional title, source, level, subject (dedupe key).
 - finish: End the turn with the user-facing reply. action_input: {"message": "..."}.
 
-### Edge device
-
-- use_edgedevice: Switch to edge session to enable microphone and camera. action_input: {"reason": "..."} (optional). Use when the user wants to speak by voice or use the camera.
-- end_edge_session: End the edge session and return to main session. action_input: {}. Use when the agent has finished its edge-session goal.
-- get_image: Agent-initiated camera capture during an edge session. action_input: {"reason": "...", "timeout_sec": 60}. On success, the image is passed to the vision model in the next LLM turn. Requires an active edge session (use_edgedevice first).
-- get_audio: Agent-initiated microphone capture during an edge session; returns STT text. action_input: {"reason": "...", "timeout_sec": 60}. Requires an active edge session (use_edgedevice first).
-
 ### MCP
 
 - mcp_list_resources: List resources from connected MCP servers. action_input: {}.

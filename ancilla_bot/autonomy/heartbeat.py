@@ -10,7 +10,7 @@ from typing import Any, Final
 
 from loguru import logger
 
-from ancilla_bot.api.ws_server import is_device_connected, is_edge_session
+from ancilla_bot.api.ws_server import is_edge_session
 from ancilla_bot.ambient.aggregator import collect_context_snapshot
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
 from ancilla_bot.core.cancel import is_cancelled
@@ -168,11 +168,6 @@ def _build_fast_heartbeat_message(
         ]
     else:
         parts = [f"[SYSTEM_EVENT] 現在時刻は{now_str}です。"]
-    if is_device_connected():
-        parts.append(
-            "[エッジデバイス接続中] カメラ・マイク付きのデバイスが現在接続されています。"
-            "必要と判断した場合は use_edgedevice ツールでデバイスとやりとりできます。"
-        )
     for t in tasks:
         parts.append(f"タスクID #{t['id']}: {t['content']}（予定: {t['scheduled_at']}）")
     for r in reminders:

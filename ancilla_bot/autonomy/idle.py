@@ -9,7 +9,7 @@ from typing import Final
 
 from loguru import logger
 
-from ancilla_bot.api.ws_server import is_device_connected, is_edge_session
+from ancilla_bot.api.ws_server import is_edge_session
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
@@ -66,12 +66,6 @@ def _build_idle_reflection_message(idle_min: int = 0) -> str:
     Idle Reflection メッセージを組み立てる。
     idle_min: ユーザーからの最終入力からの経過分数。
     """
-    device_note = (
-        "\nNote: An edge device (camera/mic) is currently connected."
-        " If useful, you may call use_edgedevice to interact with it."
-        if is_device_connected()
-        else ""
-    )
     idle_str = f"{idle_min} minutes" if idle_min > 0 else "a while"
 
     pending_tasks_str = _load_pending_self_tasks()
@@ -114,7 +108,6 @@ def _build_idle_reflection_message(idle_min: int = 0) -> str:
         "  - Update your task status when you make progress.\n"
         "  - If nothing meaningful is found, finish with a brief final answer."
         f"{pending_block}"
-        f"{device_note}"
     )
 
 
