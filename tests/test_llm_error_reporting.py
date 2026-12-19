@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from ancilla_bot.cli.main import _is_agent_success
+from ancilla_bot.autonomy.heartbeat import is_agent_success
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.heartbeat import db
 from ancilla_bot.llm.errors import describe_llm_error
@@ -17,7 +17,7 @@ _ERRORS = [httpx.ConnectError("x"), httpx.ReadTimeout("x"), _status(401), _statu
 
 @pytest.mark.parametrize("exc", _ERRORS)
 def test_not_success(exc):
-    assert not _is_agent_success(describe_llm_error(exc)[1])
+    assert not is_agent_success(describe_llm_error(exc)[1])
 
 
 def test_agent_loop_returns_specific_message(tmp_path, monkeypatch):

@@ -37,7 +37,7 @@ def _redirect(mp: pytest.MonkeyPatch, base: Path) -> None:
         ("ancilla_bot.heartbeat.db", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
         ("ancilla_bot.memory.conversation_store", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
         ("ancilla_bot.batch.summary_search", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
-        ("ancilla_bot.cli.main", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
+        ("ancilla_bot.autonomy.heartbeat", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
         ("ancilla_bot.batch.vector_store", "DEFAULT_VECTOR_STORE_DIR", base / "vector_store"),
         ("ancilla_bot.notifications.store", "DEFAULT_NOTIFICATIONS_DIR", base / "notifications"),
         ("ancilla_bot.discord_bot", "NOTIFICATIONS_DIR", base / "notifications"),

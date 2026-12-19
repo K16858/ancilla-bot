@@ -161,16 +161,16 @@ def _stub(action: str, args: dict[str, Any]) -> str:
 
 
 def _idle_messages() -> list[dict[str, Any]]:
-    from ancilla_bot.cli import main as cli_main
+    from ancilla_bot.autonomy import idle as idle_mod
 
     # 実データを読まないよう、状態ブロックの読み込み口だけ固定値に差し替える
-    saved = (cli_main._load_pending_self_tasks, cli_main._load_idle_working_memory)
-    cli_main._load_pending_self_tasks = lambda: f"  [1] (owner=user) {IDLE_TASK}\n  [2] 結果を要約して通知するか検討"
-    cli_main._load_idle_working_memory = lambda: ""
+    saved = (idle_mod._load_pending_self_tasks, idle_mod._load_idle_working_memory)
+    idle_mod._load_pending_self_tasks = lambda: f"  [1] (owner=user) {IDLE_TASK}\n  [2] 結果を要約して通知するか検討"
+    idle_mod._load_idle_working_memory = lambda: ""
     try:
-        msg = cli_main._build_idle_reflection_message(45)
+        msg = idle_mod._build_idle_reflection_message(45)
     finally:
-        cli_main._load_pending_self_tasks, cli_main._load_idle_working_memory = saved
+        idle_mod._load_pending_self_tasks, idle_mod._load_idle_working_memory = saved
     history = [
         {"role": "assistant", "content": "おはよう、今日もいい天気だね。"},
         {"role": "assistant", "content": "お疲れさま。ひと息つこう。"},

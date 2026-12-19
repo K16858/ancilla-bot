@@ -2,7 +2,7 @@
 
 import pytest
 
-from ancilla_bot.cli import main as cli_main
+from ancilla_bot.autonomy import heartbeat as hb
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY
 from ancilla_bot.core.cancel import reset_cancel
 from ancilla_bot.core.execution import AgentRuntime
@@ -49,8 +49,8 @@ def _hb_env(monkeypatch):
     heartbeat_retry._retry_at.clear()
     monkeypatch.setattr(STATE, "last_heartbeat_date", None)
     monkeypatch.setattr(STATE, "shared_history", [])
-    monkeypatch.setattr(cli_main, "is_edge_session", lambda: False)
-    monkeypatch.setattr(cli_main, "collect_context_snapshot", lambda *_: {})
+    monkeypatch.setattr(hb, "is_edge_session", lambda: False)
+    monkeypatch.setattr(hb, "collect_context_snapshot", lambda *_: {})
     yield
     heartbeat_retry._fails.clear()
     heartbeat_retry._retry_at.clear()
@@ -72,8 +72,8 @@ def _completed(rid):
 
 
 def _iterate(monkeypatch, agent, runtime=None):
-    monkeypatch.setattr(cli_main, "run_agent_loop_with_tools", agent)
-    cli_main._fast_heartbeat_loop(runtime or AgentRuntime(), OneShotStop())
+    monkeypatch.setattr(hb, "run_agent_loop_with_tools", agent)
+    hb.fast_heartbeat_loop(runtime or AgentRuntime(), OneShotStop())
 
 
 def test_due_reminder_success_completes_and_notifies(monkeypatch):

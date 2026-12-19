@@ -11,46 +11,31 @@ import signal
 import sys
 import threading
 import time
-from datetime import datetime
-from pathlib import Path
-from typing import Any, Final
+from typing import Any
 
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
-from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, is_exit_command, run_agent_loop_with_tools
+from ancilla_bot.core.agent_loop import is_exit_command, run_agent_loop_with_tools
 from ancilla_bot.core.state import STATE
-from ancilla_bot.core.cancel import is_cancelled, reset_cancel, request_cancel
+from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop, slow_heartbeat_loop
+from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
+from ancilla_bot.core.cancel import reset_cancel, request_cancel
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
 from ancilla_bot.llm import send_chat
-from ancilla_bot.llm.errors import LLM_ERROR_PREFIX
 from ancilla_bot.llm.context_window import resolve_max_history_chars
 from ancilla_bot.llm.ollama_client import VISION_ENABLED
 from ancilla_bot.memory.core import build_character_prompt
-from ancilla_bot.heartbeat import retry as heartbeat_retry
 from ancilla_bot.heartbeat.db import (
-    ensure_open_working_memory,
-    get_due_reminders,
-    get_due_tasks,
     get_agent_run,
-    has_due_work,
     list_agent_run_steps,
     list_agent_runs,
-    manage_state as db_manage_state,
-    mark_reminders_completed,
-    mark_agent_tasks_completed,
-    mark_user_tasks_completed,
-    settle_agent_task_after_run,
-    wakeup_resume,
 )
-from ancilla_bot.ambient.aggregator import collect_context_snapshot
 from ancilla_bot.api.server import run_server
 from ancilla_bot.assistant import companion_session
 from ancilla_bot.api.ws_server import (
     ObservationConfig,
-    is_device_connected,
-    is_edge_session,
     run_ws_server,
 )
 from ancilla_bot.memory.compress import compress_once, should_compress
@@ -72,83 +57,9 @@ RESET = "\033[0m"
 def _max_history_chars() -> int:
     return resolve_max_history_chars()
 
-HEARTBEAT_TIME_STR = os.getenv("ANCILLA_HEARTBEAT_TIME", "03:00")
-HEARTBEAT_INTERVAL_SEC = 60
-DEFAULT_CONVERSATION_DIR = Path(os.getenv("ANCILLA_CONVERSATION_DIR", "data/conversation"))
 
 # メッセージ待ち行列
 PENDING_MESSAGES: list[dict[str, Any]] = []
-
-# エージェント応答がエラーとみなされるプレフィックス（ハートビート完了判定用）
-_AGENT_ERROR_PREFIXES: Final[tuple[str, ...]] = (
-    "内部エラー",
-    "処理を完了できませんでした",
-    "バックグラウンド処理中",
-    "応答の解析に失敗",
-    LLM_ERROR_PREFIX,
-    "処理をキャンセル",
-)
-
-
-def _is_agent_success(response: str) -> bool:
-    """エージェント応答が有効（エラーでない）かどうか判定する。"""
-    if not response or len(response) < 5:
-        return False
-    if response.strip() == SUSPENDED_REPLY:
-        return False
-    for prefix in _AGENT_ERROR_PREFIXES:
-        if response.startswith(prefix):
-            return False
-    # 生 JSON がそのまま返ってきた場合も失敗扱い
-    stripped = response.strip()
-    if stripped.startswith("{") and stripped.endswith("}"):
-        return False
-    return True
-
-
-def _is_heartbeat_interrupted(response: str) -> bool:
-    if not response:
-        return False
-    if response.strip() == SUSPENDED_REPLY:
-        return True
-    return response.startswith("処理をキャンセル")
-
-
-def _complete_due_rows(rows: list[dict[str, Any]]) -> None:
-    user_ids = [t["id"] for t in rows if t.get("_table") == "user_tasks"]
-    reminder_ids = [t["id"] for t in rows if t.get("_table") == "reminders"]
-    agent_ids = []
-    for t in rows:
-        if t.get("_table") != "agent_tasks":
-            continue
-        key = str(t.get("task_key") or "").strip()
-        if key:
-            settle_agent_task_after_run(int(t["id"]), key)
-        else:
-            agent_ids.append(t["id"])
-    mark_user_tasks_completed(user_ids)
-    mark_agent_tasks_completed(agent_ids)
-    mark_reminders_completed(reminder_ids)
-
-
-def _poison_due_rows(rows: list[dict[str, Any]], response: str) -> None:
-    if not rows:
-        return
-    _complete_due_rows(rows)
-    ids = [r["id"] for r in rows]
-    append_notification(
-        f"ハートビートが繰り返し失敗したため完了にしました: {ids}",
-        source="system",
-        level="warning",
-        detail=(response or "")[:200],
-    )
-    logger.warning("fast heartbeat: poisoned ids={}", ids)
-
-# Idle Reflection 設定（環境変数で上書き可）
-IDLE_THRESHOLD_SEC: Final[int] = int(os.getenv("ANCILLA_IDLE_THRESHOLD_MIN", "30")) * 60
-IDLE_COOLDOWN_SEC: Final[int] = int(os.getenv("ANCILLA_IDLE_COOLDOWN_MIN", "60")) * 60
-IDLE_POLL_SEC: Final[int] = 60  # アイドル監視のポーリング間隔（秒）
-IDLE_MAX_TOOL_TURNS: Final[int] = int(os.getenv("ANCILLA_IDLE_MAX_TOOL_TURNS", "8"))
 
 
 def _reasoning_line(text: str, dim: bool) -> str:
@@ -181,425 +92,6 @@ def _print_reasoning(
             line += f" → Observation: {obs}"
         print(_reasoning_line(line, dim))
 
-
-def _parse_heartbeat_time(s: str) -> tuple[int, int]:
-    """ANCILLA_HEARTBEAT_TIME を (hour, minute) にパース。デフォルト (3, 0)。"""
-    s = (s or "03:00").strip()
-    try:
-        parts = s.split(":")
-        hour = int(parts[0]) % 24
-        minute = int(parts[1]) if len(parts) > 1 else 0
-        return (hour, minute)
-    except (ValueError, IndexError):
-        return (3, 0)
-
-
-def _slow_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
-    """1分ごとに時刻を確認し、設定時刻かつ未実行なら run_summarize を実行。"""
-    hour_target, minute_target = _parse_heartbeat_time(HEARTBEAT_TIME_STR)
-    last_run_path = Path(os.getenv("ANCILLA_CONVERSATION_DIR", str(DEFAULT_CONVERSATION_DIR))) / "heartbeat_last_run.txt"
-    last_run_path.parent.mkdir(parents=True, exist_ok=True)
-
-    while not stop.is_set():
-        try:
-            now = datetime.now()
-            today = now.strftime("%Y-%m-%d")
-            if last_run_path.exists():
-                try:
-                    last = last_run_path.read_text(encoding="utf-8").strip()
-                    if last == today:
-                        stop.wait(HEARTBEAT_INTERVAL_SEC)
-                        continue
-                except OSError:
-                    pass
-            if now.hour == hour_target and now.minute == minute_target:
-                if is_edge_session():
-                    stop.wait(HEARTBEAT_INTERVAL_SEC)
-                    continue
-                if runtime.try_begin("maintenance"):
-                    try:
-                        from ancilla_bot.batch.summarize import run_summarize
-
-                        # その日の要約・ベクトル化
-                        run_summarize()
-                        last_run_path.write_text(today, encoding="utf-8")
-                        logger.info("run_summarize done for {}", today)
-                    except Exception as e:
-                        logger.warning("run_summarize failed: {}", e)
-                    finally:
-                        runtime.end()
-        except Exception as e:
-            logger.warning("loop error: {}", e)
-        stop.wait(HEARTBEAT_INTERVAL_SEC)
-
-
-def _build_fast_heartbeat_message(
-    tasks: list,
-    reminders: list,
-    *,
-    date_changed: bool,
-    today: str,
-) -> str:
-    """取得したタスク・リマインダーと日付変更イベントから擬似メッセージを組み立てる。"""
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
-    if date_changed:
-        parts = [
-            f"[SYSTEM_EVENT] 日付が {today} に変更されました。現在時刻は{now_str}です。"
-        ]
-    else:
-        parts = [f"[SYSTEM_EVENT] 現在時刻は{now_str}です。"]
-    if is_device_connected():
-        parts.append(
-            "[エッジデバイス接続中] カメラ・マイク付きのデバイスが現在接続されています。"
-            "必要と判断した場合は use_edgedevice ツールでデバイスとやりとりできます。"
-        )
-    for t in tasks:
-        parts.append(f"タスクID #{t['id']}: {t['content']}（予定: {t['scheduled_at']}）")
-    for r in reminders:
-        parts.append(f"リマインダーID #{r['id']}: {r['content']}（予定: {r['scheduled_at']}）")
-    parts.append("ユーザーに適切な通知を行い、タスクを完了状態にしてください。")
-    return "\n".join(parts)
-
-
-def _build_agent_wakeup_message(wakeups: list) -> str:
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
-    parts = [
-        f"[SYSTEM_EVENT: AGENT_WAKEUP] 現在時刻は{now_str}です。",
-        "これらは Ancilla 自身の再開予約です。ユーザーへの行動要求やリマインド通知はしないでください。",
-    ]
-    for r in wakeups:
-        parts.append(f"wakeup #{r['id']}: {r['content']}（予定: {r['scheduled_at']}）")
-    parts.append("作業を再開し、完了したら当該 wakeup を completed にしてください。")
-    return "\n".join(parts)
-
-
-def _load_proactive_rules() -> list[dict[str, Any]]:
-    import yaml
-
-    path = Path(os.getenv("ANCILLA_PROACTIVE_RULES_PATH", "data/proactive_rules.yaml"))
-    if not path.exists():
-        return []
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    rules = data.get("rules") or []
-    return [r for r in rules if isinstance(r, dict)]
-
-
-def _maybe_run_proactive(snapshot: dict[str, Any], runtime: AgentRuntime) -> None:
-    from ancilla_bot.personal_model import load as load_personal_model
-    from ancilla_bot.proactive import can_interrupt, evaluate, note_interrupt
-
-    rules = _load_proactive_rules()
-    if not rules or not STATE.user_has_interacted:
-        return
-    last_interaction = (
-        datetime.fromtimestamp(STATE.last_user_input_time)
-        if STATE.last_user_input_time > 0
-        else datetime.now()
-    )
-    action = evaluate(snapshot, load_personal_model(), rules, last_interaction)
-    if action is None or not can_interrupt(action, STATE.last_proactive_dt):
-        return
-    if not runtime.try_begin("autonomous"):
-        return
-    note_interrupt()
-    try:
-        pseudo = f"[SYSTEM_EVENT:PROACTIVE:{action.trigger}] {action.content}"
-        history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
-        response, _emotion = run_agent_loop_with_tools(
-            pseudo, history, on_turn=None, source="proactive"
-        )
-        if response.strip():
-            append_notification(
-                response.strip(),
-                source="system",
-                level="info",
-                detail=f"proactive={action.trigger}",
-            )
-        # SYSTEM_EVENT 往復は共有履歴/overflow に残さない
-        STATE.last_proactive_dt = datetime.now()
-        logger.info("proactive action triggered: {}", action.trigger)
-    except Exception as e:
-        logger.warning("proactive run failed: {}", e)
-    finally:
-        runtime.end()
-
-
-def _fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
-    """該当タスク・リマインダーがあれば擬似メッセージを ReAct に投入"""
-    while not stop.is_set():
-        try:
-            if is_edge_session() or is_cancelled():
-                stop.wait(HEARTBEAT_INTERVAL_SEC)
-                continue
-            now = datetime.now()
-            today = now.strftime("%Y-%m-%d")
-            date_changed = STATE.last_heartbeat_date is not None and today != STATE.last_heartbeat_date
-            STATE.last_heartbeat_date = today
-
-            if not date_changed and not has_due_work(at=now):
-                snapshot = collect_context_snapshot(STATE.last_user_input_time)
-                if snapshot:
-                    logger.debug("ambient snapshot keys={}", list(snapshot.keys()))
-                    threading.Thread(
-                        target=_maybe_run_proactive,
-                        args=(snapshot, runtime),
-                        daemon=True,
-                        name="proactive",
-                    ).start()
-                stop.wait(HEARTBEAT_INTERVAL_SEC)
-                continue
-            tasks = heartbeat_retry.actionable(get_due_tasks(at=now))
-            reminders = heartbeat_retry.actionable(get_due_reminders(at=now, kind="user_reminder"))
-            wakeups = heartbeat_retry.actionable(get_due_reminders(at=now, kind="agent_wakeup"))
-            if not date_changed and not tasks and not reminders and not wakeups:
-                stop.wait(HEARTBEAT_INTERVAL_SEC)
-                continue
-            if not runtime.try_begin("autonomous"):
-                stop.wait(HEARTBEAT_INTERVAL_SEC)
-                continue
-            try:
-                history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
-                from ancilla_bot.runtime.persona import begin_temporary_persona, end_temporary_persona
-
-                if date_changed or tasks or reminders:
-                    personas = {
-                        str(t.get("persona") or "").strip()
-                        for t in tasks
-                        if t.get("_table") == "agent_tasks" and str(t.get("persona") or "").strip()
-                    }
-                    tmp_persona = next(iter(personas)) if len(personas) == 1 else ""
-                    keyed = [
-                        t
-                        for t in tasks
-                        if t.get("_table") == "agent_tasks" and str(t.get("task_key") or "").strip()
-                    ]
-                    keys = {str(t.get("task_key") or "").strip() for t in keyed}
-                    run_task_key = next(iter(keys)) if len(keys) == 1 else ""
-                    try:
-                        if tmp_persona:
-                            begin_temporary_persona(tmp_persona)
-                        for t in keyed:
-                            created = ensure_open_working_memory(
-                                str(t.get("task_key") or ""),
-                                goal=str(t.get("content") or ""),
-                            )
-                            if created.startswith("Error:"):
-                                logger.warning(
-                                    "working memory for {}: {}",
-                                    t.get("task_key"),
-                                    created,
-                                )
-                        pseudo = _build_fast_heartbeat_message(
-                            tasks,
-                            reminders,
-                            date_changed=date_changed,
-                            today=today,
-                        )
-                        response, _emotion = run_agent_loop_with_tools(
-                            pseudo,
-                            history,
-                            on_turn=None,
-                            source="heartbeat",
-                            task_key=run_task_key,
-                        )
-                        due_rows = tasks + reminders
-                        if _is_heartbeat_interrupted(response):
-                            logger.info("fast heartbeat: interrupted")
-                        elif _is_agent_success(response):
-                            _complete_due_rows(due_rows)
-                            heartbeat_retry.record_success(due_rows)
-                            if response.strip():
-                                append_notification(
-                                    response.strip(),
-                                    source="system",
-                                    level="info",
-                                    detail=f"tasks={len(tasks)}, reminders={len(reminders)}",
-                                    category="reminder" if reminders else "system",
-                                )
-                            logger.info("fast heartbeat: processed {} tasks, {} reminders", len(tasks), len(reminders))
-                        else:
-                            logger.warning(
-                                "fast heartbeat: agent response looks like an error, NOT marking completed. response={!r}",
-                                response[:120],
-                            )
-                            _poison_due_rows(heartbeat_retry.record_failure(due_rows, response), response)
-                    finally:
-                        end_temporary_persona()
-                if wakeups:
-                    persona_name, run_task_key = wakeup_resume(wakeups)
-                    try:
-                        if persona_name:
-                            begin_temporary_persona(persona_name)
-                        pseudo = _build_agent_wakeup_message(wakeups)
-                        response, _emotion = run_agent_loop_with_tools(
-                            pseudo,
-                            history,
-                            on_turn=None,
-                            source="heartbeat",
-                            task_key=run_task_key,
-                        )
-                        if _is_heartbeat_interrupted(response):
-                            logger.info("agent wakeup: interrupted")
-                        elif _is_agent_success(response):
-                            mark_reminders_completed([r["id"] for r in wakeups])
-                            heartbeat_retry.record_success(wakeups)
-                            logger.info("agent wakeup: processed {}", len(wakeups))
-                        else:
-                            logger.warning(
-                                "agent wakeup: agent response looks like an error, NOT marking completed. response={!r}",
-                                response[:120],
-                            )
-                            _poison_due_rows(heartbeat_retry.record_failure(wakeups, response), response)
-                    finally:
-                        end_temporary_persona()
-            except Exception as e:
-                logger.warning("fast heartbeat run failed: {}", e)
-            finally:
-                runtime.end()
-        except Exception as e:
-            logger.warning("fast heartbeat loop error: {}", e)
-        stop.wait(HEARTBEAT_INTERVAL_SEC)
-
-
-def _load_pending_self_tasks() -> str:
-    """source='self' かつ completed=0 の agent_tasks を取得してプロンプト用文字列に変換する。"""
-    try:
-        import json
-        raw = db_manage_state(
-            table="agent_tasks",
-            operation="select",
-            payload={"source": "self", "completed": False, "limit": 20},
-        )
-        tasks = json.loads(raw) if raw and raw.startswith("[") else []
-        if not tasks:
-            return ""
-        lines = [f"  [{t['id']}] {t['content']}" for t in tasks]
-        return "\n".join(lines)
-    except Exception:
-        return ""
-
-
-def _load_idle_working_memory() -> str:
-    try:
-        import json
-        raw = db_manage_state(
-            table="idle_memory",
-            operation="select",
-            payload={"status": "open", "limit": 20},
-        )
-        items = json.loads(raw) if raw and raw.startswith("[") else []
-        wakeups = get_due_reminders(kind="agent_wakeup")
-        lines: list[str] = []
-        for it in items:
-            lines.append(f"  [{it.get('id')}][{it.get('kind')}] {it.get('subject')}: {it.get('content')}")
-        for w in wakeups:
-            lines.append(f"  [wakeup {w['id']}] {w['content']} @ {w['scheduled_at']}")
-        return "\n".join(lines)
-    except Exception:
-        return ""
-
-
-def _build_idle_reflection_message(idle_min: int = 0) -> str:
-    """
-    Idle Reflection メッセージを組み立てる。
-    idle_min: ユーザーからの最終入力からの経過分数。
-    """
-    device_note = (
-        "\nNote: An edge device (camera/mic) is currently connected."
-        " If useful, you may call use_edgedevice to interact with it."
-        if is_device_connected()
-        else ""
-    )
-    idle_str = f"{idle_min} minutes" if idle_min > 0 else "a while"
-
-    pending_tasks_str = _load_pending_self_tasks()
-    idle_mem_str = _load_idle_working_memory()
-    if pending_tasks_str:
-        pending_block = (
-            "\n\n[Your pending self-tasks (source=self, completed=0) — loaded automatically]:\n"
-            + pending_tasks_str
-            + "\nResume or complete these before starting new work."
-        )
-    else:
-        pending_block = ""
-    if idle_mem_str:
-        pending_block += (
-            "\n\n[Idle working memory (open) and due agent_wakeups]:\n"
-            + idle_mem_str
-        )
-
-    return (
-        f"[SYSTEM_EVENT: IDLE_REFLECTION] No user input for {idle_str}.\n\n"
-        "Use this idle time proactively and freely.\n\n"
-        "Style:\n"
-        "  - You may act autonomously and creatively.\n"
-        "  - Casual chat, small updates, and mood-based check-ins are welcome.\n"
-        "  - You do not need to be overly formal or task-only.\n\n"
-        "Guidance:\n"
-        "1) Avoid repetitive behavior.\n"
-        "  - Do not keep repeating the same topic in consecutive idle cycles.\n"
-        "  - If your current idea is too similar to what you recently did, switch topics or angle.\n\n"
-        "2) Preserve freedom.\n"
-        "  - You can choose any useful action: research, note updates, cleanup, reminders, brainstorming, or light conversation.\n"
-        "  - If there are pending tasks, you may handle them first, but side exploration is allowed.\n\n"
-        "3) Keep notifications pleasant.\n"
-        "  - You may notify the user casually.\n"
-        "  - Avoid notifications with essentially the same content as recent ones.\n\n"
-        "4) Prefer novelty when possible.\n"
-        "  - If new information is weak, pivot to another interest, unfinished item, or a small improvement.\n\n"
-        "Operational hints:\n"
-        "  - Check your pending self-tasks and relevant state as needed.\n"
-        "  - Update your task status when you make progress.\n"
-        "  - If nothing meaningful is found, finish with a brief final answer."
-        f"{pending_block}"
-        f"{device_note}"
-    )
-
-
-def _idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
-    """
-    アイドル時間を監視し、閾値を超えたら Idle Reflection を実行する。
-    ANCILLA_IDLE_THRESHOLD_MIN（デフォルト30分）以上入力がなく、
-    かつ ANCILLA_IDLE_COOLDOWN_MIN（デフォルト60分）以上前に最後の reflection が実行されていれば発動。
-    """
-    while not stop.is_set():
-        stop.wait(IDLE_POLL_SEC)
-        if stop.is_set():
-            break
-        try:
-            if is_edge_session():
-                continue
-            now = time.time()
-            idle_sec = now - STATE.last_user_input_time
-            since_last = now - STATE.last_idle_reflection_time
-            if idle_sec < IDLE_THRESHOLD_SEC:
-                continue
-            if since_last < IDLE_COOLDOWN_SEC:
-                continue
-            if not runtime.try_begin("autonomous"):
-                continue
-            try:
-                idle_min = int(idle_sec / 60)
-                msg = _build_idle_reflection_message(idle_min)
-                history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
-                run_agent_loop_with_tools(
-                    msg,
-                    history,
-                    on_turn=None,
-                    max_turns=IDLE_MAX_TOOL_TURNS,
-                    nag_interval=3,
-                    nag_message="Check and update your agent_tasks (source=self) to track progress.",
-                    source="idle_reflection",
-                )
-                # SYSTEM_EVENT 往復は共有履歴/overflow に残さない（要約肥大化を防ぐ）
-                STATE.last_idle_reflection_time = time.time()
-                logger.info("idle reflection triggered after {} min idle", idle_min)
-            except Exception as e:
-                logger.warning("idle reflection failed: {}", e)
-            finally:
-                runtime.end()
-        except Exception as e:
-            logger.warning("idle reflection loop error: {}", e)
 
 
 def _handle_message(
@@ -1204,19 +696,19 @@ def _run_resident(args: argparse.Namespace) -> None:
     ).start()
 
     slow_thread = threading.Thread(
-        target=_slow_heartbeat_loop,
+        target=slow_heartbeat_loop,
         args=(runtime, stop),
         daemon=True,
         name="slow_heartbeat",
     )
     fast_thread = threading.Thread(
-        target=_fast_heartbeat_loop,
+        target=fast_heartbeat_loop,
         args=(runtime, stop),
         daemon=True,
         name="fast_heartbeat",
     )
     idle_thread = threading.Thread(
-        target=_idle_reflection_loop,
+        target=idle_reflection_loop,
         args=(runtime, stop),
         daemon=True,
         name="idle_reflection",
