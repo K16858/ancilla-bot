@@ -27,6 +27,10 @@ def _tool(out: str) -> tuple[int, Any]:
 def route(path: str, q: dict[str, str]) -> tuple[int, Any]:
     parts = [p for p in path[len("/api/v1"):].split("/") if p]
     try:
+        if parts == ["features"]:
+            from ancilla_bot.cli.commands.doctor import collect_checks
+
+            return 200, collect_checks(include_core=False)
         if parts == ["nodes"]:
             keep = ("host_id", "connected", "last_seen", "os", "version", "hostname", "issued_at", "revoked_at")
             return 200, [{k: n[k] for k in keep} for n in store.list_nodes()]
