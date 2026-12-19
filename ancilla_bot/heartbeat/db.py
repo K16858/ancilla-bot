@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from ancilla_bot.heartbeat import migrations
+
 DEFAULT_CONVERSATION_DIR = Path(
     os.getenv("ANCILLA_CONVERSATION_DIR", "data/conversation")
 )
@@ -409,6 +411,7 @@ def ensure_schema() -> None:
             c.execute("ALTER TABLE pending_approvals ADD COLUMN resolved_by TEXT NOT NULL DEFAULT ''")
         except sqlite3.OperationalError:
             pass
+        migrations.apply(c)  # 番号付きマイグレーション（最新なら user_version を読むだけ）
 
 
 def append_audit_log(tool_name: str, args_summary: str = "") -> None:

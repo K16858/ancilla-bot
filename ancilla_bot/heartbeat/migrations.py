@@ -1,0 +1,45 @@
+"""ancilla.db の番号付きマイグレーション（PRAGMA user_version で版を管理）。
+
+ensure_schema() が作るスキーマが version 1（BASELINE）。
+変更を足すときは、conn を受け取る関数を書いて MIGRATIONS の末尾に追加する
+（先頭が version 2、次が version 3 ...）。一度出した関数は書き換えず、並びも変えない。
+関数の中で executescript を使わない（暗黙に commit され、失敗時に戻せなくなる）。
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Callable
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = []
+BASELINE = 1
+
+
+def apply(conn: sqlite3.Connection) -> int:
+    """未適用のマイグレーションを順に実行し、最終的な user_version を返す。"""
+    latest = BASELINE + len(MIGRATIONS)
+    current = conn.execute("PRAGMA user_version").fetchone()[0]
+    if current > latest:
+        raise RuntimeError(
+            f"DB のバージョン（{current}）がこの Ancilla の対応する最新（{latest}）より新しいです。"
+            "新しい版の Ancilla で作られた DB のため、ダウングレードには対応していません。"
+        )
+    if current == 0:  # 新規 DB、またはこの仕組みより前の既存 DB。データには触れず印だけ付ける
+        conn.execute(f"PRAGMA user_version = {BASELINE}")
+        conn.commit()
+        current = BASELINE
+    for version in range(current + 1, latest + 1):
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")  # 別のプロセス（Discord など）と同時に走らないよう書き込みロックを取る
+        try:
+            if conn.execute("PRAGMA user_version").fetchone()[0] >= version:  # 先に適用された
+                conn.rollback()
+                continue
+            MIGRATIONS[version - BASELINE - 1](conn)
+            conn.execute(f"PRAGMA user_version = {version}")
+        except BaseException:
+            conn.rollback()
+            raise
+        conn.commit()
+        current = version
+    return current
