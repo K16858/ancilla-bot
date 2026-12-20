@@ -133,3 +133,24 @@ def test_job_is_not_due_and_status_keeps_completed_in_step():
         assert c.execute("SELECT status, completed FROM user_tasks WHERE id=1").fetchone() == ("waiting_input", 0)
     with pytest.raises(ValueError):
         db.set_user_task_status([1], "bogus")
+
+
+def test_v4_main_thread_on_fresh_db():
+    db.ensure_schema()
+    with db._conn() as c:
+        assert c.execute("SELECT id, kind, title FROM threads").fetchall() == [(1, "main", "メイン")]
+
+
+def test_v4_upgrades_v3_db_keeping_data(monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:2])  # v3 まで
+        db.ensure_schema()
+    assert _version() == 3 and "threads" not in _tables()
+    with db._conn() as c:
+        c.execute("INSERT INTO user_tasks (scheduled_at, content, created_at) VALUES ('2026-01-01', 'keep', 'x')")
+    db.ensure_schema()
+    db.ensure_schema()
+    assert _version() == LATEST
+    with db._conn() as c:
+        assert c.execute("SELECT id, kind FROM threads").fetchall() == [(1, "main")]
+        assert c.execute("SELECT content FROM user_tasks").fetchall() == [("keep",)]

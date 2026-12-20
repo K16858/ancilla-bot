@@ -921,6 +921,49 @@ def get_user_task(task_id: int) -> dict[str, Any] | None:
         return _row_to_dict(cur, row) if row else None
 
 
+def list_threads() -> list[dict[str, Any]]:
+    """スレッド一覧。メインが先頭、あとは更新が新しい順。"""
+    ensure_schema()
+    with _conn() as c:
+        cur = c.execute(
+            "SELECT * FROM threads ORDER BY kind = 'main' DESC, updated_at DESC, id DESC"
+        )
+        return [_row_to_dict(cur, row) for row in cur.fetchall()]
+
+
+def get_thread(thread_id: int) -> dict[str, Any] | None:
+    """スレッドを1件返す。なければ None。"""
+    ensure_schema()
+    with _conn() as c:
+        cur = c.execute("SELECT * FROM threads WHERE id = ?", (int(thread_id),))
+        row = cur.fetchone()
+        return _row_to_dict(cur, row) if row else None
+
+
+def create_thread(title: str) -> dict[str, Any]:
+    """話題スレッド（topic）を作って返す。題が空なら ValueError。"""
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("スレッドの題が空です")
+    ensure_schema()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _conn() as c:
+        cur = c.execute(
+            "INSERT INTO threads (kind, title, created_at, updated_at) VALUES ('topic', ?, ?, ?)",
+            (title, now, now),
+        )
+        new_id = int(cur.lastrowid)
+    return get_thread(new_id)  # type: ignore[return-value]
+
+
+def touch_thread(thread_id: int) -> None:
+    """スレッドの updated_at を今にする。"""
+    ensure_schema()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _conn() as c:
+        c.execute("UPDATE threads SET updated_at = ? WHERE id = ?", (now, int(thread_id)))
+
+
 def update_user_task(
     task_id: int,
     *,

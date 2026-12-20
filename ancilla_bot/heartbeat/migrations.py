@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Callable
+from datetime import datetime
 
 
 def _v2_routines(conn: sqlite3.Connection) -> None:
@@ -48,7 +49,27 @@ def _v3_task_kind(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE agent_runs ADD COLUMN task_id INTEGER")
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v2_routines, _v3_task_kind]
+def _v4_threads(conn: sqlite3.Connection) -> None:
+    """会話スレッドの一覧（本文は JSONL）。kind は main / topic。id 1 がメインスレッド。"""
+    conn.execute(
+        """
+        CREATE TABLE threads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn.execute(
+        "INSERT INTO threads (id, kind, title, created_at, updated_at) VALUES (1, 'main', 'メイン', ?, ?)",
+        (now, now),
+    )
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v2_routines, _v3_task_kind, _v4_threads]
 BASELINE = 1
 
 
