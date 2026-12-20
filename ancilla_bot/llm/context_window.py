@@ -7,12 +7,9 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-from dotenv import load_dotenv
 from loguru import logger
 
 from ancilla_bot import settings
-
-load_dotenv()
 
 _DEFAULT_HISTORY_CHARS = 4000
 

@@ -9,7 +9,6 @@ import os
 import sys
 
 import httpx
-from dotenv import load_dotenv
 
 from ancilla_bot import settings
 from ancilla_bot.core.agent_loop import is_exit_command
@@ -22,7 +21,6 @@ from ancilla_bot.heartbeat.db import (
 )
 from ancilla_bot.utils.logging_config import init_logging
 
-load_dotenv()
 
 def _run_client(args: argparse.Namespace) -> int:
     from ancilla_bot.cli.health import check_health, display_endpoint
@@ -133,6 +131,7 @@ def _run_mcp_stdio(args: argparse.Namespace) -> None:
 
 
 def main() -> int:
+    settings.load_env()  # ANCILLA_ROOT は実環境からだけ決まる（.env の場所を決めるため）
     root = (settings.get("ANCILLA_ROOT") or "").strip()
     if root:
         try:

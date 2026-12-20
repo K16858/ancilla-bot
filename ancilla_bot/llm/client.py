@@ -2,11 +2,7 @@
 LLM プロバイダ切替（ollama / openai 互換）。呼び出しのたびに LLM_PROVIDER を読む。
 """
 
-from dotenv import load_dotenv
-
 from ancilla_bot import settings
-
-load_dotenv()
 
 
 def _provider_module():

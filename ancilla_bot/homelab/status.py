@@ -25,7 +25,7 @@ from loguru import logger
 
 from ancilla_bot.homelab import inventory as inv
 from ancilla_bot.homelab import store
-from ancilla_bot.homelab.channel import REPORT_INTERVAL_SEC
+from ancilla_bot.homelab import channel
 
 FRESH_FACTOR = 3  # 最終受信から報告間隔の 3 倍以内なら fresh
 DISK_DEGRADED = 90.0
@@ -62,7 +62,9 @@ def check_all(i: inv.Inventory, client: httpx.Client) -> None:
             store.put_observation(s.id, "health", check_url(client, s.health_url))
 
 
-def run_health_loop(interval: float = REPORT_INTERVAL_SEC, stop: threading.Event | None = None) -> None:
+def run_health_loop(interval: float | None = None, stop: threading.Event | None = None) -> None:
+    if interval is None:
+        interval = channel.report_interval()
     stop = stop or threading.Event()
     with httpx.Client(timeout=HEALTH_TIMEOUT_SEC, follow_redirects=False) as client:
         while not stop.is_set():
@@ -103,11 +105,13 @@ def _ev(source: str, obs, now, interval, values) -> dict:
 
 def evaluate_all(
     now: datetime | None = None,
-    interval: float = REPORT_INTERVAL_SEC,
+    interval: float | None = None,
     i: inv.Inventory | None = None,
     observations: dict | None = None,
 ) -> dict[str, SubjectStatus]:
     now = now or datetime.now()
+    if interval is None:
+        interval = channel.report_interval()
     i = i or inv.load_inventory()
     obs = store.get_observations() if observations is None else observations
     out: dict[str, SubjectStatus] = {}
@@ -210,7 +214,7 @@ def homelab_get_metrics(id: str = "", **kwargs: Any) -> str:  # noqa: A002
     if not o:
         return f"host '{id}' のテレメトリはまだありません"
     return json.dumps(
-        {"host": id, "freshness": _freshness(o[1], datetime.now(), REPORT_INTERVAL_SEC),
+        {"host": id, "freshness": _freshness(o[1], datetime.now(), channel.report_interval()),
          "received_at": o[1], "telemetry": o[0]},
         ensure_ascii=False, indent=2,
     )

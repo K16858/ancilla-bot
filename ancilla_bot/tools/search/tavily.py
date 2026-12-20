@@ -1,13 +1,10 @@
 """Tavily 検索プロバイダ。"""
 
 import httpx
-from dotenv import load_dotenv
 from loguru import logger
 
 from ancilla_bot import settings
 from ancilla_bot.tools.search.base import SearchHit
-
-load_dotenv()
 
 TAVILY_URL = "https://api.tavily.com/search"
 

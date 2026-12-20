@@ -53,7 +53,7 @@ def base(tmp_path, monkeypatch):
 def env(base, monkeypatch):
     e = Env()
     e.notes = base
-    monkeypatch.setattr(channel, "REPORT_INTERVAL_SEC", 0)
+    monkeypatch.setattr(channel, "report_interval", lambda: 0)
     monkeypatch.setattr(channel, "is_connected", lambda h: e.connected)
     monkeypatch.setattr(channel, "send_command",
                         lambda h, c, timeout=60: e.sent.append(c) or {"ok": True, "output": "", "error": ""})
@@ -183,7 +183,9 @@ def test_fault_injection_end_to_end(base, monkeypatch):
         store.put_observation("h1", "node", {"services": [{"id": "web", "state": state["web"]}],
                                              "resources": {}, "disks": []})
 
-    monkeypatch.setattr(channel, "REPORT_INTERVAL_SEC", 0.05)
+    monkeypatch.setattr(channel, "report_interval", lambda: 0.05)
+    real_eval = st.evaluate_all  # 鮮度は報告間隔 0.05 秒に引きずられないよう既定の 60 秒で見る
+    monkeypatch.setattr(st, "evaluate_all", lambda *a, **k: real_eval(*a, **{"interval": 60, **k}))
     monkeypatch.setattr(events, "_subscribers", [incidents.handle])
     monkeypatch.setattr(incidents, "_created_hooks", [lambda i, r: outcomes.append(autoheal.process(i))])  # worker の代わりに同期で呼ぶ
     outcomes = []

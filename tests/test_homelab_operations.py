@@ -270,7 +270,7 @@ def test_llm_denied_is_logged_and_not_sent(monkeypatch):
 
 
 def test_restart_verification_success_and_failure(monkeypatch):
-    monkeypatch.setattr(channel, "REPORT_INTERVAL_SEC", 0)
+    monkeypatch.setattr(channel, "report_interval", lambda: 0)
     monkeypatch.setattr(operations, "_spawn", lambda fn, *a: fn(*a))
     with store._conn() as c:
         c.execute("INSERT INTO incidents (subject, kind, severity, detected_at) "

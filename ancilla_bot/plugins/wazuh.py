@@ -125,4 +125,7 @@ def run_stdio() -> None:
 
 
 if __name__ == "__main__":
+    from ancilla_bot import settings
+
+    settings.load_env()
     run_stdio()

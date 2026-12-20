@@ -141,7 +141,7 @@ def _verify(log_id: int, target: str, on_done: Callable[[bool, str], None] | Non
         incident_id = c.execute("SELECT incident_id FROM action_log WHERE id=?", (log_id,)).fetchone()[0]
     state = "unknown"
     for _ in range(VERIFY_POLLS):
-        time.sleep(channel.REPORT_INTERVAL_SEC)
+        time.sleep(channel.report_interval())
         try:
             state = status.evaluate_all()[target].state
         except Exception as e:  # 一時的な DB ロックなどで検証スレッドが死んで pending のまま残るのを防ぐ

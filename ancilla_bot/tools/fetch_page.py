@@ -13,12 +13,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 import httpx
-from dotenv import load_dotenv
 from loguru import logger
 
 from ancilla_bot import settings
-
-load_dotenv()
 
 URL_MAX_LEN = 2048
 USER_AGENT = "AncillaBot/1.0 fetch_page"

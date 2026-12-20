@@ -1,6 +1,5 @@
 """検索プロバイダの登録とフォールバック連鎖。"""
 
-from dotenv import load_dotenv
 from loguru import logger
 
 from ancilla_bot import settings
@@ -10,8 +9,6 @@ from ancilla_bot.tools.search.ddgs import DDGSProvider
 from ancilla_bot.tools.search.format import format_hits
 from ancilla_bot.tools.search.searxng import SearXNGProvider
 from ancilla_bot.tools.search.tavily import TavilyProvider
-
-load_dotenv()
 
 # 登録順（フォールバック時の試行順。ddgs は最終専用）
 _PROVIDER_ORDER = ("brave", "tavily", "searxng")

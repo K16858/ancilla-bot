@@ -143,6 +143,7 @@ The container builds both the WebUI and Companion bundles into the image, runs C
 ## Configuration & Ports
 
 - Full environment reference: [`.env.example`](.env.example) (or run `ancilla setup show --all`).
+- `.env` is read once at startup from `ANCILLA_ROOT` (the current folder if unset); variables already set in the real environment take priority.
 - Prompts & workspace files: `ancilla install core` initializes `.env`, `data/prompts/CHARACTER.md` (from `data/prompts/CHARACTER.md.example`), and the runtime workspace (`data/home/workspace/`, seeded from `workspace/` with `AGENT.native.md`, `USER.md`, and `NOTE.md`). Note that the default prompt templates instruct Ancilla to respond in Japanese—edit `CHARACTER.md` and `AGENT.native.md` to change the language or style.
 - Default ports (all bound to `127.0.0.1` unless overridden):
   - `8765` — HTTP API (`/health`, `/chat`, `/cancel`, `/api/v1/...`), WebUI (`/ui/`), and Companion (`/companion/`)

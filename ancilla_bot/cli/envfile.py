@@ -66,7 +66,7 @@ def value_source(key: str, *, path: Path | None = None) -> str:
     file_map = read_env_map(path)
     env_val = os.environ.get(key)
     file_val = file_map.get(key)
-    # load_dotenv 後は .env も environ に載るので、ファイルと不一致のときだけ environment
+    # settings.load_env 後は .env も environ に載るので、ファイルと不一致のときだけ environment
     if env_val is not None and env_val != "" and env_val != file_val:
         return "environment"
     if file_val is not None:

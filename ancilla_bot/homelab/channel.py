@@ -21,12 +21,16 @@ from ancilla_bot import settings
 from ancilla_bot.homelab import inventory as inv
 from ancilla_bot.homelab import store
 
-REPORT_INTERVAL_SEC = settings.get("ANCILLA_HOMELAB_INTERVAL")  # 報告・ヘルスチェック・鮮度・検証の共通間隔（秒）
 HELLO_TIMEOUT_SEC = 10.0
 # 失効の検知方法: CLI は別プロセスなので接続を直接切れない。
 # 接続ごとに RECHECK_SEC 間隔で nodes 表を見直し、失効・再発行されていたら切断する。
 # あわせて last_seen も更新する（CLI の接続状態表示の根拠）。
 RECHECK_SEC = 10.0
+
+
+def report_interval() -> float:
+    """報告・ヘルスチェック・鮮度・検証の共通間隔（秒）。呼ぶときに読む。"""
+    return settings.get("ANCILLA_HOMELAB_INTERVAL")
 
 _connections: dict[str, ServerConnection] = {}
 # host_id -> 最新の telemetry（メモリのみ。永続化は PR 08）
@@ -90,7 +94,7 @@ def _config_message(host_id: str) -> dict:
         {"id": s.id, "kind": s.kind, "unit": s.unit} for s in i.services
         if s.host == host_id and s.kind in ("systemd", "docker", "windows_service")
     ]
-    return {"type": "config", "interval": REPORT_INTERVAL_SEC, "services": services}
+    return {"type": "config", "interval": report_interval(), "services": services}
 
 
 async def _watch(ws: ServerConnection, host_id: str) -> None:

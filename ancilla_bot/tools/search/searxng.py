@@ -3,14 +3,10 @@
 import json
 
 import httpx
-from dotenv import load_dotenv
 from loguru import logger
 
 from ancilla_bot import settings
 from ancilla_bot.tools.search.base import SearchHit
-
-load_dotenv()
-
 
 
 def _get_auth_and_headers() -> tuple[tuple[str, str] | None, dict[str, str]]:

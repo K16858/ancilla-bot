@@ -90,7 +90,7 @@ services:
 def test_daemon_sends_telemetry_and_reconnects(tmp_path, monkeypatch):
     monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     monkeypatch.setattr(inv, "load_inventory", lambda: inv.parse_inventory(YAML))
-    monkeypatch.setattr(channel, "REPORT_INTERVAL_SEC", 0.2)
+    monkeypatch.setattr(channel, "report_interval", lambda: 0.2)
     monkeypatch.setattr(collect, "check_docker", lambda name: ("running", "running"))
     channel._connections.clear()
     channel.latest_telemetry.clear()

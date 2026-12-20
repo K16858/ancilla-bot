@@ -105,7 +105,7 @@ def update(statuses: dict[str, st.SubjectStatus], now: datetime | None = None) -
 
 def process(now: datetime | None = None, interval: float | None = None) -> list[dict]:
     kw = {} if interval is None else {"interval": interval}
-    if time.monotonic() - _started < max(GRACE_MIN_SEC, GRACE_INTERVALS * (interval or st.REPORT_INTERVAL_SEC)):
+    if time.monotonic() - _started < max(GRACE_MIN_SEC, GRACE_INTERVALS * (interval or st.channel.report_interval())):
         return []
     return update(st.evaluate_all(now, **kw), now)
 

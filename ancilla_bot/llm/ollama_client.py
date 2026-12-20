@@ -6,12 +6,9 @@ import json
 from typing import Any
 
 import httpx
-from dotenv import load_dotenv
 from loguru import logger
 
 from ancilla_bot import settings
-
-load_dotenv()
 
 # think 未対応／不安定なモデル名の目印（既定 ON の例外）
 _NON_THINKING_MODEL_MARKERS = ("granite", "llama", "mistral", "phi", "sarashina")

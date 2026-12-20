@@ -115,4 +115,7 @@ def run_http(
 
 
 if __name__ == "__main__":
+    from ancilla_bot import settings
+
+    settings.load_env()
     run_stdio()

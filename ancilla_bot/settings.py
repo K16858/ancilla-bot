@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from dotenv import load_dotenv
 from loguru import logger
 
 GROUPS = ("llm", "agent", "tools", "paths", "server", "channels", "voice", "homelab", "plugins", "logging")
@@ -170,3 +172,24 @@ def get(name: str) -> Any:
     except ValueError:
         logger.warning("{}={!r} は {} として読めないので既定値 {!r} を使う", name, raw, s.type.__name__, s.default)
         return s.default
+
+
+_env_loaded = False
+
+
+def load_env(root: Path | None = None) -> Path | None:
+    """`<root>/.env` を os.environ へ1回だけ読む（実環境の値が優先）。
+
+    root は引数、無ければ実環境の ANCILLA_ROOT、無ければ cwd。読んだパスを返す（無ければ None）。
+    起動の入口（main など）が設定を読む前に呼ぶ。2回目以降は何もしない。
+    """
+    global _env_loaded
+    if _env_loaded:
+        return None
+    _env_loaded = True
+    base = root or Path(os.environ.get("ANCILLA_ROOT", "").strip() or Path.cwd()).expanduser()
+    path = base / ".env"
+    if not path.is_file():
+        return None
+    load_dotenv(path, override=False)
+    return path

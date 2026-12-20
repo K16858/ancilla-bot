@@ -1,13 +1,10 @@
 """Brave Search プロバイダ。"""
 
 import httpx
-from dotenv import load_dotenv
 from loguru import logger
 
 from ancilla_bot import settings
 from ancilla_bot.tools.search.base import SearchHit
-
-load_dotenv()
 
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
 
