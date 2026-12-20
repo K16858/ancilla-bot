@@ -24,15 +24,11 @@ def test_builtin_capabilities_have_effects():
     assert scope_for("demo__tool") == "demo"
 
 
-def test_registered_mcp_effect():
-    capability_mod.clear_mcp_effects()
-    capability_mod.set_mcp_effect("drive__search", "external_read", "drive")
-    try:
-        assert effect_for("drive__search") == "external_read"
-        assert scope_for("drive__search") == "drive"
-        assert effect_for("drive__write") == "external_write"
-    finally:
-        capability_mod.clear_mcp_effects()
+def test_registered_mcp_effect(monkeypatch):
+    monkeypatch.setitem(capability_mod._BUILTIN, "drive__search", ("external_read", "drive"))
+    assert effect_for("drive__search") == "external_read"
+    assert scope_for("drive__search") == "drive"
+    assert effect_for("drive__write") == "external_write"
 
 
 def test_read_only_hint_is_external_read():

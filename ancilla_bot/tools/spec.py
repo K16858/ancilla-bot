@@ -31,3 +31,8 @@ def register(spec: ToolSpec) -> None:
     TOOL_DESCRIPTIONS[spec.name] = spec.description
     TOOL_PARAMETERS[spec.name] = spec.parameters
     TOOL_EFFECTS[spec.name] = (spec.effect, spec.scope)
+
+
+def unregister(name: str) -> None:
+    for d in (TOOL_REGISTRY, TOOL_DESCRIPTIONS, TOOL_PARAMETERS, TOOL_EFFECTS):
+        d.pop(name, None)

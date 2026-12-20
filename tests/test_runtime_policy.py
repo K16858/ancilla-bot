@@ -153,12 +153,12 @@ def test_gated_call_require_approval(monkeypatch):
     assert decide("notify_user").verdict == REQUIRE_APPROVAL
 
 
-def test_external_write_requires_approval_interactive():
+def test_external_write_requires_approval_interactive(monkeypatch):
     from ancilla_bot.runtime import capability as capability_mod
     from ancilla_bot.tools import registry as registry_mod
 
-    capability_mod.set_mcp_effect("demo__write", "external_write", "demo")
-    registry_mod.TOOL_REGISTRY["demo__write"] = lambda **kwargs: "ok"
+    monkeypatch.setitem(capability_mod._BUILTIN, "demo__write", ("external_write", "demo"))
+    monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "demo__write", lambda **kwargs: "ok")
     token = run_source.set("user")
     try:
         assert decide("demo__write").verdict == REQUIRE_APPROVAL
@@ -166,17 +166,15 @@ def test_external_write_requires_approval_interactive():
         assert decide("trash_file").verdict == REQUIRE_APPROVAL
     finally:
         run_source.reset(token)
-        registry_mod.TOOL_REGISTRY.pop("demo__write", None)
-        capability_mod.clear_mcp_effects()
 
 
-def test_external_read_allowed_when_autonomous():
+def test_external_read_allowed_when_autonomous(monkeypatch):
     from ancilla_bot.runtime import capability as capability_mod
     from ancilla_bot.tools import registry as registry_mod
 
-    capability_mod.set_mcp_effect("demo__search", "external_read", "demo")
-    registry_mod.TOOL_REGISTRY["demo__search"] = lambda **kwargs: "ok"
-    registry_mod.TOOL_REGISTRY["demo__unknown"] = lambda **kwargs: "ok"
+    monkeypatch.setitem(capability_mod._BUILTIN, "demo__search", ("external_read", "demo"))
+    monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "demo__search", lambda **kwargs: "ok")
+    monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "demo__unknown", lambda **kwargs: "ok")
     token = run_source.set("heartbeat")
     try:
         assert decide("demo__search").verdict == ALLOW
@@ -184,6 +182,3 @@ def test_external_read_allowed_when_autonomous():
         assert decide("trash_file").verdict == DENY
     finally:
         run_source.reset(token)
-        registry_mod.TOOL_REGISTRY.pop("demo__search", None)
-        registry_mod.TOOL_REGISTRY.pop("demo__unknown", None)
-        capability_mod.clear_mcp_effects()

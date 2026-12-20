@@ -11,8 +11,6 @@ from ancilla_bot.mcp.manager import McpManager, get_manager
 _MCP_TOOL_NAMES: set[str] = set()
 _META_REGISTERED = False
 
-MCP_NATIVE_SCHEMAS: dict[str, dict[str, Any]] = {}
-
 _META_TOOLS = (
     "mcp_list_resources",
     "mcp_read_resource",
@@ -115,15 +113,9 @@ _META_SCHEMAS: dict[str, dict[str, Any]] = {
 
 
 def register_meta_tools() -> None:
-    from ancilla_bot.tools.registry import TOOL_DESCRIPTIONS, TOOL_REGISTRY
+    # tools パッケージの import が memory.core を経由して循環するため、関数内で読む
+    from ancilla_bot.tools.spec import TOOL_REGISTRY, ToolSpec, register
 
-    _ensure_meta_tools(TOOL_REGISTRY, TOOL_DESCRIPTIONS)
-
-
-def _ensure_meta_tools(
-    registry: dict[str, Callable[..., str]],
-    descriptions: dict[str, str],
-) -> None:
     global _META_REGISTERED
     if _META_REGISTERED:
         return
@@ -134,12 +126,12 @@ def _ensure_meta_tools(
         "mcp_get_prompt": mcp_get_prompt,
     }
     for name in _META_TOOLS:
-        if name in registry:
+        if name in TOOL_REGISTRY:
             logger.warning("mcp meta tool {} already exists; skipping", name)
             continue
-        registry[name] = impls[name]
-        descriptions[name] = _META_DESCRIPTIONS[name]
-        MCP_NATIVE_SCHEMAS[name] = _META_SCHEMAS[name]
+        register(ToolSpec(
+            name, _META_DESCRIPTIONS[name], _META_SCHEMAS[name], "external_read", "mcp", impls[name],
+        ))
     _META_REGISTERED = True
 
 
@@ -155,12 +147,10 @@ def _effect_from_annotations(tool: Any) -> str:
 
 
 def sync_registry_from_manager(manager: McpManager | None = None) -> None:
-    from ancilla_bot.runtime.capability import clear_mcp_effects, set_mcp_effect
-    from ancilla_bot.tools.registry import TOOL_DESCRIPTIONS, TOOL_REGISTRY
+    from ancilla_bot.tools.spec import TOOL_REGISTRY, ToolSpec, register, unregister
 
     mgr = manager or get_manager()
     register_meta_tools()
-    clear_mcp_effects()
 
     desired: dict[str, tuple[str, str, dict[str, Any], str, str]] = {}
     for server, tool in mgr.get_tools():
@@ -175,14 +165,9 @@ def sync_registry_from_manager(manager: McpManager | None = None) -> None:
 
     for old in list(_MCP_TOOL_NAMES):
         if old not in desired:
-            TOOL_REGISTRY.pop(old, None)
-            TOOL_DESCRIPTIONS.pop(old, None)
-            MCP_NATIVE_SCHEMAS.pop(old, None)
+            unregister(old)
             _MCP_TOOL_NAMES.discard(old)
 
     for full, (server, tool_name, schema, desc, effect) in desired.items():
-        TOOL_REGISTRY[full] = _make_mcp_tool(server, tool_name)
-        TOOL_DESCRIPTIONS[full] = desc
-        MCP_NATIVE_SCHEMAS[full] = schema
+        register(ToolSpec(full, desc, schema, effect, server, _make_mcp_tool(server, tool_name)))
         _MCP_TOOL_NAMES.add(full)
-        set_mcp_effect(full, effect, server)

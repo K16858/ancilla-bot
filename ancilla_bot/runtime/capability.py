@@ -8,16 +8,6 @@ from ancilla_bot.tools.registry import TOOL_DESCRIPTIONS, TOOL_REGISTRY, _short_
 
 # tool name -> (effect, scope)
 _BUILTIN = TOOL_EFFECTS
-_BUILTIN.update({
-    "mcp_list_resources": ("external_read", "mcp"),
-    "mcp_read_resource": ("external_read", "mcp"),
-    "mcp_list_prompts": ("external_read", "mcp"),
-    "mcp_get_prompt": ("external_read", "mcp"),
-})
-
-# MCP tools registered via bridge; cleared/updated on sync. name -> (effect, scope)
-_MCP: dict[str, tuple[str, str]] = {}
-
 
 @dataclass(frozen=True)
 class Capability:
@@ -28,21 +18,11 @@ class Capability:
     available: bool = True
 
 
-def set_mcp_effect(tool_name: str, effect: str, scope: str) -> None:
-    _MCP[tool_name] = (effect, scope)
-
-
-def clear_mcp_effects() -> None:
-    _MCP.clear()
-
-
 def _spec(tool_name: str) -> tuple[str, str]:
     if tool_name == "bash" and os.getenv("ANCILLA_SANDBOX", "none").strip().lower() == "docker":
         return ("local_write", "os")
     if tool_name in _BUILTIN:
         return _BUILTIN[tool_name]
-    if tool_name in _MCP:
-        return _MCP[tool_name]
     if "__" in tool_name:
         server = tool_name.split("__", 1)[0]
         return ("external_write", server)
