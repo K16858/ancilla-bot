@@ -33,9 +33,10 @@ from ancilla_bot.tools.workspace_io import trash_file as workspace_trash_file
 from ancilla_bot.tools.workspace_io import write_file as workspace_write_file
 from ancilla_bot.skills.loader import read_skill as load_skill_impl
 from ancilla_bot.runtime.persona import set_persona as set_persona_impl
+from ancilla_bot.tools.spec import TOOL_DESCRIPTIONS, TOOL_REGISTRY
 
 # TOOL_DESCRIPTIONS は catalog 生成の説明文。
-TOOL_DESCRIPTIONS: dict[str, str] = {
+TOOL_DESCRIPTIONS.update({
     # ── Information retrieval ─────────────────────────────────────────────
     "get_time": "Return current date/time. action_input: {}.",
     "routine_create": (
@@ -210,7 +211,7 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "End the turn and send the user-facing reply. "
         "action_input: {\"message\": \"...\"}."
     ),
-}
+})
 
 
 def get_time(**kwargs: Any) -> str:
@@ -378,7 +379,7 @@ def finish(message: str, **kwargs: Any) -> str:
     return str(message or "").strip()
 
 
-TOOL_REGISTRY: dict[str, Callable[..., str]] = {
+TOOL_REGISTRY.update({
     "get_time": get_time,
     "routine_create": tool_routine_create,
     "routine_list": tool_routine_list,
@@ -414,7 +415,7 @@ TOOL_REGISTRY: dict[str, Callable[..., str]] = {
     "manage_state": manage_state,
     "notify_user": notify_user,
     "finish": finish,
-}
+})
 
 
 def _needs_homelab(fn: Callable[..., str]) -> Callable[..., str]:

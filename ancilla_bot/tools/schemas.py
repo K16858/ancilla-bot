@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from ancilla_bot.tools.spec import TOOL_PARAMETERS
+
 _EMPTY_OBJECT: dict[str, Any] = {
     "type": "object",
     "properties": {},
@@ -28,7 +30,7 @@ def _schema(
     return out
 
 
-TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
+TOOL_PARAMETERS.update({
     "get_time": _EMPTY_OBJECT,
     "web_search": _schema(
         {
@@ -339,7 +341,7 @@ TOOL_PARAMETERS: dict[str, dict[str, Any]] = {
         },
         required=["timer_id"],
     ),
-}
+})
 
 
 def get_native_parameters(tool_name: str) -> dict[str, Any]:

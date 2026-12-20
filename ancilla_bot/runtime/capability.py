@@ -3,10 +3,12 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from ancilla_bot.tools.spec import TOOL_EFFECTS
 from ancilla_bot.tools.registry import TOOL_DESCRIPTIONS, TOOL_REGISTRY, _short_tool_description
 
 # tool name -> (effect, scope)
-_BUILTIN: dict[str, tuple[str, str]] = {
+_BUILTIN = TOOL_EFFECTS
+_BUILTIN.update({
     "bash": ("privileged", "os"),
     "write_file": ("local_write", "workspace"),
     "edit_file_safe": ("local_write", "workspace"),
@@ -46,7 +48,7 @@ _BUILTIN: dict[str, tuple[str, str]] = {
     "mcp_read_resource": ("external_read", "mcp"),
     "mcp_list_prompts": ("external_read", "mcp"),
     "mcp_get_prompt": ("external_read", "mcp"),
-}
+})
 
 # MCP tools registered via bridge; cleared/updated on sync. name -> (effect, scope)
 _MCP: dict[str, tuple[str, str]] = {}
