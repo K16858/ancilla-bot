@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import functools
 import os
 import signal
 import threading
-import time
 from typing import Any
 
 from loguru import logger
@@ -21,22 +19,11 @@ from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.cancel import request_cancel
 from ancilla_bot.core.resume_prompt import build_resume_prompt
-from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
+from ancilla_bot.core.conversation import handle_chat
+from ancilla_bot.core.execution import get_runtime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat.db import get_agent_run, list_agent_run_steps
-from ancilla_bot.llm.context_window import resolve_max_history_chars
-from ancilla_bot.llm.ollama_client import VISION_ENABLED
-from ancilla_bot.memory.compress import compress_once, should_compress
-from ancilla_bot.memory.conversation_store import append_overflow, load_active_history, save_active_history
-from ancilla_bot.memory.short_term import append_and_trim
-from ancilla_bot.notifications import append_notification
-
-# 履歴最大文字数（未設定時は LLM の n_ctx から自動算出）。
-# n_ctx 取得は LLM が無いと遅いので import 時ではなく初回使用時に行う（ancilla node 等に影響させない）
-@functools.cache
-def _max_history_chars() -> int:
-    return resolve_max_history_chars()
-
+from ancilla_bot.memory.conversation_store import load_active_history, save_active_history
 
 # 再開しない出所。routine/heartbeat は期限のまま残り次の周期でやり直す。job は実行役が続きから再開する。
 # event（homelab の診断）は中断されると自分で待ち行列に戻る。
@@ -45,129 +32,6 @@ _NO_RESUME_SOURCES = frozenset({"routine", "job", "heartbeat", "event"})
 
 def _resumable(run: dict[str, Any] | None) -> bool:
     return run is not None and run.get("source") not in _NO_RESUME_SOURCES
-
-
-def _handle_message(
-    user_input: str,
-    conversation_history: list[dict[str, str]],
-    agent_runtime: AgentRuntime | None,
-    max_chars: int,
-    on_turn: Any,
-    images: list[str] | None = None,
-    *,
-    source: str | None = None,
-    parent_run_id: str | None = None,
-) -> str:
-    STATE.last_user_input_time = time.time()
-    if (user_input or "").strip():
-        STATE.user_has_interacted = True
-
-    if not (user_input or "").strip() and not images:
-        return "メッセージが空です。"
-
-    runtime = agent_runtime or get_runtime()
-    if runtime.current_kind() == "interactive":
-        raise ConversationBusy
-
-    runtime.preempt_for_interactive()
-    detach = (source or "") in ("api", "mcp")
-    result_holder: list[str] = []
-
-    def work() -> None:
-        try:
-            result = _process_message_core(
-                user_input,
-                conversation_history,
-                max_chars=max_chars,
-                on_turn=on_turn,
-                images=images,
-                source=source or "unknown",
-                parent_run_id=parent_run_id,
-            )
-            result_holder.append(result)
-            runtime.offer_first_reply(result)
-            if runtime._returned_early and (result or "").strip():
-                append_notification(
-                    result.strip(),
-                    source="system",
-                    level="info",
-                    detail="final",
-                )
-        finally:
-            runtime.end()
-            threading.Thread(
-                target=_run_compress_with_lock,
-                args=(conversation_history, max_chars, runtime),
-                daemon=True,
-                name="compress",
-            ).start()
-
-    if detach:
-        t = threading.Thread(target=work, daemon=True, name="interactive")
-        t.start()
-        text = runtime.wait_first_reply(FIRST_REPLY_SEC)
-        return text or (result_holder[0] if result_holder else "")
-
-    work()
-    return result_holder[0] if result_holder else ""
-
-
-def _process_message_core(
-    user_input: str,
-    conversation_history: list[dict[str, str]],
-    *,
-    max_chars: int,
-    on_turn: Any,
-    images: list[str] | None = None,
-    source: str = "unknown",
-    parent_run_id: str | None = None,
-) -> str:
-    """
-    Lock を取得済みであることを前提に、1 メッセージ分の処理を行う。
-    """
-    from ancilla_bot.runtime.approval import try_handle_approval_command
-
-    handled = try_handle_approval_command(user_input, "cli")
-    if handled is not None:
-        return handled
-    if images and not VISION_ENABLED:
-        return "画像処理は無効です。.env で OLLAMA_VISION_ENABLED=true にしてください（メインモデルが視覚対応の場合）。"
-    response, _emotion = run_agent_loop_with_tools(
-        user_input,
-        conversation_history,
-        on_turn=on_turn,
-        images=images,
-        source=source,
-        parent_run_id=parent_run_id,
-    )
-    user_msg = {"role": "user", "content": user_input}
-    assistant_msg = {"role": "assistant", "content": response}
-    dropped = append_and_trim(
-        conversation_history,
-        [user_msg, assistant_msg],
-        max_chars=max_chars,
-    )
-    if dropped:
-        append_overflow(dropped)
-    save_active_history(conversation_history)
-    return response
-
-
-def _run_compress_loop(history: list[dict[str, str]], max_chars: int) -> None:
-    """会話履歴が閾値を超えていれば古い部分を要約に置き換えることを繰り返す。"""
-    while should_compress(history, max_chars):
-        compress_once(history, max_chars)
-
-
-def _run_compress_with_lock(
-    history: list[dict[str, str]], max_chars: int, runtime: AgentRuntime
-) -> None:
-    """maintenance として圧縮する。"""
-    runtime.begin("maintenance")
-    try:
-        _run_compress_loop(history, max_chars)
-    finally:
-        runtime.end()
 
 
 def run_core(args: argparse.Namespace) -> None:
@@ -222,16 +86,8 @@ def run_core(args: argparse.Namespace) -> None:
         logger.info("API をループバック外 ({}) で待ち受けます。/api/v1 と非ループバックからの操作にはトークンが必要です", api_host)
     write_pid("core", os.getpid())
 
-    def chat_handler(msg: str, imgs: list[str] | None = None) -> str:
-        return _handle_message(
-            msg,
-            conversation_history,
-            runtime,
-            _max_history_chars(),
-            None,
-            images=imgs,
-            source="api",
-        )
+    def chat_handler(msg: str, imgs: list[str] | None = None, channel: str = "api") -> str:
+        return handle_chat(msg, channel=channel, images=imgs, runtime=runtime)
 
     def companion_handler(
         msg: str,

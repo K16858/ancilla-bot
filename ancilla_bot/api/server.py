@@ -50,7 +50,7 @@ def _is_loopback(addr: str) -> bool:
 def make_server(
     host: str,
     port: int,
-    handler: Callable[[str, list[str] | None], str],
+    handler: Callable[..., str],
     *,
     cancel_handler: Callable[[], bool] | None = None,
     companion_handler: Callable[..., dict[str, Any]] | None = None,
@@ -335,11 +335,14 @@ def make_server(
                     images = [str(x) for x in images if x][:4]
                 else:
                     images = None
+                channel = data.get("channel")
+                if channel not in ("cli", "discord", "slack", "webui"):
+                    channel = "api"
             except (ValueError, KeyError):  # JSONDecodeError / UnicodeDecodeError は ValueError
                 self.send_error(400, "Bad Request")
                 return
             try:
-                response_text = handler(message, images)
+                response_text = handler(message, images, channel=channel)
             except ConversationBusy:
                 self._json(409, {"ok": False})
             else:
@@ -459,7 +462,7 @@ def make_server(
 def run_server(
     host: str,
     port: int,
-    handler: Callable[[str, list[str] | None], str],
+    handler: Callable[..., str],
     *,
     cancel_handler: Callable[[], bool] | None = None,
     companion_handler: Callable[..., dict[str, Any]] | None = None,

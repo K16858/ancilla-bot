@@ -38,7 +38,7 @@ ancilla api token list
 
 ## 操作（role: operate）
 
-`POST /api/v1/chat` — `{"message": "...", "images": [...]}` → `{"response": "..."}`（409: 会話中）。`/chat` と同じ処理。
+`POST /api/v1/chat` — `{"message": "...", "images": [...], "channel": "discord"}` → `{"response": "..."}`（409: 会話中）。`/chat` と同じ処理。`channel`（省略可）は呼び出し元の種別で `cli` / `discord` / `slack` / `webui` のどれか。それ以外・省略は `api` として扱う。
 
 `POST /api/v1/chat/cancel` — `{"ok": true, "cancelled": true|false}`。実行中の会話を中断する。止めるのは会話の Run だけで、ハートビート・ルーチン・アイドル・再開した背景の Run は止めない。会話が動いていなければ `cancelled` は `false`（`ok` は常に `true`）。`/cancel` も同じ。
 

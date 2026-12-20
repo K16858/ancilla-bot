@@ -2,7 +2,7 @@ import threading
 
 import pytest
 
-from ancilla_bot.core import daemon
+from ancilla_bot.core import conversation
 from ancilla_bot.core.execution import AgentRuntime, ConversationBusy
 
 
@@ -32,7 +32,7 @@ def test_busy_interactive_raises():
     rt.begin("interactive")
     try:
         with pytest.raises(ConversationBusy):
-            daemon._handle_message("hi", [], rt, 1000, None, source="api")
+            conversation.handle_chat("hi", runtime=rt)
     finally:
         rt.end()
 

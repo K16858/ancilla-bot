@@ -51,7 +51,7 @@ def _handle_approval(text: str) -> str | None:
 
 def _call_daemon(message: str, images: list[str] | None = None) -> str:
     url = _get_api_url()
-    payload: dict[str, Any] = {"message": message or "(画像のみ)"}
+    payload: dict[str, Any] = {"message": message or "(画像のみ)", "channel": "slack"}
     if images:
         payload["images"] = images[:4]
     try:

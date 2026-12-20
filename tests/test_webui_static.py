@@ -16,7 +16,7 @@ def ui(tmp_path, monkeypatch):
     (dist / "assets" / "app.css").write_text("a{}", encoding="utf-8")
     (tmp_path / "secret.txt").write_text("SECRET", encoding="utf-8")
     monkeypatch.setenv("ANCILLA_WEBUI_DIR", str(dist))
-    srv = server.make_server("127.0.0.1", 0, lambda m, i: "")
+    srv = server.make_server("127.0.0.1", 0, lambda m, i, **kw: "")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv.server_address[1], dist
     srv.shutdown()
@@ -75,7 +75,7 @@ def test_traversal_not_served_directly(ui):
 
 def test_missing_dist_hint(tmp_path, monkeypatch):
     monkeypatch.setenv("ANCILLA_WEBUI_DIR", str(tmp_path / "none"))
-    srv = server.make_server("127.0.0.1", 0, lambda m, i: "")
+    srv = server.make_server("127.0.0.1", 0, lambda m, i, **kw: "")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         r = httpx.get(f"http://127.0.0.1:{srv.server_address[1]}/ui/")

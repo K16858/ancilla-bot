@@ -34,7 +34,7 @@ def api(tmp_path, monkeypatch):
     monkeypatch.setattr(I, "append_notification", lambda **k: None)
     monkeypatch.setattr(I, "_created_hooks", [])
     monkeypatch.setattr(server, "SSE_POLL_SEC", 0.05)
-    srv = server.make_server("127.0.0.1", 0, lambda m, i: f"echo:{m}")
+    srv = server.make_server("127.0.0.1", 0, lambda m, i, **kw: f"echo:{m}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
     srv.shutdown()
@@ -688,7 +688,7 @@ def test_cancel_api_stops_only_interactive_run(api):
     from ancilla_bot.core.execution import AgentRuntime
 
     rt = AgentRuntime()
-    srv = server.make_server("127.0.0.1", 0, lambda m, i: "", cancel_handler=lambda: rt.cancel("interactive"))
+    srv = server.make_server("127.0.0.1", 0, lambda m, i, **kw: "", cancel_handler=lambda: rt.cancel("interactive"))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{srv.server_address[1]}/cancel"
     reset_cancel()

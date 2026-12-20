@@ -57,7 +57,7 @@ def _run_client(args: argparse.Namespace) -> int:
             print("終了コマンドが入力されたため、終了します。")
             break
         try:
-            resp = httpx.post(url, json={"message": user_input}, timeout=60.0)
+            resp = httpx.post(url, json={"message": user_input, "channel": "cli"}, timeout=60.0)
             if resp.status_code == 409:
                 continue
             resp.raise_for_status()
