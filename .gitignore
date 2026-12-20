@@ -16,7 +16,6 @@ sessions/
 mcp.json
 # workspace はテンプレのみ追跡。ユーザーメモ・DB 等は更新を阻害しない
 workspace/**
-!workspace/AGENT.md
 !workspace/AGENT.native.md
 !workspace/skills/
 !workspace/skills/.gitkeep
