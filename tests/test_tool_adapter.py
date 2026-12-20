@@ -10,6 +10,7 @@ def test_native_message_bad_arguments_becomes_empty_dict():
     )
     assert result.action == "get_time"
     assert result.action_input == {}
+    assert result.args_error
     assert result.final_answer is None
 
 

@@ -31,6 +31,7 @@ from ancilla_bot.memory.conversation_store import is_system_event_content
 from ancilla_bot.memory.router import MemoryContext, retrieve_context
 from ancilla_bot.runtime.policy import gated_call
 from ancilla_bot.tools import TOOL_REGISTRY, build_tools_system_prompt
+from ancilla_bot.tools.validate import validate_args
 
 VERIFY_ANSWER = os.getenv("ANCILLA_VERIFY_ANSWER", "true").strip().lower() in ("1", "true", "yes")
 VERIFY_ONLY_AFTER_TOOL = os.getenv("ANCILLA_VERIFY_ONLY_AFTER_TOOL", "true").strip().lower() in ("1", "true", "yes")
@@ -273,9 +274,14 @@ def continue_after_approval(
             return decision.message, None
 
         update_agent_run_status(run_id, "running")
+        arg_error = validate_args(tool_name, args)
         try:
-            result = func(**args)
-            step_status = "tool_succeeded"
+            if arg_error:
+                result = f"Error: invalid arguments for {tool_name}: {arg_error}"
+                step_status = "invalid_arguments"
+            else:
+                result = func(**args)
+                step_status = "tool_succeeded"
         except Exception as e:
             result = f"Error: {e!s}"
             step_status = "tool_failed"
@@ -455,7 +461,12 @@ def _agent_loop_turns(
             logger.info("tool_call action={} args={}", parsed_result.action, args)
             append_audit_log(parsed_result.action, str(args))
             try:
-                step_status, result = gated_call(parsed_result.action, func, args)
+                arg_error = parsed_result.args_error or validate_args(parsed_result.action, args)
+                if arg_error:  # 実行せず、誤りをモデルに返す（ツールの失敗としては数えない）
+                    step_status = "invalid_arguments"
+                    result = f"Error: invalid arguments for {parsed_result.action}: {arg_error}"
+                else:
+                    step_status, result = gated_call(parsed_result.action, func, args)
                 if step_status == "approval_pending":
                     from ancilla_bot.runtime.approval import save_pending_approval
 

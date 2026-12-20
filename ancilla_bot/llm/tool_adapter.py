@@ -20,6 +20,7 @@ class ToolCallResult(NamedTuple):
     emotion: str | None
     raw: str
     assistant_message: dict[str, Any] | None
+    args_error: str | None = None  # 引数のJSONが読めなかったときの説明（ツールは実行しない）
 
 
 def _native_assistant_message(message: dict[str, Any]) -> dict[str, Any]:
@@ -86,11 +87,14 @@ def _native_message_to_result(message: dict[str, Any]) -> ToolCallResult:
         fn = (tool_calls[0].get("function") or {})
         name = fn.get("name")
         args_raw = fn.get("arguments") or "{}"
+        args_error = None
         try:
             args = json.loads(args_raw) if isinstance(args_raw, str) else dict(args_raw)
-        except (json.JSONDecodeError, TypeError):
-            args = {}
-        return ToolCallResult(name, args, thought, None, None, content, assistant_message)
+            if not isinstance(args, dict):
+                raise TypeError("not an object")
+        except (json.JSONDecodeError, TypeError, ValueError):
+            args, args_error = {}, "arguments are not a valid JSON object"
+        return ToolCallResult(name, args, thought, None, None, content, assistant_message, args_error)
     return ToolCallResult(None, None, thought, content or None, None, content, assistant_message)
 
 
