@@ -15,7 +15,7 @@ from ancilla_bot.assistant.timers import (
 )
 from ancilla_bot.heartbeat.db import manage_state as heartbeat_manage_state
 from ancilla_bot.memory.core import build_core_memory
-from ancilla_bot.homelab.inventory import homelab_inspect, homelab_list_hosts, homelab_list_services
+from ancilla_bot.homelab.inventory import inventory_path, homelab_inspect, homelab_list_hosts, homelab_list_services
 from ancilla_bot.homelab.events import homelab_get_events
 from ancilla_bot.homelab.operations import homelab_get_actions, homelab_run_action
 from ancilla_bot.homelab.incidents import homelab_get_incident, homelab_list_incidents
@@ -415,6 +415,23 @@ TOOL_REGISTRY: dict[str, Callable[..., str]] = {
     "notify_user": notify_user,
     "finish": finish,
 }
+
+
+def _needs_homelab(fn: Callable[..., str]) -> Callable[..., str]:
+    """homelab.yaml が無いときは、HomeLab ツールを動かさず未設定だと返す。"""
+
+    def wrapper(*args: Any, **kwargs: Any) -> str:
+        if not inventory_path().is_file():
+            return "HomeLab は設定されていません（homelab.yaml がありません）。"
+        return fn(*args, **kwargs)
+
+    wrapper.__name__ = fn.__name__
+    wrapper.__doc__ = fn.__doc__
+    return wrapper
+
+
+for _name in [k for k in TOOL_REGISTRY if k.startswith("homelab_")]:
+    TOOL_REGISTRY[_name] = _needs_homelab(TOOL_REGISTRY[_name])
 
 from ancilla_bot.mcp.bridge import register_meta_tools
 
