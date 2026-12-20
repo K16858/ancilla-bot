@@ -14,6 +14,7 @@ from ancilla_bot.heartbeat import db
 
 MAX_TITLE = 100
 MAX_PROMPT = 4000
+MAX_AGENT_ROUTINES = 10  # 自律の実行が作れる有効なルーチンの上限
 _FMT = "%Y-%m-%d %H:%M:%S"
 
 
@@ -71,6 +72,13 @@ def create_routine(
     schedule = validate(schedule)
     now = now or datetime.now()
     with _conn() as c:
+        if is_autonomous():
+            n = c.execute("SELECT COUNT(*) FROM routines WHERE enabled = 1 AND owner = 'agent'").fetchone()[0]
+            if n >= MAX_AGENT_ROUTINES:
+                raise ValueError(
+                    f"自律の実行が作れるルーチンは有効なものを{MAX_AGENT_ROUTINES}件までです。"
+                    "不要なものを無効にするか削除してから作ってください"
+                )
         cur = c.execute(
             "INSERT INTO routines (title, prompt, schedule, owner, source, next_run_at, created_at)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",

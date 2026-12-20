@@ -92,3 +92,17 @@ def test_autonomous_forces_agent_owner():
     finally:
         run_source.reset(token)
     assert r["owner"] == "agent"
+
+
+def test_autonomous_routine_cap():
+    tok = run_source.set("idle_reflection")
+    try:
+        made = [routines.create_routine(f"r{i}", "p", DAILY, now=T0) for i in range(routines.MAX_AGENT_ROUTINES)]
+        with pytest.raises(ValueError, match="件まで"):
+            routines.create_routine("over", "p", DAILY, now=T0)
+        routines.set_enabled(made[0]["id"], False)  # 無効なものは数えない
+        routines.create_routine("again", "p", DAILY, now=T0)
+    finally:
+        run_source.reset(tok)
+    # 会話（ユーザー）からは上限なし
+    routines.create_routine("user's", "p", DAILY, now=T0)
