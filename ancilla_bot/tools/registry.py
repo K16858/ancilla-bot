@@ -2,17 +2,8 @@
 ツールレジストリ
 """
 
-from datetime import datetime
 from typing import Any, Callable
 
-from ancilla_bot.autonomy.routines import tool_routine_create, tool_routine_list, tool_routine_stop
-from ancilla_bot.assistant.timers import (
-    tool_timer_cancel,
-    tool_timer_list,
-    tool_timer_set,
-    tool_timer_stop,
-    tool_timer_update,
-)
 from ancilla_bot.heartbeat.db import manage_state as heartbeat_manage_state
 from ancilla_bot.memory.core import build_core_memory
 from ancilla_bot.homelab.inventory import inventory_path, homelab_inspect, homelab_list_hosts, homelab_list_services
@@ -33,47 +24,12 @@ from ancilla_bot.tools.workspace_io import trash_file as workspace_trash_file
 from ancilla_bot.tools.workspace_io import write_file as workspace_write_file
 from ancilla_bot.skills.loader import read_skill as load_skill_impl
 from ancilla_bot.runtime.persona import set_persona as set_persona_impl
+from ancilla_bot.tools.defs.time_timer_routine import get_time  # noqa: F401  (tools/__init__ が再公開)
 from ancilla_bot.tools.spec import TOOL_DESCRIPTIONS, TOOL_REGISTRY
 
 # TOOL_DESCRIPTIONS は catalog 生成の説明文。
 TOOL_DESCRIPTIONS.update({
     # ── Information retrieval ─────────────────────────────────────────────
-    "get_time": "Return current date/time. action_input: {}.",
-    "routine_create": (
-        "Create a recurring routine: the agent runs `prompt` on a schedule in the background and notifies the result. "
-        "The final answer of each run is delivered as the notification, so `prompt` should not ask to send notifications. "
-        "Times are local time. kind: daily (needs time), weekly (needs time and weekdays, 0=Mon..6=Sun), "
-        "interval (needs every_min >= 5). "
-        "action_input: {\"title\": \"Morning briefing\", \"prompt\": \"Summarize today's reminders, open tasks and HomeLab status.\", "
-        "\"kind\": \"daily\", \"time\": \"08:00\"}."
-    ),
-    "routine_list": (
-        "List routines (disabled ones hidden by default). "
-        "action_input: {} , optional {\"include_disabled\": true}."
-    ),
-    "routine_stop": (
-        "Stop (disable) a routine. action_input: {\"routine_id\": 3}."
-    ),
-    "timer_set": (
-        "Create a countdown timer in seconds. "
-        "action_input: {\"duration_sec\": 180, \"label\": \"\"} (label optional)."
-    ),
-    "timer_list": (
-        "List active countdown timers (and optionally finished ones). "
-        "action_input: {} , optional {\"include_finished\": true}."
-    ),
-    "timer_update": (
-        "Update a running timer's duration, add/subtract seconds, or rename its label. "
-        "action_input: {\"timer_id\": \"TMR-0001\"}, optional {\"duration_sec\": 300, \"add_sec\": 60, \"label\": \"...\"}."
-    ),
-    "timer_stop": (
-        "Stop a firing (ringing) timer alarm. Omit timer_id to stop all firing timers. "
-        "action_input: {} , optional {\"timer_id\": \"TMR-0001\"}."
-    ),
-    "timer_cancel": (
-        "Cancel a running or firing timer. "
-        "action_input: {\"timer_id\": \"TMR-0001\"}."
-    ),
     "web_search": (
         "Search the web. "
         "action_input: {\"unknown\": \"search terms\", \"hypothesis\": \"optional guess\", \"max_results\": 5}. "
@@ -212,15 +168,6 @@ TOOL_DESCRIPTIONS.update({
         "action_input: {\"message\": \"...\"}."
     ),
 })
-
-
-def get_time(**kwargs: Any) -> str:
-    """
-    現在の日時を返す。action_input は {} でよい。
-    """
-    _ = kwargs
-    now = datetime.now()
-    return f"{now.strftime('%Y-%m-%d %A %H:%M:%S')}"
 
 
 def web_search(
@@ -380,15 +327,6 @@ def finish(message: str, **kwargs: Any) -> str:
 
 
 TOOL_REGISTRY.update({
-    "get_time": get_time,
-    "routine_create": tool_routine_create,
-    "routine_list": tool_routine_list,
-    "routine_stop": tool_routine_stop,
-    "timer_set": tool_timer_set,
-    "timer_list": tool_timer_list,
-    "timer_update": tool_timer_update,
-    "timer_stop": tool_timer_stop,
-    "timer_cancel": tool_timer_cancel,
     "web_search": web_search,
     "fetch_page": fetch_page,
     "search_arxiv": search_arxiv,

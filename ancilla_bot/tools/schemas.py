@@ -31,7 +31,6 @@ def _schema(
 
 
 TOOL_PARAMETERS.update({
-    "get_time": _EMPTY_OBJECT,
     "web_search": _schema(
         {
             "unknown": {"type": "string", "description": "What to look up (sent to the search API)"},
@@ -286,60 +285,6 @@ TOOL_PARAMETERS.update({
             "max_results": {"type": "integer", "description": "Max papers (default 5)"},
         },
         required=["query"],
-    ),
-    "routine_create": _schema(
-        {
-            "title": {"type": "string", "description": "Short routine title"},
-            "prompt": {"type": "string", "description": "What to do each time, written as an instruction to yourself"},
-            "kind": {"type": "string", "enum": ["daily", "weekly", "interval"]},
-            "time": {"type": "string", "description": "Local time HH:MM (daily/weekly)"},
-            "weekdays": {
-                "type": "array",
-                "items": {"type": "integer"},
-                "description": "Weekdays 0=Mon..6=Sun (weekly only)",
-            },
-            "every_min": {"type": "integer", "description": "Interval in minutes, >= 5 (interval only)"},
-        },
-        required=["title", "prompt", "kind"],
-    ),
-    "routine_list": _schema(
-        {"include_disabled": {"type": "boolean", "description": "Include stopped routines"}},
-    ),
-    "routine_stop": _schema(
-        {"routine_id": {"type": "integer", "description": "Routine ID to stop"}},
-        required=["routine_id"],
-    ),
-    "timer_set": _schema(
-        {
-            "duration_sec": {"type": "integer", "description": "Timer duration in seconds (1..604800)"},
-            "label": {"type": "string", "description": "Optional timer label"},
-        },
-        required=["duration_sec"],
-    ),
-    "timer_list": _schema(
-        {
-            "include_finished": {"type": "boolean", "description": "Include stopped/cancelled timers"},
-        },
-    ),
-    "timer_update": _schema(
-        {
-            "timer_id": {"type": "string", "description": "Timer ID, e.g. TMR-0001"},
-            "duration_sec": {"type": "integer", "description": "New remaining duration in seconds"},
-            "add_sec": {"type": "integer", "description": "Seconds to add (negative to shorten)"},
-            "label": {"type": "string", "description": "New timer label"},
-        },
-        required=["timer_id"],
-    ),
-    "timer_stop": _schema(
-        {
-            "timer_id": {"type": "string", "description": "Timer ID to stop (omit to stop all firing timers)"},
-        },
-    ),
-    "timer_cancel": _schema(
-        {
-            "timer_id": {"type": "string", "description": "Timer ID to cancel, e.g. TMR-0001"},
-        },
-        required=["timer_id"],
     ),
 })
 
