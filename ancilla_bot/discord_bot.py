@@ -203,7 +203,7 @@ def run_bot() -> None:
     client = discord.Client(intents=intents)
     tree = discord.app_commands.CommandTree(client)
 
-    @tree.command(name="stop", description="進行中のエージェント処理をキャンセルする")
+    @tree.command(name="stop", description="進行中の会話の処理をキャンセルする")
     async def stop_command(interaction: discord.Interaction) -> None:
         ok = await _request_cancel()
         if ok:

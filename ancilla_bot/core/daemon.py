@@ -280,7 +280,7 @@ def run_core(args: argparse.Namespace) -> None:
             api_host,
             api_port,
             chat_handler,
-            cancel_handler=runtime.cancel,
+            cancel_handler=lambda: runtime.cancel("interactive"),
             companion_handler=companion_handler,
             companion_end_handler=companion_session.end_session,
         ),

@@ -52,7 +52,7 @@ def make_server(
     port: int,
     handler: Callable[[str, list[str] | None], str],
     *,
-    cancel_handler: Callable[[], None] | None = None,
+    cancel_handler: Callable[[], bool] | None = None,
     companion_handler: Callable[..., dict[str, Any]] | None = None,
     companion_end_handler: Callable[[str], bool] | None = None,
 ) -> ThreadingHTTPServer:
@@ -244,8 +244,12 @@ def make_server(
                 return
 
             if (u.path == "/cancel" and not is_v1) or u.path == "/api/v1/chat/cancel":
-                (cancel_handler or request_cancel)()
-                self._json(200, {"ok": True})
+                if cancel_handler is not None:
+                    cancelled = cancel_handler()
+                else:
+                    request_cancel()
+                    cancelled = True
+                self._json(200, {"ok": True, "cancelled": bool(cancelled)})
                 return
             if u.path == "/api/v1/companion/chat":
                 data = self._parse_json_dict(raw)
@@ -448,7 +452,7 @@ def run_server(
     port: int,
     handler: Callable[[str, list[str] | None], str],
     *,
-    cancel_handler: Callable[[], None] | None = None,
+    cancel_handler: Callable[[], bool] | None = None,
     companion_handler: Callable[..., dict[str, Any]] | None = None,
     companion_end_handler: Callable[[str], bool] | None = None,
 ) -> None:

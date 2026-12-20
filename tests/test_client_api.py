@@ -498,7 +498,7 @@ def test_companion_chat_session_end_and_cancel_endpoints(api, monkeypatch):
     cancelled = []
     monkeypatch.setattr("ancilla_bot.api.server.request_cancel", lambda: cancelled.append(True))
     c_res = httpx.post(f"{api}/api/v1/chat/cancel", headers=auth(o))
-    assert c_res.status_code == 200 and c_res.json() == {"ok": True}
+    assert c_res.status_code == 200 and c_res.json() == {"ok": True, "cancelled": True}
     assert cancelled == [True]
     companion_session.clear_sessions()
 
@@ -681,3 +681,28 @@ def test_v1_approval_still_requires_token(api, tool):
     _pending("r1")
     assert httpx.post(f"{api}/api/v1/approvals/r1/approve", json={"via": "cli"}, timeout=10).status_code == 401
     assert tool == [] and db.get_pending_approval("r1")
+
+
+def test_cancel_api_stops_only_interactive_run(api):
+    from ancilla_bot.core.cancel import is_cancelled, reset_cancel
+    from ancilla_bot.core.execution import AgentRuntime
+
+    rt = AgentRuntime()
+    srv = server.make_server("127.0.0.1", 0, lambda m, i: "", cancel_handler=lambda: rt.cancel("interactive"))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{srv.server_address[1]}/cancel"
+    reset_cancel()
+    try:
+        assert httpx.post(url, json={}).json() == {"ok": True, "cancelled": False}
+        rt.begin("autonomous")  # 背景の Run は止めない
+        assert httpx.post(url, json={}).json() == {"ok": True, "cancelled": False}
+        assert not is_cancelled()
+        rt.end()
+        rt.begin("interactive")
+        assert httpx.post(url, json={}).json() == {"ok": True, "cancelled": True}
+        assert is_cancelled()
+        rt.end()
+    finally:
+        reset_cancel()
+        srv.shutdown()
+        srv.server_close()
