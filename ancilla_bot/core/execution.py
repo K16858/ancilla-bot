@@ -34,6 +34,7 @@ class AgentRuntime:
         self._first_event = threading.Event()
         self._first_text: str | None = None
         self._returned_early = False
+        self._suspended_thread: int | None = None  # 会話に譲って止まった Run のスレッド
 
     def set_resume_handler(self, handler: Callable[[str], None] | None) -> None:
         self._resume_handler = handler
@@ -69,6 +70,10 @@ class AgentRuntime:
     def end(self, *, failed: bool = False) -> None:
         resume_id: str | None = None
         with self._cv:
+            if self._suspended_thread == threading.get_ident():
+                self._suspended_thread = None
+                if self.current.state != "suspended":  # 譲った先の会話がもう動いている。それを終わらせない
+                    return
             was = self.current.kind
             self.current.kind = None
             self.current.state = "failed" if failed else "ready"
@@ -88,6 +93,7 @@ class AgentRuntime:
         with self._cv:
             if run_id and run_id not in self._resume_ids:
                 self._resume_ids.append(run_id)
+            self._suspended_thread = threading.get_ident()
             self.current.state = "suspended"
             self._cv.notify_all()
 
@@ -113,6 +119,8 @@ class AgentRuntime:
 
     def _start_locked(self, kind: Kind) -> None:
         reset_cancel()  # 新しい Run は必ず取り消されていない状態で始まる
+        if self._suspended_thread == threading.get_ident():  # 同じスレッドが次の Run を始めた。止まった Run は終わっている
+            self._suspended_thread = None
         self.current.kind = kind
         self.current.state = "running"
         self._first_event.clear()

@@ -154,3 +154,30 @@ def test_resumed_background_run_starts_uncancelled_after_chat_cancel():
     rt.end()
     assert done.wait(2)
     assert seen == [False]
+
+
+def test_suspended_background_end_does_not_release_the_conversation():
+    from ancilla_bot.core.cancel import clear_suspend, is_suspended
+
+    clear_suspend()
+    rt = AgentRuntime()
+    called: list[str] = []
+    rt.set_resume_handler(called.append)
+    assert rt.try_begin("autonomous")
+    t = threading.Thread(target=rt.preempt_for_interactive)
+    t.start()
+    try:
+        for _ in range(200):
+            if is_suspended():
+                break
+            threading.Event().wait(0.01)
+        rt.note_suspended("r1")
+        t.join(timeout=5)
+        assert rt.current_kind() == "interactive"
+        rt.end()  # 背景の Run の後始末（finally）。譲った先の会話を終わらせてはいけない
+        assert rt.current_kind() == "interactive"
+        assert not rt.try_begin("autonomous")
+        assert called == []
+    finally:
+        rt.end()  # 会話の終わり。ここで再開が呼ばれる
+        clear_suspend()
