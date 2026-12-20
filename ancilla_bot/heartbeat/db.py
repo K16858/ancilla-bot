@@ -1409,6 +1409,8 @@ def manage_state(
         with _conn() as conn:
             c = conn.cursor()
             if operation == "insert":
+                if table == "user_tasks":
+                    return "Error: user_tasks cannot be inserted here. Use task_create (kind=todo or job)."
                 err = _validate_insert_payload(table, payload)
                 if err:
                     return err
@@ -1745,7 +1747,8 @@ def manage_state(
                         if table == "agent_tasks"
                         else "id, scheduled_at, content, completed, owner, source, kind, task_key, created_at"
                         if table == "reminders"
-                        else "id, scheduled_at, content, completed, owner, source, created_at"
+                        else "id, scheduled_at, content, completed, owner, source, kind, status, notified_at, progress, "
+                        "created_at"
                     )
                     c.execute(
                         f"SELECT {select_cols} FROM {table}{where_sql} {order} LIMIT ?",
@@ -1935,11 +1938,16 @@ def manage_state(
                 row_id = int(row_id)
                 existing = None
                 if table in ("user_tasks", "reminders"):
-                    cols = "owner, kind" if table == "reminders" else "owner"
+                    cols = "owner, kind"
                     c.execute(f"SELECT {cols} FROM {table} WHERE id = ?", (row_id,))
                     found = c.fetchone()
                     if not found:
                         return "Error: row not found."
+                    if table == "user_tasks":
+                        if found[1] == "job":
+                            return "Error: jobs cannot be changed here. Use task_update."
+                        if "completed" in payload:
+                            return "Error: use task_update (status completed or cancelled) to finish a task."
                     existing = {"owner": found[0]}
                     if table == "reminders":
                         existing["kind"] = found[1]
@@ -1967,7 +1975,7 @@ def manage_state(
                 allowed_cols = (
                     {"completed", "scheduled_at", "content", "source", "status", "persona", "task_key"} if table == "agent_tasks"
                     else {"completed", "scheduled_at", "content", "owner", "source", "kind", "task_key"} if table == "reminders"
-                    else {"completed", "scheduled_at", "content", "owner", "source"} if table == "user_tasks"
+                    else {"scheduled_at", "content", "owner", "source"} if table == "user_tasks"
                     else {"amount", "category", "memo", "date"} if table == "finances"
                     else {"name", "description", "status", "url"} if table == "interests"
                     else {"kind", "subject", "content", "status"} if table == "idle_memory"
@@ -2018,6 +2026,8 @@ def manage_state(
                             if past_err:
                                 return past_err
                             params.append(scheduled_at)
+                            if table == "user_tasks":
+                                sets.append("notified_at = ''")  # 期日を変えたらまた知らせる
                         else:
                             if k == "kind" and table == "memories" and str(v).strip().lower() not in _MEMORY_KINDS:
                                 return "Error: memories kind must be profile, fact, goal, or note."
@@ -2106,11 +2116,13 @@ def manage_state(
                 if table in ("procedures", "artifacts"):
                     return f"Error: {table} is append-only."
                 if table in ("user_tasks", "reminders"):
-                    cols = "owner, kind" if table == "reminders" else "owner"
+                    cols = "owner, kind"
                     c.execute(f"SELECT {cols} FROM {table} WHERE id = ?", (row_id,))
                     found = c.fetchone()
                     if not found:
                         return "Error: row not found."
+                    if table == "user_tasks" and found[1] == "job":
+                        return "Error: jobs cannot be deleted here. Use task_update (status cancelled)."
                     existing = {"owner": found[0]}
                     if table == "reminders":
                         existing["kind"] = found[1]

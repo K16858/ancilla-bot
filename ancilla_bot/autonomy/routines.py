@@ -138,7 +138,8 @@ TEMPLATES: dict[str, dict] = {
         "prompt": (
             "利用者への朝のまとめを作る。次の4つのツールを、この順に1回ずつ呼んで確かめる。\n"
             "1. manage_state で reminders を select する（今日までが期限で、completed が 0 のもの）。\n"
-            "2. manage_state で user_tasks を select する（completed が 0 の、頼まれた仕事）。\n"
+            "2. manage_state で user_tasks を select する（completed が 0 の行。kind=job は頼まれた仕事で status と progress も添え、"
+            "kind=todo はユーザー自身のToDo）。\n"
             "3. timer_list で、動いているタイマーを見る。\n"
             "4. homelab_list_incidents で、未解決の Incident を見る。未解決のものがあるときだけ書く。\n"
             "期限を過ぎたものは、過ぎていると書く。最後に、見出しと箇条書きで、全体を10行くらいにまとめて答える。"

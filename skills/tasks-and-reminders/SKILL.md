@@ -21,10 +21,11 @@ User reminders use payload.kind=user_reminder (default on user turns). Agent sel
 {"table": "reminders", "operation": "delete", "payload": {"id": 3}}
 ```
 
-**User task** (table=user_tasks):
+**User task**: use the task_create / task_update tools, not manage_state. todo = the user's own to-do with a due time; job = work the user asked Ancilla to do in the background.
 ```json
-{"table": "user_tasks", "operation": "insert", "payload": {"content": "Submit report", "scheduled_at": "2026-03-26 09:00:00"}}
+{"kind": "todo", "content": "Submit report", "scheduled_at": "2026-03-26 09:00:00"}
 ```
+Mark a todo done only when the user says so: task_update {"id": 3, "status": "completed"}. Listing: manage_state select on user_tasks.
 
 **Finance** (table=finances, negative = expense):
 ```json

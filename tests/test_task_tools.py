@@ -124,3 +124,28 @@ def test_start_job_links_run():
     assert db.start_job(j, "r9")
     with db._conn() as c:
         assert c.execute("SELECT task_id FROM agent_runs WHERE id='r9'").fetchone()[0] == j
+
+
+def _ms(op, payload):
+    return db.manage_state("user_tasks", op, payload)
+
+
+def test_manage_state_refuses_task_state_writes():
+    assert "task_create" in _ms("insert", {"content": "x", "scheduled_at": "2999-01-01 09:00:00"})
+    task_create("todo", "t", "2999-01-01 09:00:00")  # id=1
+    j = _job()
+    assert "task_update" in _ms("update", {"id": j, "content": "y"})
+    assert "task_update" in _ms("delete", {"id": j})
+    assert "task_update" in _ms("update", {"id": 1, "completed": True})
+    assert db.get_user_task(1)["completed"] == 0 and db.get_user_task(j)["content"] == "調べて"
+    assert "task_update" not in _ms("update", {"id": 1, "content": "new"})
+    assert db.get_user_task(1)["content"] == "new"
+
+
+def test_select_shows_state_and_new_schedule_clears_notified():
+    task_create("todo", "t", "2999-01-01 09:00:00")
+    db.mark_user_tasks_notified([1])
+    rows = _ms("select", {})
+    assert all(k in rows for k in ("kind", "status", "notified_at", "progress"))
+    _ms("update", {"id": 1, "scheduled_at": "2999-02-01 09:00:00"})
+    assert db.get_user_task(1)["notified_at"] == ""
