@@ -16,7 +16,9 @@ from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
 from ancilla_bot.core.conversation import TEXT_CHANNELS
+from ancilla_bot.core.conversation import UnknownThread
 from ancilla_bot.core.execution import ConversationBusy, get_runtime
+from ancilla_bot.heartbeat import db
 from ancilla_bot.homelab import events, incidents, store
 from ancilla_bot.notifications import store as notif_store
 from ancilla_bot.runtime import approval
@@ -139,6 +141,19 @@ def make_server(
                 return
             if u.path == "/api/v1/stream":
                 self._stream(q)
+                return
+            if u.path == "/api/v1/threads":
+                self._json(200, {"threads": db.list_threads()})
+                return
+            m = re.fullmatch(r"/api/v1/threads/(\d+)/messages", u.path)
+            if m:
+                tid = int(m[1])
+                try:
+                    msgs = conversation.thread_messages(tid)
+                except UnknownThread:
+                    self._json(404, {"error": "thread not found"})
+                else:
+                    self._json(200, {"thread": db.get_thread(tid), "messages": msgs})
                 return
             self._json(*v1.route(u.path, q))
 
@@ -286,6 +301,16 @@ def make_server(
                 ended = bool(end_fn(session_id))
                 self._json(200, {"ok": True, "ended": ended, "session_id": session_id})
                 return
+            if u.path == "/api/v1/threads":
+                data = self._parse_json_dict(raw)
+                if data is None:
+                    return
+                title = data.get("title")
+                if not isinstance(title, str) or not title.strip():
+                    self._json(400, {"error": "title は必須です"})
+                    return
+                self._json(201, db.create_thread(title))
+                return
             if u.path == "/api/v1/timers":
                 data = self._parse_json_dict(raw)
                 if data is None:
@@ -340,13 +365,20 @@ def make_server(
                 channel = data.get("channel")
                 if channel not in TEXT_CHANNELS:
                     channel = "api"
+                thread_id = data.get("thread_id")
+                if thread_id is not None and (isinstance(thread_id, bool) or not isinstance(thread_id, int)):
+                    self._json(400, {"error": "thread_id は整数で指定してください"})
+                    return
             except (ValueError, KeyError):  # JSONDecodeError / UnicodeDecodeError は ValueError
                 self.send_error(400, "Bad Request")
                 return
             try:
-                response_text = handler(message, images, channel=channel)
+                kw = {} if thread_id is None else {"thread_id": thread_id}
+                response_text = handler(message, images, channel=channel, **kw)
             except ConversationBusy:
                 self._json(409, {"ok": False})
+            except UnknownThread:
+                self._json(404, {"error": "thread not found"})
             else:
                 self._json(200, {"response": response_text})
 

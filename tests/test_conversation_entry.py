@@ -7,6 +7,8 @@ from ancilla_bot.api import server
 from ancilla_bot.core import conversation
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
+from ancilla_bot.heartbeat import db
+from ancilla_bot.memory.conversation_store import load_history
 
 
 @pytest.fixture
@@ -16,6 +18,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(conversation, "_max_history_chars", lambda: 100000)
     monkeypatch.setattr(conversation, "_run_compress_with_lock", lambda *a: None)
     monkeypatch.setattr(conversation, "_ended", set())
+    monkeypatch.setattr(conversation, "_topic_histories", {})
 
 
 def test_channel_becomes_run_source(isolated, monkeypatch):
@@ -140,3 +143,55 @@ def test_companion_is_synchronous_with_emotion(isolated, monkeypatch):
     monkeypatch.setattr(AgentRuntime, "wait_first_reply", lambda *a: pytest.fail("detached"))
     r = _chat("hi", "companion")
     assert (r.text, r.emotion) == ("やあ", "joy")
+
+
+def _topic_chat(msg, tid, channel="api"):
+    return conversation.handle_chat(msg, channel=channel, runtime=AgentRuntime(), thread_id=tid)
+
+
+def test_topic_turn_saved_to_its_own_file(isolated, monkeypatch, tmp_path):
+    calls = _capture_loop(monkeypatch)
+    STATE.shared_history.extend([{"role": "user", "content": "main-q"}, {"role": "assistant", "content": "main-a"}])
+    tid = db.create_thread("旅行")["id"]
+    _topic_chat("t1", tid)
+    _topic_chat("t2", tid)
+    assert [m["content"] for m in calls[1][1]] == ["t1", "ok"]  # メインの履歴は見えない
+    assert [m["content"] for m in load_history(tid)] == ["t1", "ok", "t2", "ok"]
+    assert (tmp_path / "threads" / f"{tid}.jsonl").exists()
+    assert not (tmp_path / "active_history.jsonl").exists()
+    assert [m["content"] for m in STATE.shared_history] == ["main-q", "main-a"]
+
+
+def test_unknown_thread_raises(isolated, monkeypatch):
+    _capture_loop(monkeypatch)
+    for tid in (999, 0):
+        with pytest.raises(conversation.UnknownThread):
+            _topic_chat("hi", tid)
+        with pytest.raises(conversation.UnknownThread):
+            conversation.thread_messages(tid)
+    assert conversation.end_session(999) is False
+
+
+def test_ended_mark_is_per_thread(isolated, monkeypatch):
+    calls = _capture_loop(monkeypatch)
+    tid = db.create_thread("A")["id"]
+    _topic_chat("hi", tid)
+    _chat("main", "api")
+    assert conversation.end_session(tid) is True
+    assert conversation._ended == {tid}
+    _chat("again", "api")
+    assert all(m["role"] != "system" for m in calls[-1][1])
+    _topic_chat("again", tid)
+    assert calls[-1][1][-1]["role"] == "system"
+    assert conversation._ended == set()
+
+
+def test_topic_turn_touches_thread_and_messages_view(isolated, monkeypatch):
+    _capture_loop(monkeypatch)
+    tid = db.create_thread("A")["id"]
+    with db._conn() as c:
+        c.execute("UPDATE threads SET updated_at = '2000-01-01 00:00:00' WHERE id = ?", (tid,))
+    _topic_chat("hi", tid)
+    assert db.get_thread(tid)["updated_at"] > "2000-01-01 00:00:00"
+    msgs = conversation.thread_messages(tid)
+    assert [(m["role"], m["content"]) for m in msgs] == [("user", "hi"), ("assistant", "ok")]

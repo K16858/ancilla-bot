@@ -729,3 +729,46 @@ def test_approve_runs_as_interactive_run_and_reject_does_not(api, monkeypatch):
     assert seen == ["interactive"] and rt.current_kind() is None
     assert post(api, o, "r1/reject").json() == {"message": "no"}
     assert seen == ["interactive", None] and rt.current_kind() is None
+
+
+def test_threads_api(api):
+    r, o = store.create_api_token("r", "read"), store.create_api_token("o", "operate")
+    assert [t["id"] for t in httpx.get(f"{api}/api/v1/threads", headers=auth(r)).json()["threads"]] == [1]
+    assert httpx.post(f"{api}/api/v1/threads", json={"title": "A"}, headers=auth(r)).status_code == 403
+    assert httpx.post(f"{api}/api/v1/threads", json={"title": "A"}).status_code == 401
+    assert httpx.post(f"{api}/api/v1/threads", json={"title": "  "}, headers=auth(o)).status_code == 400
+    c = httpx.post(f"{api}/api/v1/threads", json={"title": "A"}, headers=auth(o))
+    assert c.status_code == 201 and c.json()["title"] == "A"
+    tid = c.json()["id"]
+    assert [t["id"] for t in httpx.get(f"{api}/api/v1/threads", headers=auth(r)).json()["threads"]] == [1, tid]
+    m = httpx.get(f"{api}/api/v1/threads/{tid}/messages", headers=auth(r))
+    assert m.status_code == 200 and m.json()["thread"]["id"] == tid and m.json()["messages"] == []
+    assert httpx.get(f"{api}/api/v1/threads/999/messages", headers=auth(r)).status_code == 404
+
+
+def test_chat_thread_id(tmp_path, monkeypatch):
+    from ancilla_bot.core.conversation import UnknownThread
+
+    seen = []
+
+    def handler(m, i, **kw):
+        seen.append(kw)
+        if kw.get("thread_id") == 404:
+            raise UnknownThread
+        return "ok"
+
+    srv = server.make_server("127.0.0.1", 0, handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/chat"
+        assert httpx.post(url, json={"message": "hi", "thread_id": 5}).status_code == 200
+        assert seen[-1]["thread_id"] == 5
+        assert httpx.post(url, json={"message": "hi"}).status_code == 200
+        assert "thread_id" not in seen[-1]
+        for bad in ("5", True, 1.5):
+            assert httpx.post(url, json={"message": "hi", "thread_id": bad}).status_code == 400
+        r = httpx.post(url, json={"message": "hi", "thread_id": 404})
+        assert r.status_code == 404 and r.json() == {"error": "thread not found"}
+    finally:
+        srv.shutdown()
+        srv.server_close()

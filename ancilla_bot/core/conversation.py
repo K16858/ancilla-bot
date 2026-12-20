@@ -13,9 +13,17 @@ from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.llm.context_window import resolve_max_history_chars
+from ancilla_bot.heartbeat import db
 from ancilla_bot.llm.ollama_client import VISION_ENABLED
 from ancilla_bot.memory.compress import compress_once, should_compress
-from ancilla_bot.memory.conversation_store import MAIN_THREAD_ID, append_overflow, load_active_history, save_active_history
+from ancilla_bot.memory.conversation_store import (
+    MAIN_THREAD_ID,
+    append_overflow,
+    filter_system_event_messages,
+    load_active_history,
+    load_history,
+    save_history,
+)
 from ancilla_bot.memory.short_term import append_and_trim
 from ancilla_bot.notifications import append_notification
 
@@ -107,11 +115,42 @@ _ended: set[int] = set()
 _ended_lock = threading.Lock()
 
 
+class UnknownThread(ValueError):
+    """存在しない（またはメインでない話題として使えない）スレッド ID。"""
+
+
+# 話題スレッドの履歴キャッシュ。メインは STATE.shared_history
+_topic_histories: dict[int, list[dict[str, str]]] = {}
+_topic_lock = threading.Lock()
+
+
+def _thread_history(thread_id: int) -> list[dict[str, str]]:
+    """スレッドの履歴リスト（共有）。話題は存在確認のうえ初回だけ読み込む。"""
+    if thread_id == MAIN_THREAD_ID:
+        if STATE.shared_history is None:
+            STATE.shared_history = load_active_history()
+        return STATE.shared_history
+    t = db.get_thread(thread_id)
+    if t is None or t["kind"] == "main":
+        raise UnknownThread(f"thread not found: {thread_id!r}")
+    with _topic_lock:
+        if thread_id not in _topic_histories:
+            _topic_histories[thread_id] = load_history(thread_id)
+        return _topic_histories[thread_id]
+
+
+def thread_messages(thread_id: int = MAIN_THREAD_ID) -> list[dict[str, str]]:
+    """表示用のメッセージ一覧（コピー）。"""
+    msgs = filter_system_event_messages(_thread_history(thread_id))
+    return [{"role": m.get("role", ""), "content": m.get("content", ""), "ts": m.get("ts", "")} for m in msgs]
+
+
 def end_session(thread_id: int = MAIN_THREAD_ID) -> bool:
-    """スレッドを終了済みにする。次のターンに RESET 注意書きが入る。履歴が空なら何もせず False。"""
-    history = STATE.shared_history if thread_id == MAIN_THREAD_ID else None
-    if history is None and thread_id == MAIN_THREAD_ID:
-        history = STATE.shared_history = load_active_history()
+    """スレッドを終了済みにする。次のターンに RESET 注意書きが入る。履歴が空・スレッドが無いなら何もせず False。"""
+    try:
+        history = _thread_history(thread_id)
+    except UnknownThread:
+        return False
     if not history:
         return False
     with _ended_lock:
@@ -155,13 +194,12 @@ def handle_chat(
     runtime: AgentRuntime | None = None,
     on_turn: Any = None,
     parent_run_id: str | None = None,
+    thread_id: int = MAIN_THREAD_ID,
 ) -> ChatReply:
     if channel not in CHANNELS:
         raise ValueError(f"unknown channel: {channel!r}")
     ch = CHANNELS[channel]
-    history = STATE.shared_history
-    if history is None:
-        history = STATE.shared_history = load_active_history()
+    history = _thread_history(thread_id)
     max_chars = _max_history_chars()
 
     STATE.last_user_input_time = time.time()
@@ -189,6 +227,7 @@ def handle_chat(
                 images=images,
                 source=channel,
                 parent_run_id=parent_run_id,
+                thread_id=thread_id,
             )
             result_holder.append(result)
             runtime.offer_first_reply(result.text)
@@ -227,6 +266,7 @@ def _process(
     images: list[str] | None,
     source: str,
     parent_run_id: str | None,
+    thread_id: int = MAIN_THREAD_ID,
 ) -> ChatReply:
     """Lock を取得済みであることを前提に、1 メッセージ分の処理を行う。"""
     from ancilla_bot.runtime.approval import try_handle_approval_command
@@ -239,8 +279,8 @@ def _process(
         return ChatReply("画像処理は無効です。.env で OLLAMA_VISION_ENABLED=true にしてください（メインモデルが視覚対応の場合）。")
 
     with _ended_lock:
-        was_ended = MAIN_THREAD_ID in _ended
-        _ended.discard(MAIN_THREAD_ID)
+        was_ended = thread_id in _ended
+        _ended.discard(thread_id)
     loop_history = conversation_history
     if ch.voice:
         loop_history = conversation_history[-VOICE_HISTORY_MESSAGES:]
@@ -259,7 +299,7 @@ def _process(
     ended = ch.closes_session and (has_marker or is_end_conversation_phrase(user_input))
     if ended:
         with _ended_lock:
-            _ended.add(MAIN_THREAD_ID)
+            _ended.add(thread_id)
     user_msg = {"role": "user", "content": user_input}
     assistant_msg = {"role": "assistant", "content": response}
     dropped = append_and_trim(
@@ -268,8 +308,9 @@ def _process(
         max_chars=max_chars,
     )
     if dropped:
-        append_overflow(dropped)
-    save_active_history(conversation_history)
+        append_overflow(dropped, thread_id)
+    save_history(conversation_history, thread_id)
+    db.touch_thread(thread_id)
     return ChatReply(response, emotion, ended)
 
 

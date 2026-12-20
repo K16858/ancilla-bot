@@ -85,8 +85,8 @@ def run_core(args: argparse.Namespace) -> None:
         logger.info("API をループバック外 ({}) で待ち受けます。/api/v1 と非ループバックからの操作にはトークンが必要です", api_host)
     write_pid("core", os.getpid())
 
-    def chat_handler(msg: str, imgs: list[str] | None = None, channel: str = "api") -> str:
-        return handle_chat(msg, channel=channel, images=imgs, runtime=runtime).text
+    def chat_handler(msg: str, imgs: list[str] | None = None, channel: str = "api", thread_id: int = 1) -> str:
+        return handle_chat(msg, channel=channel, images=imgs, runtime=runtime, thread_id=thread_id).text
 
     def companion_handler(
         msg: str,

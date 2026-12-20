@@ -33,12 +33,16 @@ ancilla api token list
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |
 | `GET /api/v1/timers`, `/timers/{id}` | 秒精度タイマー一覧（`?all=1` で終了済み含む）と `server_now` |
 | `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得） |
+| `GET /api/v1/threads` | `{"threads": [...]}`。メインが先頭、あとは更新が新しい順。各要素は `id` `kind`（`main` / `topic`） `title` `created_at` `updated_at` |
+| `GET /api/v1/threads/{id}/messages` | `{"thread": {...}, "messages": [{role, content, ts}]}`。存在しない ID は 404 |
 
 エラーは `{"error": "..."}`（400 / 404 / 503=Inventory 不正）。
 
 ## 操作（role: operate）
 
-`POST /api/v1/chat` — `{"message": "...", "images": [...], "channel": "discord"}` → `{"response": "..."}`（409: 会話中）。`/chat` と同じ処理。`channel`（省略可）は呼び出し元の種別で `cli` / `discord` / `slack` / `webui` のどれか。それ以外・省略は `api` として扱う。
+`POST /api/v1/chat` — `{"message": "...", "images": [...], "channel": "discord"}` → `{"response": "..."}`（409: 会話中）。`/chat` と同じ処理。`channel`（省略可）は呼び出し元の種別で `cli` / `discord` / `slack` / `webui` のどれか。それ以外・省略は `api` として扱う。`thread_id`（省略可、整数）で会話するスレッドを選ぶ。省略はメインスレッド。整数以外は 400、存在しないスレッドは 404（`{"error": "thread not found"}`）。
+
+`POST /api/v1/threads` — `{"title": "..."}` → `201` 作成した話題スレッドの JSON。題が空なら 400。
 
 `POST /api/v1/chat/cancel` — `{"ok": true, "cancelled": true|false}`。実行中の会話を中断する。止めるのは会話の Run だけで、ハートビート・ルーチン・アイドル・再開した背景の Run は止めない。会話が動いていなければ `cancelled` は `false`（`ok` は常に `true`）。`/cancel` も同じ。
 
