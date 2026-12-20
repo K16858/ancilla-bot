@@ -22,7 +22,7 @@ from ancilla_bot.heartbeat.db import (
     has_due_work,
     mark_agent_tasks_completed,
     mark_reminders_completed,
-    mark_user_tasks_completed,
+    mark_user_tasks_notified,
     settle_agent_task_after_run,
     wakeup_resume,
 )
@@ -79,7 +79,7 @@ def _complete_due_rows(rows: list[dict[str, Any]]) -> None:
             settle_agent_task_after_run(int(t["id"]), key)
         else:
             agent_ids.append(t["id"])
-    mark_user_tasks_completed(user_ids)
+    mark_user_tasks_notified(user_ids)  # ユーザーの todo は知らせるだけ。完了はユーザーが言ったときだけ
     mark_agent_tasks_completed(agent_ids)
     mark_reminders_completed(reminder_ids)
 
@@ -90,7 +90,7 @@ def _poison_due_rows(rows: list[dict[str, Any]], response: str) -> None:
     _complete_due_rows(rows)
     ids = [r["id"] for r in rows]
     append_notification(
-        f"ハートビートが繰り返し失敗したため完了にしました: {ids}",
+        f"ハートビートが繰り返し失敗したため、もう試しません: {ids}",
         source="system",
         level="warning",
         detail=(response or "")[:200],
@@ -117,7 +117,10 @@ def _build_fast_heartbeat_message(
         parts.append(f"タスクID #{t['id']}: {t['content']}（予定: {t['scheduled_at']}）")
     for r in reminders:
         parts.append(f"リマインダーID #{r['id']}: {r['content']}（予定: {r['scheduled_at']}）")
-    parts.append("ユーザーに適切な通知を行い、タスクを完了状態にしてください。")
+    parts.append(
+        "あなたの返答がそのままユーザーへの通知として送られます。通知の文面だけを返し、"
+        "ツールでタスクやリマインダーを完了にしないでください（完了の記録はシステムが行います）。"
+    )
     return "\n".join(parts)
 
 

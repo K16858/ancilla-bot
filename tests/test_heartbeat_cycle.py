@@ -114,7 +114,7 @@ def test_failed_reply_not_completed_then_poisoned_after_max_fails(monkeypatch):
     notes = list_notifications()
     assert len(notes) == 1
     assert notes[0]["level"] == "warning"
-    assert notes[0]["message"] == f"ハートビートが繰り返し失敗したため完了にしました: [{rid}]"
+    assert notes[0]["message"] == f"ハートビートが繰り返し失敗したため、もう試しません: [{rid}]"
     assert notes[0]["detail"] == PARSE_FAIL
 
 
@@ -186,3 +186,41 @@ def test_stale_cancel_flag_does_not_block_due_reminder(monkeypatch):
     assert len(agent.calls) == 1
     assert _completed(rid) == 1
     assert not is_cancelled()
+
+
+def _add_todo():
+    with db._conn() as c:
+        return c.execute(
+            "INSERT INTO user_tasks (scheduled_at, content, completed, owner, source, created_at) "
+            "VALUES (?, '提出する', 0, 'user', 'user', ?)",
+            (PAST, PAST),
+        ).lastrowid
+
+
+def _todo(tid):
+    with db._conn() as c:
+        return c.execute("SELECT completed, status, notified_at FROM user_tasks WHERE id = ?", (tid,)).fetchone()
+
+
+def test_todo_is_notified_not_completed_and_not_repeated(monkeypatch):
+    tid = _add_todo()
+    agent = FakeAgent("提出の時間です。")
+    _iterate(monkeypatch, agent)
+    completed, status, notified = _todo(tid)
+    assert (completed, status) == (0, "pending") and notified
+    assert "完了にしないでください" in agent.calls[0]["pseudo"]
+    _iterate(monkeypatch, agent)
+    assert len(agent.calls) == 1  # 次の周では拾われない
+
+
+def test_poisoned_todo_stays_pending_but_stops_retrying(monkeypatch):
+    tid = _add_todo()
+    agent = FakeAgent(PARSE_FAIL)
+    for _ in range(heartbeat_retry.MAX_FAILS):
+        _iterate(monkeypatch, agent)
+        heartbeat_retry._retry_at.clear()
+    completed, status, notified = _todo(tid)
+    assert (completed, status) == (0, "pending") and notified
+    assert list_notifications()[0]["level"] == "warning"
+    _iterate(monkeypatch, agent)
+    assert len(agent.calls) == heartbeat_retry.MAX_FAILS

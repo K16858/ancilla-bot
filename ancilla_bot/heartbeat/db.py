@@ -725,8 +725,8 @@ def _get_due_from_table(table: str, *, at: datetime | None = None) -> list[dict[
             )
         else:
             extra = ", owner, source, kind, task_key" if table == "reminders" else ", owner, source"
-            # user_tasks は todo だけ（job は背景の実行者が扱うので heartbeat は拾わない）
-            only_todo = " AND kind = 'todo'" if table == "user_tasks" else ""
+            # user_tasks は未通知の todo だけ（job は背景の実行者が扱うので heartbeat は拾わない）
+            only_todo = " AND kind = 'todo' AND status = 'pending' AND notified_at = ''" if table == "user_tasks" else ""
             cur = conn.execute(
                 f"SELECT id, scheduled_at, content, completed, created_at{extra} FROM {table} "
                 f"WHERE datetime(scheduled_at) <= datetime(?) AND completed = 0{only_todo} ORDER BY scheduled_at ASC",
@@ -874,9 +874,17 @@ def set_user_task_status(task_ids: list[int], status: str) -> None:
         )
 
 
-def mark_user_tasks_completed(task_ids: list[int]) -> None:
-    """指定した user_tasks id を完了済みにする。"""
-    set_user_task_status(task_ids, "completed")
+def mark_user_tasks_notified(task_ids: list[int]) -> None:
+    """todo に通知した印（notified_at）を付ける。完了にはしない。"""
+    if not task_ids:
+        return
+    ensure_schema()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _conn() as c:
+        c.execute(
+            f"UPDATE user_tasks SET notified_at = ? WHERE id IN ({','.join('?' * len(task_ids))})",
+            [now, *task_ids],
+        )
 
 
 def create_user_task(kind: str, content: str, scheduled_at: str, *, owner: str = "user", source: str = "user") -> int:
