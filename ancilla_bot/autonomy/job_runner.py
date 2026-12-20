@@ -8,6 +8,7 @@ from datetime import datetime
 
 from loguru import logger
 
+from ancilla_bot.autonomy.heartbeat import is_agent_success
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.resume_prompt import build_resume_prompt
@@ -18,8 +19,9 @@ from ancilla_bot.memory.conversation_store import load_active_history
 from ancilla_bot.notifications import append_notification
 
 JOB_POLL_SEC = 30
-JOB_MAX_TOOL_TURNS = 24
+JOB_MAX_TOOL_TURNS = 40
 JOB_RULES = (
+    f"ツールは最大{JOB_MAX_TOOL_TURNS}回まで。合うスキルがあれば最初に load_skill で読む。同じページを何度も取得しない。"
     "ツールで調べて進める。途中のメモや成果物はワークスペースに保存し、そのつど task_update（progress, artifacts）で記録する。"
     "終わったら task_update で status=completed と artifacts を記録し、最後の答えに結果をまとめる（それが利用者への報告になる）。"
     "利用者の入力が要るときは task_update で status=waiting_input にして progress に質問を書く。"
@@ -68,7 +70,9 @@ def settle_job(task_id: int, response: str) -> None:
         note = f"報告なしで終了した: {response[:100]}"  # 完了の記録なし・エラー・ターン上限・承認待ちなど
         progress = f"{job['progress']}\n{note}" if job["progress"] else note
         if db.settle_running_job(task_id, "waiting_input", progress):
-            _notify(f"頼まれた仕事が報告なしで止まりました: {head}", "warning", note)
+            # ターンの上限などで完了の記録が無いまま答えた。答えがあれば、それを利用者に届ける
+            msg = response if is_agent_success(response) else f"頼まれた仕事が報告なしで止まりました: {head}"
+            _notify(msg, "warning", f"{head}\n完了の記録が無いまま終わりました。続けるなら、そう伝えてください。")
 
 
 def run_next_job(runtime: AgentRuntime, now: datetime | None = None) -> bool:

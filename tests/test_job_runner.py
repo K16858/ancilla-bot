@@ -76,6 +76,16 @@ def test_settle_without_report_waits_for_input_and_keeps_progress():
     assert len(_notes()) == 1 and _notes()[0]["level"] == "warning"
 
 
+def test_settle_without_report_delivers_the_answer():
+    j = _job()
+    db.start_job(j)
+    answer = "調べた結果をまとめました。メモは notes/a.md にあります。要点は三つです。"
+    job_runner.settle_job(j, answer)
+    assert db.get_user_task(j)["status"] == "waiting_input"
+    note = _notes()[0]
+    assert note["message"] == answer and "完了の記録が無い" in (note.get("detail") or "")
+
+
 @pytest.fixture
 def calls(monkeypatch):
     calls = []
@@ -94,7 +104,7 @@ def test_one_job_per_call_oldest_first(calls):
     _job("まだ先", "2026-12-21 09:00:00")
     rt = AgentRuntime()
     assert job_runner.run_next_job(rt, NOW) is True
-    assert len(calls) == 1 and "古い" in calls[0][0] and calls[0][1:] == ("job", {"max_turns": 24})
+    assert len(calls) == 1 and "古い" in calls[0][0] and calls[0][1:] == ("job", {"max_turns": job_runner.JOB_MAX_TOOL_TURNS})
     assert db.get_user_task(a)["status"] == "waiting_input"  # 報告なしで終了（偽の Run は task_update しない）
     assert db.get_user_task(b)["status"] == "pending"
     assert job_runner.run_next_job(rt, NOW) is True and "新しい" in calls[1][0]
