@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from loguru import logger
 
-from ancilla_bot.api import stt_client, tts_client, v1, webui
+from ancilla_bot.api import settings_api, stt_client, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
@@ -133,6 +133,10 @@ def make_server(
                     self.send_error(404)
                 else:
                     self._json(200, {"ok": True})
+                return
+            if u.path == "/api/v1/settings":
+                if self._authorized("operate"):
+                    self._json(200, settings_api.list_settings())
                 return
             q = dict(parse_qsl(u.query))
             if u.path == "/api/v1/me":
@@ -440,6 +444,12 @@ def make_server(
             if raw is None:
                 return
             if not self._gate(is_v1, "operate"):
+                return
+            if u.path == "/api/v1/settings":
+                data = self._parse_json_dict(raw)
+                if data is not None:
+                    status, payload = settings_api.patch(data)
+                    self._json(status, payload)
                 return
             m = re.fullmatch(r"/api/v1/timers/([^/]+)", u.path)
             if not m:

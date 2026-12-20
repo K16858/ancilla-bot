@@ -33,6 +33,7 @@ ancilla api token list
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |
 | `GET /api/v1/timers`, `/timers/{id}` | 秒精度タイマー一覧（`?all=1` で終了済み含む）と `server_now` |
 | `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得） |
+| `GET /api/v1/settings` | 設定の一覧（登録順）。role は operate が必要（read は 403）。`name` `group` `type` `default` `help` `secret` `live` `locked` `source`（`environment` / `.env` / `default`） `set`（値があるか） `value` `restart_required`。秘密の設定は `value` を返さない（書き込み専用。`set` だけ分かる） |
 | `GET /api/v1/threads` | `{"threads": [...]}`。メインが先頭、あとは更新が新しい順。各要素は `id` `kind`（`main` / `topic`） `title` `created_at` `updated_at` |
 | `GET /api/v1/threads/{id}/messages` | `{"thread": {...}, "messages": [{role, content, ts}]}`。存在しない ID は 404 |
 
@@ -53,6 +54,8 @@ ancilla api token list
 `POST /api/v1/timers` — `{"duration_sec": 180, "label": ""}` → `201` 作成したタイマー JSON。
 
 `PATCH /api/v1/timers/{id}` — `{"action": "stop"}`（鳴動停止）または `{"duration_sec": ..., "add_sec": ..., "label": ...}`。
+
+`PATCH /api/v1/settings` — `{"values": {"NAME": "文字列" | null}}`。`.env` を書き換える（null は行を消して既定へ戻す。空文字も既定扱い）。全項目を検証してから書き、1つでも不正なら何も書かず `400`（`{"error", "name"}`。未登録名・文字列でない値・型に読めない値・`.env` に書くと起動のとき別の値に読まれるもの（改行、`${`、`'` と `#` を両方含むものなど））。`locked` の設定は `403`。実環境の環境変数（systemd・docker など）で決まっている設定は `.env` を書いても効かないので `409`。`live` の設定はすぐ反映され `applied` に入る。それ以外は再起動後に効き `restart_required` に入る（GET の `restart_required` も true）。→ `{"changed": [...], "applied": [...], "restart_required": [...]}`。操作は監査ログに名前だけ残る（値は残さない）。
 
 `DELETE /api/v1/timers/{id}` — タイマー取消。
 
