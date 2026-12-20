@@ -3,60 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-import re
 import threading
 import time
 from typing import Any, Callable
 
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
+from ancilla_bot.core.conversation import _RESET_PENDING_NOTE, _extract_end_marker, is_end_conversation_phrase
 from ancilla_bot.core.execution import AgentRuntime, ConversationBusy, get_runtime
 
 MAX_TURNS = 6
 SESSION_TTL_SEC = 1800
-
-_END_MARKER = "[END_CONVERSATION]"
-_TRAILING_PUNCT_RE = re.compile(r"[\s。．.!！?？、,〜～~]+$")
-_END_PHRASES = frozenset(
-    {
-        "終了",
-        "終わり",
-        "おわり",
-        "会話終了",
-        "バイバイ",
-        "ばいばい",
-        "さようなら",
-        "さよなら",
-        "じゃあね",
-        "またね",
-        "またあとで",
-        "また後で",
-        "おやすみ",
-        "おやすみなさい",
-        "もういい",
-        "もういいよ",
-        "もういいです",
-        "もう大丈夫",
-        "もう大丈夫です",
-        "それで大丈夫",
-        "それで大丈夫です",
-        "それでいい",
-        "それでいいよ",
-        "それでいいです",
-        "以上",
-        "以上です",
-        "ありがとう",
-        "ありがとうございます",
-        "ありがとうございました",
-        "どうもありがとう",
-        "サンキュー",
-    }
-)
-_RESET_PENDING_NOTE = (
-    "前の会話セッションは一度終了しています。"
-    "直前の未完了の聞き返しや確認待ちはキャンセル済みなので引き継がず、"
-    "今回の発話を新しい依頼として扱ってください。"
-    "完了済みの直近の文脈が必要な場合のみ直前の履歴を参照してください。"
-)
 
 CompanionRunner = Callable[[str, list[dict[str, str]]], tuple[str, str | None]]
 
@@ -78,19 +34,6 @@ def _clock() -> float:
 
 def _normalize_session_id(session_id: str | None) -> str:
     return (session_id or "").strip() or "default"
-
-
-def is_end_conversation_phrase(text: str) -> bool:
-    """Return True when the user utterance explicitly closes the conversation."""
-    normalized = _TRAILING_PUNCT_RE.sub("", (text or "").strip())
-    return normalized in _END_PHRASES
-
-
-def _extract_end_marker(reply: str | None) -> tuple[str, bool]:
-    text = reply or ""
-    if _END_MARKER not in text:
-        return text.strip(), False
-    return text.replace(_END_MARKER, "").strip(), True
 
 
 def _prune_expired_locked(sid: str, now: float) -> _Session | None:

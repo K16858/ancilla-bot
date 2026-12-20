@@ -14,6 +14,7 @@ from loguru import logger
 from ancilla_bot.api import stt_client, tts_client, v1, webui
 from ancilla_bot.assistant import companion_session, timers
 from ancilla_bot.core.cancel import request_cancel
+from ancilla_bot.core.conversation import TEXT_CHANNELS
 from ancilla_bot.core.execution import ConversationBusy, get_runtime
 from ancilla_bot.homelab import events, incidents, store
 from ancilla_bot.notifications import store as notif_store
@@ -336,7 +337,7 @@ def make_server(
                 else:
                     images = None
                 channel = data.get("channel")
-                if channel not in ("cli", "discord", "slack", "webui"):
+                if channel not in TEXT_CHANNELS:
                     channel = "api"
             except (ValueError, KeyError):  # JSONDecodeError / UnicodeDecodeError は ValueError
                 self.send_error(400, "Bad Request")

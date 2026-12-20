@@ -87,7 +87,7 @@ def run_core(args: argparse.Namespace) -> None:
     write_pid("core", os.getpid())
 
     def chat_handler(msg: str, imgs: list[str] | None = None, channel: str = "api") -> str:
-        return handle_chat(msg, channel=channel, images=imgs, runtime=runtime)
+        return handle_chat(msg, channel=channel, images=imgs, runtime=runtime).text
 
     def companion_handler(
         msg: str,
