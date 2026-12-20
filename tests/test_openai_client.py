@@ -121,3 +121,8 @@ def test_missing_config_raises():
     with pytest.raises(ValueError, match="LLM_MODEL"):
         oc.send_chat([], base_url=BASE, model="")
 
+
+
+def test_history_timestamp_is_not_sent(sent):
+    oc.send_chat([{"role": "user", "content": "hi", "ts": "2026-12-20 20:00"}], base_url=BASE, model="m")
+    assert sent[0]["body"]["messages"] == [{"role": "user", "content": "hi"}]

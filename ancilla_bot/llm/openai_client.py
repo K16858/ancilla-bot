@@ -93,7 +93,7 @@ def _with_images(messages: list[dict[str, Any]], images: list[str]) -> list[dict
 def _normalize_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     Qwen / llama.cpp のチャットテンプレート制約に合わせる。
-    すべての system を先頭 1 通にマージし、それ以外の順序はそのまま残す。
+    すべての system を先頭 1 通にマージし、それ以外の順序はそのまま残す。履歴の ts は外す。
     """
     if not messages:
         return messages
@@ -105,7 +105,7 @@ def _normalize_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if part:
                 system_parts.append(part if isinstance(part, str) else str(part))
             continue
-        rest.append(msg)
+        rest.append({k: v for k, v in msg.items() if k != "ts"})  # 履歴の時刻は送らない（知らない項目を断るサーバーがある）
     out: list[dict[str, Any]] = []
     if system_parts:
         out.append({"role": "system", "content": "\n\n".join(system_parts)})
