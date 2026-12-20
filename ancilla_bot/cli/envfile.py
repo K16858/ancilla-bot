@@ -8,17 +8,9 @@ import tempfile
 from pathlib import Path
 
 from ancilla_bot.cli.paths import get_root
+from ancilla_bot.settings import SETTINGS
 
-SECRET_KEYS = {
-    "LLM_API_KEY",
-    "BRAVE_API_KEY",
-    "TAVILY_API_KEY",
-    "SEARXNG_TOKEN",
-    "SEARXNG_PASSWORD",
-    "DISCORD_BOT_TOKEN",
-    "SLACK_BOT_TOKEN",
-    "SLACK_APP_TOKEN",
-}
+SECRET_KEYS = {s.name for s in SETTINGS if s.secret}
 
 _LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 

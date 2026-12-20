@@ -1,0 +1,172 @@
+"""コードが読む設定（環境変数）の一覧。名前・型・既定値・グループ・説明をここに集める。
+
+get(name) は呼び出し時に os.environ を読む。未設定・空白は既定値、変換できなければ警告して既定値。
+default が None のものはコード側で計算する（ルート相対のパスなど）か、未設定を区別する。
+locked は設定 API/UI から書き換えさせない（実行権限・公開範囲・パスに効くもの）。
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from typing import Any
+
+from loguru import logger
+
+GROUPS = ("llm", "agent", "tools", "paths", "server", "channels", "voice", "homelab", "plugins", "logging")
+
+
+@dataclass(frozen=True)
+class Setting:
+    name: str
+    type: type
+    default: Any
+    group: str
+    help: str
+    secret: bool = False
+    live: bool = False
+    locked: bool = False
+
+
+def _s(name, type_, default, group, help_, *flags: str) -> Setting:
+    return Setting(name, type_, default, group, help_, **{f: True for f in flags})
+
+
+SETTINGS: tuple[Setting, ...] = (
+    # llm
+    _s("LLM_PROVIDER", str, "ollama", "llm", "LLM プロバイダ: ollama | openai（OpenAI 互換）"),
+    _s("OLLAMA_BASE_URL", str, "http://localhost:11434", "llm", "Ollama 接続先"),
+    _s("OLLAMA_MODEL", str, "", "llm", "使用するモデル名（auto はモデルが1件のときそれを使う）"),
+    _s("LLM_BASE_URL", str, "", "llm", "OpenAI 互換（llama.cpp 等）の接続先"),
+    _s("LLM_MODEL", str, "", "llm", "OpenAI 互換のモデル名（auto 可）"),
+    _s("LLM_TIMEOUT", float, None, "llm", "OpenAI 互換のタイムアウト（秒）。未設定なら OLLAMA_TIMEOUT"),
+    _s("LLM_MAX_TOKENS", int, None, "llm", "OpenAI 互換の最大出力トークン数。未設定なら指定しない"),
+    _s("LLM_API_KEY", str, "", "llm", "ホスト型 API の Bearer 認証キー（不要なら空）", "secret"),
+    _s("OLLAMA_VISION_ENABLED", bool, True, "llm", "メインモデルが視覚対応なら true（画像付きメッセージを扱う）"),
+    _s("OLLAMA_TIMEOUT", float, 60.0, "llm", "リクエストタイムアウト（秒）"),
+    _s("OLLAMA_THINK", str, "", "llm", "thinking モードの強制指定（true/false）。空なら自動（既定 ON）"),
+    _s("ANCILLA_MAX_HISTORY_CHARS", int, None, "llm", "短期記憶の最大文字数。未設定なら LLM の n_ctx から自動算出"),
+    _s("ANCILLA_CHARS_PER_TOKEN", float, 2.0, "llm", "自動算出時の 1トークンあたり文字数換算"),
+    _s("ANCILLA_TIER2_TRIGGER_RATIO", float, 0.8, "llm", "会話履歴圧縮の発火比率（active 上限に対する割合）"),
+    # agent
+    _s("ANCILLA_VERIFY_ANSWER", bool, True, "agent", "回答を返す前に LLM で 1 回だけ検証する"),
+    _s("ANCILLA_VERIFY_ONLY_AFTER_TOOL", bool, True, "agent", "検証を「ツールを 1 回以上呼んだときだけ」行う"),
+    _s("ANCILLA_VERIFY_MODEL", str, None, "agent", "回答検証用の軽量モデル（未設定なら OLLAMA_MODEL）"),
+    _s("ANCILLA_MAX_TOOL_TURNS", int, 60, "agent", "ReAct の最大ツール呼び出しターン数"),
+    _s("ANCILLA_IDLE_THRESHOLD_MIN", int, 30, "agent", "最終入力からこの分数で idle reflection を発動"),
+    _s("ANCILLA_IDLE_COOLDOWN_MIN", int, 60, "agent", "idle reflection の最小間隔（分）"),
+    _s("ANCILLA_IDLE_MAX_TOOL_TURNS", int, 8, "agent", "idle reflection 1 回あたりの最大ツール呼び出しターン数"),
+    _s("ANCILLA_PROACTIVE_MAX_PER_HOUR", int, 2, "agent", "Proactive Engine の 1 時間あたりの介入上限"),
+    _s("ANCILLA_APPROVAL_TTL_HOURS", float, 24.0, "agent", "承認待ちの有効期限（時間）"),
+    _s("ANCILLA_FIRST_REPLY_SEC", float, 50.0, "agent", "最初の返答を待つ秒数（下限 5）。超えても処理は続く"),
+    # tools
+    _s("ANCILLA_BASH_ALLOWLIST", str, "", "tools", "bash ツールの許可コマンド先頭トークン（カンマ区切り）。空なら全許可", "locked"),
+    _s("ANCILLA_SANDBOX", str, "none", "tools", "bash サンドボックス: none | docker", "locked"),
+    _s("ANCILLA_SANDBOX_IMAGE", str, "ancilla-sandbox", "tools", "bash サンドボックスの Docker イメージ", "locked"),
+    _s("FETCH_PAGE_TIMEOUT", float, 15.0, "tools", "fetch_page のタイムアウト（秒）"),
+    _s("FETCH_PAGE_MAX_BYTES", int, 1000000, "tools", "fetch_page が取得する最大バイト数"),
+    _s("FETCH_PAGE_MAX_CHARS", int, 8000, "tools", "fetch_page が返す最大文字数"),
+    _s("WEB_SEARCH_PROVIDER", str, "", "tools", "Web 検索メインプロバイダ（brave/tavily/searxng/ddgs）。空なら順に試す"),
+    _s("BRAVE_API_KEY", str, "", "tools", "Brave Search API キー", "secret"),
+    _s("TAVILY_API_KEY", str, "", "tools", "Tavily Search API キー", "secret"),
+    _s("SEARXNG_URL", str, "", "tools", "SearXNG 接続先（未設定なら使わない）"),
+    _s("SEARXNG_TOKEN", str, "", "tools", "SearXNG の Bearer トークン", "secret"),
+    _s("SEARXNG_USER", str, "", "tools", "SearXNG の Basic 認証ユーザー"),
+    _s("SEARXNG_PASSWORD", str, "", "tools", "SearXNG の Basic 認証パスワード", "secret"),
+    _s("BRAVE_TIMEOUT", float, 10.0, "tools", "Brave 検索のタイムアウト（秒）"),
+    _s("TAVILY_TIMEOUT", float, 10.0, "tools", "Tavily 検索のタイムアウト（秒）"),
+    _s("SEARXNG_TIMEOUT", float, 10.0, "tools", "SearXNG 検索のタイムアウト（秒）"),
+    _s("ANCILLA_MCP_CONFIG", str, "mcp.json", "tools", "MCP 設定ファイルのパス", "locked"),
+    _s("ANCILLA_MCP_TIMEOUT_SEC", float, 60.0, "tools", "外部 MCP サーバー呼び出しの読み取りタイムアウト（秒）"),
+    # paths
+    _s("ANCILLA_ROOT", str, None, "paths", "インストール先のルート（省略時はカレントディレクトリ）", "locked"),
+    _s("ANCILLA_HOME", str, None, "paths", "ホームディレクトリ（省略時は <ROOT>/data/home）", "locked"),
+    _s("ANCILLA_WORKSPACE_DIR", str, None, "paths", "エージェントの作業範囲（省略時は <HOME>/workspace）", "locked"),
+    _s("ANCILLA_CONVERSATION_DIR", str, "data/conversation", "paths", "会話履歴の保存先", "locked"),
+    _s("ANCILLA_NOTIFICATIONS_DIR", str, "data/notifications", "paths", "能動通知キューの保存先", "locked"),
+    _s("ANCILLA_PROMPTS_DIR", str, "data/prompts", "paths", "主記憶（システムプロンプト）の Markdown ディレクトリ", "locked"),
+    _s("ANCILLA_SKILLS_DIR", str, "skills", "paths", "同梱スキルを置くディレクトリ", "locked"),
+    _s("ANCILLA_PERSONAS_DIR", str, "personas", "paths", "ペルソナを置くディレクトリ", "locked"),
+    _s("ANCILLA_ACTIVE_PERSONA_PATH", str, None, "paths", "有効なペルソナ名の保存先（省略時は <ROOT>/data/active_persona.txt）", "locked"),
+    _s("ANCILLA_PROACTIVE_RULES_PATH", str, "data/proactive_rules.yaml", "paths", "Proactive ルールファイルのパス", "locked"),
+    _s("ANCILLA_WEBUI_DIR", str, None, "paths", "WebUI のビルド成果物（省略時は <ROOT>/webui/dist）", "locked"),
+    _s("ANCILLA_COMPANION_DIR", str, None, "paths", "Companion のビルド成果物（省略時は <ROOT>/companion/dist）", "locked"),
+    # server
+    _s("ANCILLA_API_BIND_HOST", str, "127.0.0.1", "server", "Core が bind するアドレス", "locked"),
+    _s("ANCILLA_API_PORT", int, 8765, "server", "Core API のポート", "locked"),
+    _s("ANCILLA_CORE_URL", str, None, "server", "Client/Adapter が接続する Core URL（未設定なら bind から組み立てる）"),
+    _s("ANCILLA_INSTANCE_NAME", str, "", "server", "インスタンス表示名（CLI 接続先表示用）"),
+    _s("ANCILLA_INSECURE_BIND", bool, False, "server", "ループバック以外で認証なしの待ち受けを許す（1）", "locked"),
+    _s("ANCILLA_MCP_HTTP_HOST", str, "127.0.0.1", "server", "MCP HTTP の待ち受けホスト", "locked"),
+    _s("ANCILLA_MCP_HTTP_PORT", int, 8767, "server", "MCP HTTP の待ち受けポート", "locked"),
+    # channels
+    _s("DISCORD_BOT_TOKEN", str, "", "channels", "Discord Bot トークン", "secret"),
+    _s("DISCORD_NOTIFY_CHANNEL_ID", str, "", "channels", "Discord 能動通知の送り先チャンネル ID"),
+    _s("DISCORD_NOTIFY_USER_ID", str, "", "channels", "Discord 能動通知の送り先ユーザー ID"),
+    _s("DISCORD_OWNER_ID", str, "", "channels", "Discord で操作を許可するユーザー ID（必須）"),
+    _s("SLACK_BOT_TOKEN", str, "", "channels", "Slack Bot User OAuth Token（xoxb-...）", "secret"),
+    _s("SLACK_APP_TOKEN", str, "", "channels", "Slack App-Level Token（xapp-...）", "secret"),
+    _s("SLACK_NOTIFY_CHANNEL_ID", str, "", "channels", "Slack 能動通知の送り先チャンネル ID"),
+    _s("SLACK_OWNER_ID", str, "", "channels", "Slack で操作を許可するユーザー ID（必須）"),
+    # voice
+    _s("STT_BASE_URL", str, "", "voice", "STT (faster-whisper-server) のベース URL。未設定なら STT しない"),
+    _s("TTS_BASE_URL", str, "", "voice", "TTS (Coeiroink) のベース URL。未設定なら音声を返さない"),
+    _s("TTS_SPEAKER_UUID", str, "3c37646f-3881-5374-2a83-149267990abc", "voice", "TTS の話者 UUID"),
+    _s("TTS_STYLE_ID", int, 0, "voice", "TTS のスタイル ID"),
+    # homelab
+    _s("ANCILLA_NODE_HOST", str, "127.0.0.1", "homelab", "Node 用 WebSocket の待ち受けホスト", "locked"),
+    _s("ANCILLA_NODE_PORT", int, 8768, "homelab", "Node 用 WebSocket の待ち受けポート", "locked"),
+    _s("ANCILLA_NODE_TLS_CERT", str, "", "homelab", "Node 用 WebSocket の TLS 証明書（KEY と両方で wss://）", "locked"),
+    _s("ANCILLA_NODE_TLS_KEY", str, "", "homelab", "Node 用 WebSocket の TLS 秘密鍵", "locked"),
+    _s("ANCILLA_HOMELAB_PATH", str, None, "homelab", "HomeLab Inventory のパス（省略時は <ROOT>/data/homelab.yaml）", "locked"),
+    _s("ANCILLA_HOMELAB_INTERVAL", float, 30.0, "homelab", "HomeLab の報告・ヘルスチェック・判定の間隔（秒）"),
+    _s("ANCILLA_NODE_CORE_URL", str, "", "homelab", "Node が繋ぐ Core の WS URL"),
+    _s("ANCILLA_NODE_HOST_ID", str, "", "homelab", "この Node の Host ID"),
+    _s("ANCILLA_NODE_TOKEN", str, "", "homelab", "Node 認証トークン", "secret"),
+    _s("ANCILLA_NODE_CA_FILE", str, "", "homelab", "自己署名 Core に wss:// で繋ぐときの CA 証明書", "locked"),
+    _s("ANCILLA_NODE_ALLOW_RESTART", str, "", "homelab", "Node が再起動を許可するサービス名（カンマ区切り）", "locked"),
+    _s("ANCILLA_NODE_ALLOW_LOGS", str, "", "homelab", "Node がログ取得を許可するサービス名（カンマ区切り）", "locked"),
+    # plugins
+    _s("PROMETHEUS_URL", str, "", "plugins", "Prometheus の URL（未設定だと使えない）"),
+    _s("PROMETHEUS_TOKEN", str, "", "plugins", "Prometheus の Bearer トークン", "secret"),
+    _s("PROMETHEUS_VERIFY_TLS", bool, True, "plugins", "Prometheus の TLS 証明書を検証する"),
+    _s("WAZUH_INDEXER_URL", str, "", "plugins", "Wazuh indexer の URL"),
+    _s("WAZUH_INDEXER_USER", str, "", "plugins", "Wazuh indexer のユーザー"),
+    _s("WAZUH_INDEXER_PASSWORD", str, "", "plugins", "Wazuh indexer のパスワード", "secret"),
+    _s("WAZUH_API_URL", str, "", "plugins", "Wazuh server API の URL"),
+    _s("WAZUH_API_USER", str, "", "plugins", "Wazuh server API のユーザー"),
+    _s("WAZUH_API_PASSWORD", str, "", "plugins", "Wazuh server API のパスワード", "secret"),
+    _s("WAZUH_VERIFY_TLS", bool, True, "plugins", "Wazuh の TLS 証明書を検証する"),
+    # logging
+    _s("ANCILLA_LOG_LEVEL", str, "INFO", "logging", "ログレベル"),
+    _s("ANCILLA_LOG_FILE", str, None, "logging", "ログファイルのパス（未設定ならファイルに書かない）", "locked"),
+)
+
+BY_NAME: dict[str, Setting] = {s.name: s for s in SETTINGS}
+
+_TRUE = ("1", "true", "yes", "on")
+_FALSE = ("0", "false", "no", "off")
+
+
+def _convert(type_: type, raw: str) -> Any:
+    if type_ is bool:
+        v = raw.lower()
+        if v in _TRUE:
+            return True
+        if v in _FALSE:
+            return False
+        raise ValueError(f"not a bool: {raw!r}")
+    return type_(raw)
+
+
+def get(name: str) -> Any:
+    """設定値を今の環境から読む。未登録の名前は KeyError。"""
+    s = BY_NAME[name]
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return s.default
+    try:
+        return _convert(s.type, raw)
+    except ValueError:
+        logger.warning("{}={!r} は {} として読めないので既定値 {!r} を使う", name, raw, s.type.__name__, s.default)
+        return s.default
