@@ -18,7 +18,7 @@ from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop
 from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
 from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
-from ancilla_bot.core.cancel import request_cancel, reset_cancel
+from ancilla_bot.core.cancel import request_cancel
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat.db import get_agent_run, list_agent_run_steps
@@ -54,7 +54,6 @@ def _handle_message(
     STATE.last_user_input_time = time.time()
     if (user_input or "").strip():
         STATE.user_has_interacted = True
-    reset_cancel()
 
     if not (user_input or "").strip() and not images:
         return "メッセージが空です。"
@@ -281,7 +280,7 @@ def run_core(args: argparse.Namespace) -> None:
             api_host,
             api_port,
             chat_handler,
-            cancel_handler=request_cancel,
+            cancel_handler=runtime.cancel,
             companion_handler=companion_handler,
             companion_end_handler=companion_session.end_session,
         ),

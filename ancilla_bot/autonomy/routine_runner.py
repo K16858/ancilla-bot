@@ -10,7 +10,6 @@ from loguru import logger
 from ancilla_bot.autonomy.heartbeat import is_agent_success
 from ancilla_bot.autonomy.routines import _parse, due_routines, record_run
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
-from ancilla_bot.core.cancel import reset_cancel
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.memory.conversation_store import load_active_history
@@ -86,7 +85,6 @@ def run_due_routines(runtime: AgentRuntime, now: datetime | None = None) -> int:
     for r in due_routines(now):
         if not runtime.try_begin("autonomous"):
             break
-        reset_cancel()  # 何も動いていないので、残っている取り消しは終わった Run に向けたもの
         try:
             if _run_one(r, now):
                 ran += 1

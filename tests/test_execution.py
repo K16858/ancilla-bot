@@ -106,3 +106,51 @@ def test_interactive_end_calls_resume_handler_with_suspended_id():
     assert called.wait(2)
     assert got == ["run-7"]
     assert rt._resume_ids == []
+
+
+def test_cancel_with_nothing_running_leaves_no_flag():
+    from ancilla_bot.core.cancel import is_cancelled, reset_cancel
+
+    reset_cancel()
+    rt = AgentRuntime()
+    assert rt.cancel() is False
+    assert not is_cancelled()
+
+
+def test_cancel_hits_running_run_and_next_run_starts_clean():
+    from ancilla_bot.core.cancel import is_cancelled, reset_cancel
+
+    reset_cancel()
+    rt = AgentRuntime()
+    rt.begin("interactive")
+    assert rt.cancel() is True
+    assert is_cancelled()
+    rt.end()
+    rt.begin("autonomous")  # 明示的な reset なしで始まる
+    try:
+        assert not is_cancelled()
+    finally:
+        rt.end()
+
+
+def test_resumed_background_run_starts_uncancelled_after_chat_cancel():
+    from ancilla_bot.core.cancel import is_cancelled, reset_cancel
+
+    reset_cancel()
+    rt = AgentRuntime()
+    seen: list[bool] = []
+    done = threading.Event()
+
+    def resume(_run_id: str) -> None:
+        rt.begin("autonomous")
+        seen.append(is_cancelled())
+        rt.end()
+        done.set()
+
+    rt.set_resume_handler(resume)
+    rt.note_suspended("run-1")
+    rt.begin("interactive")
+    assert rt.cancel("interactive") is True
+    rt.end()
+    assert done.wait(2)
+    assert seen == [False]

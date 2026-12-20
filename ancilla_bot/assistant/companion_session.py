@@ -9,7 +9,6 @@ import time
 from typing import Any, Callable
 
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
-from ancilla_bot.core.cancel import reset_cancel
 from ancilla_bot.core.execution import AgentRuntime, ConversationBusy, get_runtime
 
 MAX_TURNS = 6
@@ -169,7 +168,6 @@ def handle_companion_message(
         raise ConversationBusy("interactive conversation in progress")
 
     runtime.preempt_for_interactive()
-    reset_cancel()
     failed = False
     try:
         if runner is not None:

@@ -7,7 +7,7 @@ import threading
 from collections.abc import Callable
 from typing import Literal
 
-from ancilla_bot.core.cancel import clear_suspend, request_suspend
+from ancilla_bot.core.cancel import clear_suspend, request_cancel, request_suspend, reset_cancel
 
 Kind = Literal["interactive", "autonomous", "maintenance"]
 State = Literal["ready", "running", "suspended", "waiting", "completed", "failed"]
@@ -103,7 +103,16 @@ class AgentRuntime:
         self._returned_early = True
         return None
 
+    def cancel(self, kind: Kind | None = None) -> bool:
+        """動いている Run にだけ取り消しを立てる。何も動いていなければ旗を残さない。"""
+        with self._cv:
+            if self.current.state != "running" or (kind is not None and self.current.kind != kind):
+                return False
+            request_cancel()
+            return True
+
     def _start_locked(self, kind: Kind) -> None:
+        reset_cancel()  # 新しい Run は必ず取り消されていない状態で始まる
         self.current.kind = kind
         self.current.state = "running"
         self._first_event.clear()
