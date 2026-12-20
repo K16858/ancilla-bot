@@ -10,6 +10,7 @@ from loguru import logger
 
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
 from ancilla_bot.core.execution import AgentRuntime
+from ancilla_bot.core.resume_prompt import build_resume_prompt
 from ancilla_bot.core.run_context import run_task_id
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import db
@@ -36,6 +37,9 @@ def _build_message(job: dict) -> str:
             parts.append(f"progress: {job['progress']}")
         if artifacts:
             parts.append("artifacts: " + ", ".join(artifacts))
+    prev = db.latest_task_run(job["id"])
+    if prev and prev["status"] == "suspended":  # 会話に譲って止まった Run の記録を渡す
+        parts.append(build_resume_prompt(prev, db.list_agent_run_steps(prev["id"])))
     return "\n".join(parts)
 
 

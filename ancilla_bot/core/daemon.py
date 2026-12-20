@@ -20,6 +20,7 @@ from ancilla_bot.autonomy.job_runner import job_loop
 from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.cancel import request_cancel
+from ancilla_bot.core.resume_prompt import build_resume_prompt
 from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat.db import get_agent_run, list_agent_run_steps
@@ -35,6 +36,15 @@ from ancilla_bot.notifications import append_notification
 @functools.cache
 def _max_history_chars() -> int:
     return resolve_max_history_chars()
+
+
+# 再開しない出所。routine/heartbeat は期限のまま残り次の周期でやり直す。job は実行役が続きから再開する。
+# event（homelab の診断）は中断されると自分で待ち行列に戻る。
+_NO_RESUME_SOURCES = frozenset({"routine", "job", "heartbeat", "event"})
+
+
+def _resumable(run: dict[str, Any] | None) -> bool:
+    return run is not None and run.get("source") not in _NO_RESUME_SOURCES
 
 
 # メッセージ待ち行列
@@ -167,39 +177,6 @@ def _run_compress_with_lock(
         runtime.end()
 
 
-def _clip(text: object, limit: int = 80) -> str:
-    s = str(text or "").replace("\n", " ")
-    return s if len(s) <= limit else s[: limit - 3] + "..."
-
-
-def _build_resume_prompt(run: dict[str, Any], steps: list[dict[str, Any]]) -> str:
-    lines = [
-        "[RESUME_AGENT_RUN]",
-        f"Original run id: {run['id']}",
-        f"Original status: {run['status']}",
-        f"Original source: {run['source']}",
-        "",
-        "Original user input:",
-        str(run["user_input"]),
-        "",
-        "Recorded steps:",
-    ]
-    for step in steps:
-        detail = step.get("error") or step.get("observation") or ""
-        action = step.get("action") or "-"
-        lines.append(
-            f"- turn={step['turn_index']} status={step['status']} "
-            f"action={action} detail={_clip(detail, 300)}"
-        )
-    lines.extend(
-        [
-            "",
-            "Continue this run from the recorded state. Use tools if needed.",
-        ]
-    )
-    return "\n".join(lines)
-
-
 def run_core(args: argparse.Namespace) -> None:
     runtime = get_runtime()
     stop = threading.Event()
@@ -218,12 +195,12 @@ def run_core(args: argparse.Namespace) -> None:
 
     def _resume_suspended(run_id: str) -> None:
         run = get_agent_run(run_id)
-        if run is None or run.get("source") in ("routine", "job"):  # 期限のまま・待ちに戻って、実行役がやり直す
+        if not _resumable(run):  # 実行役や次の周期がやり直す
             return
         history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
         runtime.begin("autonomous")
         try:
-            prompt = _build_resume_prompt(run, list_agent_run_steps(run_id))
+            prompt = build_resume_prompt(run, list_agent_run_steps(run_id))
             run_agent_loop_with_tools(
                 prompt,
                 history,

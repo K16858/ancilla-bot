@@ -535,6 +535,17 @@ def get_agent_run(run_id: str) -> dict[str, Any] | None:
         return _row_to_dict(cur, row) if row else None
 
 
+def latest_task_run(task_id: int) -> dict[str, Any] | None:
+    """job に紐付いた Run のうち最新のもの（実行役の Run だけが紐付く）。"""
+    ensure_schema()
+    with _conn() as c:
+        row = c.execute(
+            "SELECT id FROM agent_runs WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (int(task_id),),
+        ).fetchone()
+    return get_agent_run(row[0]) if row else None
+
+
 def list_agent_run_steps(run_id: str) -> list[dict[str, Any]]:
     ensure_schema()
     with _conn() as c:

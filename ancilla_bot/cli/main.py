@@ -12,10 +12,8 @@ import httpx
 from dotenv import load_dotenv
 
 from ancilla_bot.core.agent_loop import is_exit_command
-from ancilla_bot.core.daemon import (
-    _clip,
-    run_core,
-)
+from ancilla_bot.core.daemon import run_core
+from ancilla_bot.core.resume_prompt import _clip
 from ancilla_bot.heartbeat.db import (
     get_agent_run,
     list_agent_run_steps,

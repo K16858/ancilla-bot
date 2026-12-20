@@ -160,3 +160,93 @@ def test_real_loop_job_completes_with_task_update(monkeypatch, tmp_path):
     n = _notes()
     assert len(n) == 1 and n[0]["message"] == "まとめです" and "out/a.md" in n[0]["detail"]
     assert db.get_user_task(j + 1) is None  # task_create は拒否された
+
+
+@pytest.fixture
+def real_loop(monkeypatch, tmp_path):
+    from ancilla_bot.core.cancel import clear_suspend, reset_cancel
+    from ancilla_bot.core.execution import get_runtime
+
+    monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path))
+    monkeypatch.setattr(agent_loop, "VERIFY_ANSWER", False)
+    monkeypatch.setattr(agent_loop, "compose_run_system", lambda *a, **k: "sys")
+    monkeypatch.setattr(job_runner, "load_active_history", lambda: [])
+    monkeypatch.setitem(capability._BUILTIN, "demo_a", ("local_read", "os"))
+    reset_cancel()
+    clear_suspend()
+    yield
+    clear_suspend()
+    rt = get_runtime()  # 中断した Run が全体の Runtime に残した印を消す
+    rt._resume_ids.clear()
+    rt.current.state = "ready"
+
+
+def test_suspended_job_resumes_with_recorded_steps(monkeypatch, real_loop):
+    from ancilla_bot.core.cancel import clear_suspend, request_suspend
+
+    j = _job()
+    monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "demo_a", lambda **kw: request_suspend() or "調査結果A")
+    first = FakeCaller(_act("demo_a"), _answer("到達しない"))
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: first)
+    rt = AgentRuntime()
+    assert job_runner.run_next_job(rt, NOW) is True
+    assert db.get_user_task(j)["status"] == "pending" and _notes() == []  # 静かに待ちへ戻る
+    assert db.latest_task_run(j)["status"] == "suspended"
+    clear_suspend()
+
+    second = FakeCaller(
+        _act("task_update", {"id": j, "status": "completed"}),
+        _answer("続きの報告"),
+    )
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: second)
+    assert job_runner.run_next_job(rt, NOW) is True
+    sent = second.seen[0][-1]["content"]
+    assert "[RESUME_AGENT_RUN]" in sent and "action=demo_a" in sent and "調査結果A" in sent
+    assert db.get_user_task(j)["status"] == "completed"
+    assert [n["message"] for n in _notes()] == ["続きの報告"]
+    runs = [r for r in db.list_agent_runs() if r["source"] == "job"]
+    assert len(runs) == 2 and db.latest_task_run(j)["status"] == "completed"
+
+
+def test_chat_preempts_running_job_and_job_never_runs_twice(monkeypatch, real_loop):
+    import threading
+
+    from ancilla_bot.core.cancel import clear_suspend
+
+    j = _job()
+    rt = AgentRuntime()
+    rt.set_resume_handler(None)
+    started, active, peak = threading.Event(), [0], [0]
+
+    class Slow:
+        def call(self, messages, images=None):
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+            started.set()
+            threading.Event().wait(0.3)  # 中断の旗が立つまでの間に居座る
+            active[0] -= 1
+            return _answer("終わり")
+
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: Slow())
+    monkeypatch.setattr("ancilla_bot.core.execution.get_runtime", lambda: rt)
+    t = threading.Thread(target=job_runner.run_next_job, args=(rt, NOW))
+    t.start()
+    assert started.wait(5)
+    assert job_runner.run_next_job(rt, NOW) is False  # 実行中は2つ目を取らない
+    from ancilla_bot.core.cancel import request_suspend
+
+    request_suspend()
+    rt.preempt_for_interactive()  # 会話は待たされず始まる
+    assert rt.current_kind() == "interactive"
+    t.join(5)
+    rt.end()
+    clear_suspend()
+    assert peak[0] == 1 and db.get_user_task(j)["status"] in ("pending", "waiting_input")
+
+
+def test_resume_suspended_ignores_background_sources():
+    from ancilla_bot.core import daemon
+
+    for src in ("job", "routine", "heartbeat", "event"):
+        assert not daemon._resumable({"source": src})
+    assert daemon._resumable({"source": "api"}) and not daemon._resumable(None)
