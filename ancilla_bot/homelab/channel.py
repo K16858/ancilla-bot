@@ -10,7 +10,6 @@ import asyncio
 import concurrent.futures
 import contextlib
 import json
-import os
 import ssl
 from collections.abc import Callable
 from http import HTTPStatus
@@ -18,10 +17,11 @@ from http import HTTPStatus
 from loguru import logger
 from websockets.asyncio.server import ServerConnection, serve
 
+from ancilla_bot import settings
 from ancilla_bot.homelab import inventory as inv
 from ancilla_bot.homelab import store
 
-REPORT_INTERVAL_SEC = float(os.getenv("ANCILLA_HOMELAB_INTERVAL") or 30)  # 報告・ヘルスチェック・鮮度・検証の共通間隔（秒）
+REPORT_INTERVAL_SEC = settings.get("ANCILLA_HOMELAB_INTERVAL")  # 報告・ヘルスチェック・鮮度・検証の共通間隔（秒）
 HELLO_TIMEOUT_SEC = 10.0
 # 失効の検知方法: CLI は別プロセスなので接続を直接切れない。
 # 接続ごとに RECHECK_SEC 間隔で nodes 表を見直し、失効・再発行されていたら切断する。
@@ -160,10 +160,10 @@ async def _handle(ws: ServerConnection) -> None:
 
 
 def node_bind() -> tuple[str, int, ssl.SSLContext | None]:
-    host = os.getenv("ANCILLA_NODE_HOST", "127.0.0.1").strip() or "127.0.0.1"
-    port = int(os.getenv("ANCILLA_NODE_PORT", "8768"))
-    cert = (os.getenv("ANCILLA_NODE_TLS_CERT") or "").strip()
-    key = (os.getenv("ANCILLA_NODE_TLS_KEY") or "").strip()
+    host = settings.get("ANCILLA_NODE_HOST").strip() or "127.0.0.1"
+    port = settings.get("ANCILLA_NODE_PORT")
+    cert = settings.get("ANCILLA_NODE_TLS_CERT").strip()
+    key = settings.get("ANCILLA_NODE_TLS_KEY").strip()
     if bool(cert) != bool(key):
         raise SystemExit("ANCILLA_NODE_TLS_CERT と ANCILLA_NODE_TLS_KEY は両方設定してください")
     ctx = None

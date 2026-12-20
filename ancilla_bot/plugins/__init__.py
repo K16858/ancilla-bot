@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 from mcp_types import ToolAnnotations
+
+from ancilla_bot import settings
 
 MAX_CHARS = 6000
 TIMEOUT = 15.0
 READ_ONLY = ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=True)
 
 
-def env_bool(name: str, default: bool = True) -> bool:
-    v = os.getenv(name)
-    return default if v is None else v.strip().lower() not in ("0", "false", "no", "off")
+def env_bool(name: str) -> bool:
+    return settings.get(name)
 
 
 def compact(data: Any, limit: int = MAX_CHARS) -> str:

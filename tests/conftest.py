@@ -17,23 +17,13 @@ def character_prompts(tmp_path: Path, monkeypatch) -> Path:
 
 
 def _redirect(mp: pytest.MonkeyPatch, base: Path) -> None:
-    """データの置き場をすべて base 配下へ向ける。実行時に環境変数を読むパスは env で、
-    import 時に確定する定数は（読み込み済みなら）属性を差し替える。"""
-    import sys
-
+    """データの置き場をすべて base 配下へ向ける（パスはどれも呼ぶときに環境変数を読む）。"""
     for k, v in {
         "ANCILLA_ROOT": base,
         "ANCILLA_CONVERSATION_DIR": base / "conversation",
         "ANCILLA_NOTIFICATIONS_DIR": base / "notifications",
     }.items():
         mp.setenv(k, str(v))
-
-    for mod, attr, val in [
-        ("ancilla_bot.discord_bot", "NOTIFICATIONS_DIR", base / "notifications"),
-        ("ancilla_bot.slack_bot", "NOTIFICATIONS_DIR", base / "notifications"),
-    ]:
-        if mod in sys.modules:
-            mp.setattr(sys.modules[mod], attr, val)
 
 
 @pytest.fixture(autouse=True, scope="session")

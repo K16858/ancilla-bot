@@ -4,21 +4,18 @@ import asyncio
 import base64
 import contextlib
 import json
-import os
 from pathlib import Path
 
 import discord
 import httpx
 
+from ancilla_bot import settings
 from ancilla_bot.notifications.pending_take import requeue_pending_jsonl_lines, take_pending_jsonl_lines
 from ancilla_bot.runtime.approval import parse_approval_command, request_core_approval
 
 MAX_RESPONSE_CHARS = 1900
 NOTIFY_POLL_INTERVAL = 30
 NOTIFY_MAX_MESSAGE_CHARS = 1900
-NOTIFICATIONS_DIR = Path(
-    os.getenv("ANCILLA_NOTIFICATIONS_DIR", "data/notifications")
-)
 PENDING_FILE = "pending.jsonl"
 
 
@@ -129,7 +126,7 @@ async def _call_daemon_with_typing(
 
 
 def _pending_path() -> Path:
-    return NOTIFICATIONS_DIR / PENDING_FILE
+    return Path(settings.get("ANCILLA_NOTIFICATIONS_DIR")) / PENDING_FILE
 
 
 async def _notify_loop(client: discord.Client) -> None:
@@ -137,8 +134,8 @@ async def _notify_loop(client: discord.Client) -> None:
     pending.jsonl をポーリングし、通知を送信してからファイルを空にする。
     届け先は DISCORD_NOTIFY_CHANNEL_ID または DISCORD_NOTIFY_USER_ID のどちらか。
     """
-    channel_id = os.getenv("DISCORD_NOTIFY_CHANNEL_ID", "").strip()
-    user_id = os.getenv("DISCORD_NOTIFY_USER_ID", "").strip()
+    channel_id = settings.get("DISCORD_NOTIFY_CHANNEL_ID").strip()
+    user_id = settings.get("DISCORD_NOTIFY_USER_ID").strip()
     if not channel_id and not user_id:
         return
     destination = None
@@ -200,7 +197,7 @@ def run_bot() -> None:
     intents = discord.Intents.default()
     intents.message_content = True
 
-    owner_id = os.getenv("DISCORD_OWNER_ID", "").strip()
+    owner_id = settings.get("DISCORD_OWNER_ID").strip()
     if not owner_id:
         raise SystemExit(
             "DISCORD_OWNER_ID を設定してください。操作を許可する自分の Discord ユーザー ID です"
@@ -221,7 +218,7 @@ def run_bot() -> None:
     async def on_ready():
         print(f"Discord にログイン: {client.user}")
         await tree.sync()
-        if os.getenv("DISCORD_NOTIFY_CHANNEL_ID") or os.getenv("DISCORD_NOTIFY_USER_ID"):
+        if settings.get("DISCORD_NOTIFY_CHANNEL_ID") or settings.get("DISCORD_NOTIFY_USER_ID"):
             if getattr(client, "_ancilla_notify_loop_started", False):
                 return
             setattr(client, "_ancilla_notify_loop_started", True)
@@ -256,7 +253,7 @@ def run_bot() -> None:
             response = response[:MAX_RESPONSE_CHARS] + "..."
         await message.reply(response, mention_author=False)
 
-    token = os.getenv("DISCORD_BOT_TOKEN", "").strip()
+    token = settings.get("DISCORD_BOT_TOKEN").strip()
     if not token:
         raise SystemExit("DISCORD_BOT_TOKEN を設定してください。.env に Bot トークンを書いてください。")
     try:

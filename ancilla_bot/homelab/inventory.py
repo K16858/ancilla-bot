@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from ancilla_bot import settings
 
 SLUG = r"^[a-z0-9][a-z0-9_-]*$"
 
@@ -127,7 +128,7 @@ def parse_inventory(text: str, source: str = "homelab.yaml") -> Inventory:
 
 
 def inventory_path() -> Path:
-    raw = (os.getenv("ANCILLA_HOMELAB_PATH") or "").strip()
+    raw = (settings.get("ANCILLA_HOMELAB_PATH") or "").strip()
     if raw:
         return Path(raw).expanduser()
     from ancilla_bot.cli.paths import get_root

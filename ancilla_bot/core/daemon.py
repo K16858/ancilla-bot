@@ -10,6 +10,7 @@ from typing import Any
 
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.api.server import run_server
 from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop
 from ancilla_bot.autonomy.idle import idle_cooldown_sec, idle_reflection_loop, idle_threshold_sec
@@ -76,7 +77,7 @@ def run_core(args: argparse.Namespace) -> None:
     api_port = api_bind_port()
     node_host, node_port, node_ssl = node_bind()
     bind_hosts = {  # API は /api/v1 のトークン認証があるのでガード対象外
-        "MCP_HTTP": os.getenv("ANCILLA_MCP_HTTP_HOST", "127.0.0.1"),
+        "MCP_HTTP": settings.get("ANCILLA_MCP_HTTP_HOST"),
     }
     if node_ssl is None:  # TLS なしの平文 ws はループバック外なら ANCILLA_INSECURE_BIND=1 が必要
         bind_hosts["NODE"] = node_host
@@ -140,8 +141,8 @@ def run_core(args: argparse.Namespace) -> None:
 
     get_manager().start()
 
-    mcp_http_host = os.getenv("ANCILLA_MCP_HTTP_HOST", "127.0.0.1")
-    mcp_http_port = int(os.getenv("ANCILLA_MCP_HTTP_PORT", "8767"))
+    mcp_http_host = settings.get("ANCILLA_MCP_HTTP_HOST")
+    mcp_http_port = settings.get("ANCILLA_MCP_HTTP_PORT")
     from ancilla_bot.mcp.server import run_http
 
     mcp_http_thread = threading.Thread(

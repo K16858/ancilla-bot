@@ -2,17 +2,13 @@
 
 from __future__ import annotations
 
-import os
-
 import httpx
 
-# Coeiroink デフォルト話者
-DEFAULT_SPEAKER_UUID = "3c37646f-3881-5374-2a83-149267990abc"
-DEFAULT_STYLE_ID = 0
+from ancilla_bot import settings
 
 
 def _base_url() -> str:
-    return (os.getenv("TTS_BASE_URL") or "").rstrip("/")
+    return settings.get("TTS_BASE_URL").rstrip("/")
 
 
 def is_configured() -> bool:
@@ -31,8 +27,8 @@ def synthesize(text: str) -> bytes:
     url = f"{base}/v1/synthesis"
     body = {
         "text": text,
-        "speakerUuid": os.getenv("TTS_SPEAKER_UUID", DEFAULT_SPEAKER_UUID),
-        "styleId": int(os.getenv("TTS_STYLE_ID", str(DEFAULT_STYLE_ID))),
+        "speakerUuid": settings.get("TTS_SPEAKER_UUID"),
+        "styleId": settings.get("TTS_STYLE_ID"),
         "speedScale": 1,
         "volumeScale": 1,
         "pitchScale": 0,

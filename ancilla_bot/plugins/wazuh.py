@@ -7,12 +7,12 @@ WAZUH_VERIFY_TLS=false で自己署名証明書を許可。
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 import httpx
 from mcp.server.mcpserver import MCPServer
 
+from ancilla_bot import settings
 from ancilla_bot.plugins import READ_ONLY, TIMEOUT, compact, env_bool
 
 _TRANSPORT: httpx.BaseTransport | None = None  # テスト用
@@ -23,7 +23,7 @@ def _client(**kw: Any) -> httpx.Client:
 
 
 def _need(name: str) -> str:
-    v = os.getenv(name, "")
+    v = settings.get(name)
     if not v:
         raise ValueError(f"{name} is not set")
     return v

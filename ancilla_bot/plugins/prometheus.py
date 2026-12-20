@@ -2,23 +2,23 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 import httpx
 from mcp.server.mcpserver import MCPServer
 
+from ancilla_bot import settings
 from ancilla_bot.plugins import READ_ONLY, TIMEOUT, compact, env_bool
 
 _TRANSPORT: httpx.BaseTransport | None = None  # テスト用
 
 
 def _get(path: str, params: dict[str, Any] | None = None) -> Any:
-    base = os.getenv("PROMETHEUS_URL", "").rstrip("/")
+    base = settings.get("PROMETHEUS_URL").rstrip("/")
     if not base:
         raise ValueError("PROMETHEUS_URL is not set")
     headers = {}
-    token = os.getenv("PROMETHEUS_TOKEN")
+    token = settings.get("PROMETHEUS_TOKEN")
     if token:
         headers["Authorization"] = f"Bearer {token}"
     try:

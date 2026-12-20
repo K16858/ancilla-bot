@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ipaddress
-import os
 import time
 
 import httpx
@@ -15,19 +14,19 @@ from ancilla_bot.llm.openai_client import _auth_headers
 
 def core_url() -> str:
     """Client/Adapter が接続する Core URL。"""
-    raw = (os.getenv("ANCILLA_CORE_URL") or "").strip()
+    raw = (settings.get("ANCILLA_CORE_URL") or "").strip()
     if raw:
         return raw.rstrip("/")
     host = api_bind_host()
     if host in {"0.0.0.0", "::", "[::]"}:
         host = "127.0.0.1"
-    port = int(os.getenv("ANCILLA_API_PORT", "8765"))
+    port = api_bind_port()
     return f"http://{host}:{port}"
 
 
 def api_bind_host() -> str:
     """Core が listen するホスト。"""
-    return (os.getenv("ANCILLA_API_BIND_HOST") or "").strip() or "127.0.0.1"
+    return settings.get("ANCILLA_API_BIND_HOST").strip() or "127.0.0.1"
 
 
 def check_bind_hosts(hosts: dict[str, str]) -> None:
@@ -43,7 +42,7 @@ def check_bind_hosts(hosts: dict[str, str]) -> None:
             bad.append(f"{name}={host}")
     if not bad:
         return
-    if os.getenv("ANCILLA_INSECURE_BIND") != "1":
+    if not settings.get("ANCILLA_INSECURE_BIND"):
         raise SystemExit(
             f"ループバック以外では待ち受けできません（{', '.join(bad)}）。"
             " 認証が無いため、意図的に公開する場合のみ ANCILLA_INSECURE_BIND=1 を設定してください。"
@@ -52,7 +51,7 @@ def check_bind_hosts(hosts: dict[str, str]) -> None:
 
 
 def api_bind_port() -> int:
-    return int(os.getenv("ANCILLA_API_PORT", "8765"))
+    return settings.get("ANCILLA_API_PORT")
 
 
 def health_url(base: str | None = None) -> str:

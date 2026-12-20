@@ -11,6 +11,7 @@ import sys
 import httpx
 from dotenv import load_dotenv
 
+from ancilla_bot import settings
 from ancilla_bot.core.agent_loop import is_exit_command
 from ancilla_bot.core.daemon import run_core
 from ancilla_bot.core.resume_prompt import _clip
@@ -29,7 +30,7 @@ def _run_client(args: argparse.Namespace) -> int:
 
     endpoint = display_endpoint()
     url = f"{endpoint}/chat"
-    instance = (os.getenv("ANCILLA_INSTANCE_NAME") or "").strip()
+    instance = settings.get("ANCILLA_INSTANCE_NAME").strip()
 
     print("Ancilla CLI")
     print()
@@ -83,7 +84,7 @@ def run_client_repl(args: argparse.Namespace) -> int:
 def run_core_foreground(args: argparse.Namespace) -> int:
     """Core を占有して動かす（ancilla start --foreground と、バックグラウンドの worker の両方）。"""
     level = "DEBUG" if getattr(args, "verbose", False) else "INFO"
-    log_file = getattr(args, "log_file", None) or os.getenv("ANCILLA_LOG_FILE")
+    log_file = getattr(args, "log_file", None) or settings.get("ANCILLA_LOG_FILE")
     init_logging(level=level, log_file=log_file)
     run_core(args)
     return 0
@@ -123,8 +124,8 @@ def _run_trace(args: argparse.Namespace) -> None:
 
 
 def _run_mcp_stdio(args: argparse.Namespace) -> None:
-    level = "DEBUG" if args.verbose else os.getenv("ANCILLA_LOG_LEVEL", "INFO")
-    log_file = args.log_file or os.getenv("ANCILLA_LOG_FILE") or None
+    level = "DEBUG" if args.verbose else settings.get("ANCILLA_LOG_LEVEL")
+    log_file = args.log_file or settings.get("ANCILLA_LOG_FILE") or None
     init_logging(level=level, log_file=log_file)
     from ancilla_bot.mcp.server import run_stdio
 
@@ -132,7 +133,7 @@ def _run_mcp_stdio(args: argparse.Namespace) -> None:
 
 
 def main() -> int:
-    root = (os.getenv("ANCILLA_ROOT") or "").strip()
+    root = (settings.get("ANCILLA_ROOT") or "").strip()
     if root:
         try:
             os.chdir(root)

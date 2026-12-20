@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 import threading
 import time
@@ -22,6 +21,7 @@ from typing import Any
 import httpx
 from slack_bolt import App
 
+from ancilla_bot import settings
 from ancilla_bot.notifications.pending_take import requeue_pending_jsonl_lines, take_pending_jsonl_lines
 from ancilla_bot.runtime.approval import parse_approval_command, request_core_approval
 from slack_bolt.adapter.socket_mode import SocketModeHandler
@@ -29,7 +29,6 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 MAX_RESPONSE_CHARS = 3000
 NOTIFY_POLL_INTERVAL = 30
 NOTIFY_MAX_MESSAGE_CHARS = 3000
-NOTIFICATIONS_DIR = Path(os.getenv("ANCILLA_NOTIFICATIONS_DIR", "data/notifications"))
 PENDING_FILE = "pending.jsonl"
 
 
@@ -98,7 +97,7 @@ def _download_images(files: list[dict[str, Any]], bot_token: str) -> list[str]:
 
 
 def _pending_path() -> Path:
-    return NOTIFICATIONS_DIR / PENDING_FILE
+    return Path(settings.get("ANCILLA_NOTIFICATIONS_DIR")) / PENDING_FILE
 
 
 def _notify_loop(app: App, channel_id: str) -> None:
@@ -141,8 +140,8 @@ def _notify_loop(app: App, channel_id: str) -> None:
 
 
 def run_bot() -> None:
-    bot_token = os.getenv("SLACK_BOT_TOKEN", "").strip()
-    app_token = os.getenv("SLACK_APP_TOKEN", "").strip()
+    bot_token = settings.get("SLACK_BOT_TOKEN").strip()
+    app_token = settings.get("SLACK_APP_TOKEN").strip()
     if not bot_token:
         raise SystemExit("SLACK_BOT_TOKEN を設定してください。")
     if not app_token:
@@ -152,7 +151,7 @@ def run_bot() -> None:
             " App-Level Token (connections:write) を発行してください。"
         )
 
-    owner_id = os.getenv("SLACK_OWNER_ID", "").strip()
+    owner_id = settings.get("SLACK_OWNER_ID").strip()
     if not owner_id:
         raise SystemExit("SLACK_OWNER_ID を設定してください。操作を許可する自分の Slack ユーザー ID（U...）です。")
 
@@ -192,7 +191,7 @@ def run_bot() -> None:
             return
         _handle_event(body, say, is_mention=False)
 
-    notify_channel = os.getenv("SLACK_NOTIFY_CHANNEL_ID", "").strip()
+    notify_channel = settings.get("SLACK_NOTIFY_CHANNEL_ID").strip()
     if notify_channel:
         t = threading.Thread(
             target=_notify_loop,

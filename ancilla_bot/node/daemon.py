@@ -13,6 +13,7 @@ import psutil
 from loguru import logger
 from websockets.asyncio.client import connect
 
+from ancilla_bot import settings
 from ancilla_bot.node import collect
 from ancilla_bot.node.execute import Executor
 
@@ -101,16 +102,15 @@ async def run(
 
 def run_from_env() -> int:
     """`ancilla node`: 環境変数から設定を読んでフォアグラウンドで動かす。"""
-    import os
     import sys
 
-    url, host_id, token = (os.getenv(k, "").strip() for k in (
+    url, host_id, token = (settings.get(k).strip() for k in (
         "ANCILLA_NODE_CORE_URL", "ANCILLA_NODE_HOST_ID", "ANCILLA_NODE_TOKEN"))
     if not (url and host_id and token):
         print("ANCILLA_NODE_CORE_URL / ANCILLA_NODE_HOST_ID / ANCILLA_NODE_TOKEN を設定してください"
               "（ancilla install node で書き込めます）", file=sys.stderr)
         return 1
-    ca = os.getenv("ANCILLA_NODE_CA_FILE", "").strip()
+    ca = settings.get("ANCILLA_NODE_CA_FILE").strip()
     ctx = ssl.create_default_context(cafile=ca) if ca and url.startswith("wss://") else None
     try:
         asyncio.run(run(url, host_id, token, ssl_context=ctx, executor=Executor.from_env(host_id)))

@@ -1,8 +1,9 @@
 """STT クライアント（faster-whisper-server / OpenAI 互換 API）"""
 
 from __future__ import annotations
-import os
 import httpx
+
+from ancilla_bot import settings
 
 
 _EXT_BY_CONTENT_TYPE = {
@@ -17,7 +18,7 @@ _EXT_BY_CONTENT_TYPE = {
 
 
 def _base_url() -> str:
-    return (os.getenv("STT_BASE_URL") or "").rstrip("/")
+    return settings.get("STT_BASE_URL").rstrip("/")
 
 
 def is_configured() -> bool:

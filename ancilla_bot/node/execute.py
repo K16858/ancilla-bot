@@ -6,13 +6,13 @@ Core が乗っ取られても、ここのローカル許可リスト（ANCILLA_N
 
 from __future__ import annotations
 
-import os
 import subprocess
 import threading
 from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Callable
 
+from ancilla_bot import settings
 from ancilla_bot.homelab import actions
 
 OUTPUT_MAX = 8000
@@ -21,7 +21,7 @@ EXEC_TIMEOUT_SEC = 60
 
 
 def _csv(name: str) -> frozenset[str]:
-    return frozenset(x.strip() for x in os.getenv(name, "").split(",") if x.strip())
+    return frozenset(x.strip() for x in settings.get(name).split(",") if x.strip())
 
 
 def _now() -> str:
