@@ -38,3 +38,20 @@ def test_overflow_skips_system_events(tmp_path: Path, monkeypatch):
     )
     rows = [json.loads(line) for line in (tmp_path / "overflow.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [m["content"] for m in rows] == ["keep"]
+
+
+def test_save_failure_keeps_previous_file(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
+    save_active_history([{"role": "user", "content": "old", "ts": "t"}])
+    before = (tmp_path / "active_history.jsonl").read_bytes()
+
+    def boom(*a, **k):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr("ancilla_bot.memory.conversation_store.json.dumps", boom)
+    try:
+        save_active_history([{"role": "user", "content": "new"}])
+    except RuntimeError:
+        pass
+    assert (tmp_path / "active_history.jsonl").read_bytes() == before
+    assert [p.name for p in tmp_path.iterdir()] == ["active_history.jsonl"]

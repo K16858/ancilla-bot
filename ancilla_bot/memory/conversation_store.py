@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
@@ -88,15 +89,26 @@ def save_active_history(history: list[Message]) -> None:
     """
     p = _path(ACTIVE_FILE)
     _ensure_dir(p.parent)
-    with p.open("w", encoding="utf-8") as f:
-        now_str = _now_str()
-        for m in history:
-            record = {
-                "role": m.get("role", ""),
-                "content": m.get("content", ""),
-                "ts": m.get("ts", now_str),
-            }
-            f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    # 書き込み途中で落ちても履歴が壊れないよう、同じ場所の一時ファイルに書いてから置き換える
+    now_str = _now_str()
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=p.parent, prefix=p.name + ".", suffix=".tmp", delete=False
+        ) as f:
+            tmp = f.name
+            for m in history:
+                record = {
+                    "role": m.get("role", ""),
+                    "content": m.get("content", ""),
+                    "ts": m.get("ts", now_str),
+                }
+                f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        os.replace(tmp, p)
+    except BaseException:
+        if tmp:
+            Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def load_active_history() -> list[Message]:
