@@ -2,21 +2,23 @@
 OpenAI 互換 HTTP クライアント（llama.cpp server 等）
 """
 
-import os
 from typing import Any
 
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
+from ancilla_bot import settings
+
 load_dotenv()
 
-DEFAULT_BASE_URL = os.getenv("LLM_BASE_URL", "")
-DEFAULT_MODEL = os.getenv("LLM_MODEL", "")
-DEFAULT_TIMEOUT = float(os.getenv("LLM_TIMEOUT") or os.getenv("OLLAMA_TIMEOUT", "60"))
-VISION_ENABLED = os.getenv("OLLAMA_VISION_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 # think 未対応／不安定なモデル名の目印（既定 ON の例外）
 _NON_THINKING_MODEL_MARKERS = ("granite", "llama", "mistral", "phi", "sarashina")
+
+
+def default_timeout() -> float:
+    t = settings.get("LLM_TIMEOUT")
+    return t if t is not None else settings.get("OLLAMA_TIMEOUT")
 
 
 def resolve_model(model: str | None, base_url: str | None = None) -> str:
@@ -28,8 +30,8 @@ def _require_config(model: str | None, base_url: str | None = None) -> tuple[str
     from ancilla_bot.cli.health import openai_models
     from ancilla_bot.llm.auto_model import is_auto, pick_auto
 
-    resolved_base = (base_url if base_url is not None else DEFAULT_BASE_URL).strip().rstrip("/")
-    use_model = (model if model is not None else DEFAULT_MODEL).strip()
+    resolved_base = (base_url if base_url is not None else settings.get("LLM_BASE_URL")).strip().rstrip("/")
+    use_model = (model if model is not None else settings.get("LLM_MODEL")).strip()
     if not resolved_base:
         raise ValueError("LLM_PROVIDER=openai のときは LLM_BASE_URL が必要です")
     if not use_model:
@@ -44,7 +46,7 @@ def _require_config(model: str | None, base_url: str | None = None) -> tuple[str
 
 def _auth_headers() -> dict[str, str] | None:
     """LLM_API_KEY があれば Bearer 認証ヘッダを返す（ホスト型エンドポイント用）。"""
-    key = os.getenv("LLM_API_KEY", "").strip()
+    key = settings.get("LLM_API_KEY")
     return {"Authorization": f"Bearer {key}"} if key else None
 
 
@@ -55,10 +57,10 @@ def _model_base_name(model: str) -> str:
 
 def _should_think(model: str) -> bool:
     """既定は ON。OLLAMA_THINK・非対応モデル名で上書き。"""
-    env = os.getenv("OLLAMA_THINK", "").strip().lower()
-    if env in ("1", "true", "yes"):
+    env = settings.get("OLLAMA_THINK").lower()
+    if env in ("1", "true", "yes", "on"):
         return True
-    if env in ("0", "false", "no"):
+    if env in ("0", "false", "no", "off"):
         return False
     base = _model_base_name(model)
     if any(marker in base for marker in _NON_THINKING_MODEL_MARKERS):
@@ -133,7 +135,7 @@ def send_chat(
     *,
     base_url: str | None = None,
     model: str | None = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: float | None = None,
     images: list[str] | None = None,
     think: bool | None = None,
 ) -> str:
@@ -142,9 +144,9 @@ def send_chat(
     think: None ならモデル/OLLAMA_THINK から判定。明示指定で上書き。
     """
     resolved_base, use_model = _require_config(model, base_url)
-    if images and not VISION_ENABLED:
+    if images and not settings.get("OLLAMA_VISION_ENABLED"):
         raise ValueError("画像付きリクエストには OLLAMA_VISION_ENABLED=true が必要です")
-    if images and VISION_ENABLED:
+    if images:
         messages = _with_images(messages, images)
     messages = _normalize_messages(messages)
 
@@ -157,12 +159,12 @@ def send_chat(
             "enable_thinking": _resolve_think(use_model, think=think)
         },
     }
-    max_tokens = os.getenv("LLM_MAX_TOKENS", "").strip()
+    max_tokens = settings.get("LLM_MAX_TOKENS")
     if max_tokens:
-        body["max_tokens"] = int(max_tokens)
+        body["max_tokens"] = max_tokens
 
     logger.debug("openai request url={} model={} messages_count={}", url, use_model, len(messages))
-    data = _post_chat(url, body, timeout=timeout)
+    data = _post_chat(url, body, timeout=timeout if timeout is not None else default_timeout())
     choices = data.get("choices") or []
     if not choices:
         raise ValueError("OpenAI 互換応答に choices が含まれていません")
@@ -177,7 +179,7 @@ def send_chat_message(
     *,
     base_url: str | None = None,
     model: str | None = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: float | None = None,
     images: list[str] | None = None,
     tools: list[dict[str, Any]] | None = None,
     think: bool | None = None,
@@ -187,9 +189,9 @@ def send_chat_message(
     think: None ならモデル/OLLAMA_THINK から判定。明示指定で上書き。
     """
     resolved_base, use_model = _require_config(model, base_url)
-    if images and not VISION_ENABLED:
+    if images and not settings.get("OLLAMA_VISION_ENABLED"):
         raise ValueError("画像付きリクエストには OLLAMA_VISION_ENABLED=true が必要です")
-    if images and VISION_ENABLED:
+    if images:
         messages = _with_images(messages, images)
     messages = _normalize_messages(messages)
 
@@ -204,9 +206,9 @@ def send_chat_message(
     }
     if tools is not None:
         body["tools"] = tools
-    max_tokens = os.getenv("LLM_MAX_TOKENS", "").strip()
+    max_tokens = settings.get("LLM_MAX_TOKENS")
     if max_tokens:
-        body["max_tokens"] = int(max_tokens)
+        body["max_tokens"] = max_tokens
 
     logger.debug(
         "openai request url={} model={} messages_count={} tools={}",
@@ -215,7 +217,7 @@ def send_chat_message(
         len(messages),
         len(tools or []),
     )
-    data = _post_chat(url, body, timeout=timeout)
+    data = _post_chat(url, body, timeout=timeout if timeout is not None else default_timeout())
     choices = data.get("choices") or []
     if not choices:
         raise ValueError("OpenAI 互換応答に choices が含まれていません")

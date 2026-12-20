@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-import os
 
 from loguru import logger
+
+from ancilla_bot import settings
 
 
 def run_preflight() -> str | None:
     """問題があれば理由文字列。問題なければ None。"""
     from ancilla_bot.llm.auto_model import is_auto, pick_auto
 
-    provider = (os.getenv("LLM_PROVIDER") or "ollama").strip().lower()
+    provider = settings.get("LLM_PROVIDER").lower()
     if provider == "openai":
-        base = (os.getenv("LLM_BASE_URL") or "").strip()
-        model = (os.getenv("LLM_MODEL") or "").strip()
+        base = settings.get("LLM_BASE_URL")
+        model = settings.get("LLM_MODEL")
         if not base or not model:
             return "LLM_BASE_URL and LLM_MODEL are required for openai."
         if is_auto(model):
@@ -30,11 +31,11 @@ def run_preflight() -> str | None:
         return _probe_inference()
     from ancilla_bot.cli import health
 
-    base = (os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434").rstrip("/")
+    base = settings.get("OLLAMA_BASE_URL").rstrip("/")
     models = health.ollama_models(base)
     if models is None:
         return f"LLM endpoint unreachable: {base}"
-    model = (os.getenv("OLLAMA_MODEL") or "").strip()
+    model = settings.get("OLLAMA_MODEL")
     if not model:
         return "OLLAMA_MODEL is not set."
     if is_auto(model):

@@ -76,7 +76,7 @@ def test_thinking_switch(sent, monkeypatch, model, env, expected):
 
 
 def test_images_are_attached_to_last_user_message(sent, monkeypatch):
-    monkeypatch.setattr(oc, "VISION_ENABLED", True)
+    monkeypatch.setenv("OLLAMA_VISION_ENABLED", "true")
     oc.send_chat([{"role": "user", "content": "what?"}], base_url=BASE, model="m", images=["QUJD"])
     content = sent[0]["body"]["messages"][-1]["content"]
     assert content == [

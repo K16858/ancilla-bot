@@ -9,6 +9,7 @@ import time
 import httpx
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.llm.openai_client import _auth_headers
 
 
@@ -88,7 +89,7 @@ def display_endpoint(base: str | None = None) -> str:
 
 def ollama_models(base_url: str | None = None, *, timeout: float = 3.0) -> list[str] | None:
     """Ollama の /api/tags のモデル名一覧。到達不能なら None、0 件なら空リスト。"""
-    base = (base_url or os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434").rstrip("/")
+    base = (base_url or settings.get("OLLAMA_BASE_URL")).rstrip("/")
     try:
         with httpx.Client(timeout=timeout) as client:
             resp = client.get(f"{base}/api/tags")
@@ -107,7 +108,7 @@ def ollama_has_model(models: list[str], model: str) -> bool:
 
 def openai_models(base_url: str | None = None, *, timeout: float = 3.0) -> list[str] | None:
     """OpenAI 互換 /v1/models の id 一覧。到達不能または URL なしなら None。"""
-    base = (base_url if base_url is not None else os.getenv("LLM_BASE_URL") or "").strip().rstrip("/")
+    base = (base_url if base_url is not None else settings.get("LLM_BASE_URL")).strip().rstrip("/")
     if not base:
         return None
     try:

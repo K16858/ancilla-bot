@@ -4,17 +4,17 @@ LLM のコンテキスト長取得と履歴上限の自動算出
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
+from ancilla_bot import settings
+
 load_dotenv()
 
 _DEFAULT_HISTORY_CHARS = 4000
-_CHARS_PER_TOKEN = float(os.getenv("ANCILLA_CHARS_PER_TOKEN", "2.0"))
 
 
 def fetch_n_ctx() -> int | None:
@@ -22,7 +22,7 @@ def fetch_n_ctx() -> int | None:
     接続先から実行中コンテキスト長（トークン）を取得する。
     取得失敗時は None。
     """
-    provider = os.getenv("LLM_PROVIDER", "ollama").strip().lower()
+    provider = settings.get("LLM_PROVIDER").lower()
     try:
         if provider == "openai":
             return _fetch_n_ctx_openai()
@@ -33,14 +33,16 @@ def fetch_n_ctx() -> int | None:
 
 
 def _fetch_n_ctx_openai() -> int | None:
-    base = (os.getenv("LLM_BASE_URL") or "").strip().rstrip("/")
+    base = settings.get("LLM_BASE_URL").rstrip("/")
     if not base:
         return None
-    timeout = float(os.getenv("LLM_TIMEOUT") or os.getenv("OLLAMA_TIMEOUT", "10"))
-    from ancilla_bot.llm.openai_client import _auth_headers
+    from ancilla_bot.llm.openai_client import _auth_headers, default_timeout
+
+    # 取得は短く済ませたいので、設定が長くても 10 秒まで
+    timeout = min(default_timeout(), 10.0)
 
     headers = _auth_headers()
-    with httpx.Client(timeout=min(timeout, 15.0)) as client:
+    with httpx.Client(timeout=timeout) as client:
         try:
             resp = client.get(f"{base}/props", headers=headers)
             if resp.status_code == 200:
@@ -64,8 +66,8 @@ def _fetch_n_ctx_openai() -> int | None:
 
 
 def _fetch_n_ctx_ollama() -> int | None:
-    base = (os.getenv("OLLAMA_BASE_URL") or "http://localhost:11434").strip().rstrip("/")
-    model = (os.getenv("OLLAMA_MODEL") or "").strip()
+    base = settings.get("OLLAMA_BASE_URL").rstrip("/")
+    model = settings.get("OLLAMA_MODEL")
     if not model:
         return None
     from ancilla_bot.llm.auto_model import is_auto
@@ -74,8 +76,9 @@ def _fetch_n_ctx_ollama() -> int | None:
         from ancilla_bot.llm.ollama_client import resolve_model
 
         model = resolve_model(model, base)
-    timeout = float(os.getenv("OLLAMA_TIMEOUT", "10"))
-    with httpx.Client(timeout=min(timeout, 15.0)) as client:
+    # 取得は短く済ませたいので、設定が長くても 10 秒まで
+    timeout = min(settings.get("OLLAMA_TIMEOUT"), 10.0)
+    with httpx.Client(timeout=timeout) as client:
         resp = client.post(f"{base}/api/show", json={"name": model})
         resp.raise_for_status()
         data = resp.json()
@@ -95,7 +98,9 @@ def history_chars_from_n_ctx(n_ctx: int) -> int:
     """
     if n_ctx <= 0:
         return _DEFAULT_HISTORY_CHARS
-    chars_per_token = _CHARS_PER_TOKEN if _CHARS_PER_TOKEN > 0 else 2.0
+    chars_per_token = settings.get("ANCILLA_CHARS_PER_TOKEN")
+    if chars_per_token <= 0:
+        chars_per_token = 2.0
     budget_tokens = max(256, n_ctx // 2)
     return max(1000, int(budget_tokens * chars_per_token))
 
@@ -105,9 +110,8 @@ def resolve_max_history_chars() -> int:
     ANCILLA_MAX_HISTORY_CHARS が明示されていればそれを使う。
     未設定なら API から n_ctx を取り自動算出。失敗時は 4000。
     """
-    explicit = os.getenv("ANCILLA_MAX_HISTORY_CHARS", "").strip()
-    if explicit:
-        value = int(explicit)
+    value = settings.get("ANCILLA_MAX_HISTORY_CHARS")
+    if value is not None:
         logger.info("max_history_chars={} (ANCILLA_MAX_HISTORY_CHARS)", value)
         return value
     n_ctx = fetch_n_ctx()

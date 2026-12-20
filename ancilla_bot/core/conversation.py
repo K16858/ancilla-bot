@@ -15,7 +15,7 @@ from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentR
 from ancilla_bot.core.state import STATE
 from ancilla_bot.llm.context_window import resolve_max_history_chars
 from ancilla_bot.heartbeat import db
-from ancilla_bot.llm.ollama_client import VISION_ENABLED
+from ancilla_bot import settings
 from ancilla_bot.memory.compress import compress_once, should_compress
 from ancilla_bot.memory.conversation_store import (
     MAIN_THREAD_ID,
@@ -276,7 +276,7 @@ def _process(
         handled = try_handle_approval_command(user_input, source)
         if handled is not None:
             return ChatReply(handled)
-    if images and not VISION_ENABLED:
+    if images and not settings.get("OLLAMA_VISION_ENABLED"):
         return ChatReply("画像処理は無効です。.env で OLLAMA_VISION_ENABLED=true にしてください（メインモデルが視覚対応の場合）。")
 
     with _ended_lock:

@@ -1,19 +1,18 @@
 from __future__ import annotations
 
-import os
 from typing import List
 
+from ancilla_bot import settings
 from ancilla_bot.llm import send_chat
 from ancilla_bot.memory.short_term import Message, estimate_chars
 
-TRIGGER_RATIO = float(os.getenv("ANCILLA_TIER2_TRIGGER_RATIO", "0.8"))
 BLOCK_SIZE_MESSAGES = 10
 
 
 def should_compress(history: List[Message], max_chars: int) -> bool:
     if max_chars <= 0:
         return False
-    return estimate_chars(history) >= max_chars * TRIGGER_RATIO
+    return estimate_chars(history) >= max_chars * settings.get("ANCILLA_TIER2_TRIGGER_RATIO")
 
 
 def get_oldest_block(history: List[Message], block_size: int | None = None) -> List[Message]:

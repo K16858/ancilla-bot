@@ -3,19 +3,16 @@ Ollama 簡易 HTTP クライアント
 """
 
 import json
-import os
 from typing import Any
 
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
+from ancilla_bot import settings
+
 load_dotenv()
 
-DEFAULT_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-DEFAULT_MODEL = os.getenv("OLLAMA_MODEL", "")
-DEFAULT_TIMEOUT = float(os.getenv("OLLAMA_TIMEOUT", "60"))
-VISION_ENABLED = os.getenv("OLLAMA_VISION_ENABLED", "true").strip().lower() in ("1", "true", "yes")
 # think 未対応／不安定なモデル名の目印（既定 ON の例外）
 _NON_THINKING_MODEL_MARKERS = ("granite", "llama", "mistral", "phi", "sarashina")
 
@@ -24,7 +21,7 @@ def resolve_model(model: str | None, base_url: str) -> str:
     from ancilla_bot.cli.health import ollama_models
     from ancilla_bot.llm.auto_model import is_auto, pick_auto
 
-    use_model = (model if model is not None else DEFAULT_MODEL).strip()
+    use_model = (model if model is not None else settings.get("OLLAMA_MODEL")).strip()
     if not use_model:
         raise ValueError("LLM_PROVIDER=ollama のときは OLLAMA_MODEL が必要です")
     if not is_auto(use_model):
@@ -38,7 +35,7 @@ def resolve_model(model: str | None, base_url: str) -> str:
 def _attach_images(messages: list[dict[str, Any]], images: list[str] | None) -> list[dict[str, Any]]:
     if not images:
         return messages
-    if not VISION_ENABLED:
+    if not settings.get("OLLAMA_VISION_ENABLED"):
         raise ValueError("画像付きリクエストには OLLAMA_VISION_ENABLED=true が必要です")
     if not messages or messages[-1].get("role") != "user":
         raise ValueError("画像付きリクエストには末尾の user メッセージが必要です")
@@ -54,10 +51,10 @@ def _model_base_name(model: str) -> str:
 
 def _should_think(model: str) -> bool:
     """既定は ON。OLLAMA_THINK・非対応モデル名で上書き。"""
-    env = os.getenv("OLLAMA_THINK", "").strip().lower()
-    if env in ("1", "true", "yes"):
+    env = settings.get("OLLAMA_THINK").lower()
+    if env in ("1", "true", "yes", "on"):
         return True
-    if env in ("0", "false", "no"):
+    if env in ("0", "false", "no", "off"):
         return False
     base = _model_base_name(model)
     if any(marker in base for marker in _NON_THINKING_MODEL_MARKERS):
@@ -74,9 +71,9 @@ def _resolve_think(model: str, *, think: bool | None) -> bool:
 def send_chat(
     messages: list[dict[str, Any]],
     *,
-    base_url: str = DEFAULT_BASE_URL,
+    base_url: str | None = None,
     model: str | None = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: float | None = None,
     images: list[str] | None = None,
     think: bool | None = None,
 ) -> str:
@@ -93,6 +90,9 @@ def send_chat(
     Returns:
         LLM が返したテキスト。エラー時は例外を投げる。
     """
+    base_url = base_url if base_url is not None else settings.get("OLLAMA_BASE_URL")
+    if timeout is None:
+        timeout = settings.get("OLLAMA_TIMEOUT")
     use_model = resolve_model(model, base_url)
     messages = _attach_images(messages, images)
     url = f"{base_url.rstrip('/')}/api/chat"
@@ -153,9 +153,9 @@ def send_chat(
 def send_chat_message(
     messages: list[dict[str, Any]],
     *,
-    base_url: str = DEFAULT_BASE_URL,
+    base_url: str | None = None,
     model: str | None = None,
-    timeout: float = DEFAULT_TIMEOUT,
+    timeout: float | None = None,
     images: list[str] | None = None,
     tools: list[dict[str, Any]] | None = None,
     think: bool | None = None,
@@ -163,6 +163,9 @@ def send_chat_message(
     """
     Ollama /api/chat を呼び出し、message オブジェクト全体を返す。native tool calling 用。
     """
+    base_url = base_url if base_url is not None else settings.get("OLLAMA_BASE_URL")
+    if timeout is None:
+        timeout = settings.get("OLLAMA_TIMEOUT")
     use_model = resolve_model(model, base_url)
     messages = _attach_images(messages, images)
     url = f"{base_url.rstrip('/')}/api/chat"
