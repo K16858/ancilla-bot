@@ -9,17 +9,8 @@ from ancilla_bot.tools.registry import TOOL_DESCRIPTIONS, TOOL_REGISTRY, _short_
 # tool name -> (effect, scope)
 _BUILTIN = TOOL_EFFECTS
 _BUILTIN.update({
-    "bash": ("privileged", "os"),
-    "write_file": ("local_write", "workspace"),
-    "edit_file_safe": ("local_write", "workspace"),
-    "trash_file": ("destructive", "workspace"),
-    "move_file": ("local_write", "workspace"),
-    "read_file": ("local_read", "workspace"),
-    "list_workspace": ("local_read", "workspace"),
     "manage_state": ("local_write", "memory"),
     "search_memory": ("local_read", "memory"),
-    "load_skill": ("local_read", "memory"),
-    "set_persona": ("local_read", "memory"),
     "finish": ("local_read", "memory"),
     "notify_user": ("local_write", "os"),
     "homelab_list_hosts": ("local_read", "homelab"),

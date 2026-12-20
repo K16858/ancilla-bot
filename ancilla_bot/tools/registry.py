@@ -12,16 +12,7 @@ from ancilla_bot.homelab.operations import homelab_get_actions, homelab_run_acti
 from ancilla_bot.homelab.incidents import homelab_get_incident, homelab_list_incidents
 from ancilla_bot.homelab.status import homelab_get_metrics, homelab_get_status
 from ancilla_bot.tools.notify_user import notify_user
-from ancilla_bot.tools.bash import bash as bash_impl
-from ancilla_bot.tools.workspace_io import edit_file_safe as workspace_edit_file_safe
-from ancilla_bot.tools.workspace_io import list_workspace as workspace_list_workspace
-from ancilla_bot.tools.workspace_io import move_file as workspace_move_file
-from ancilla_bot.tools.workspace_io import read_file as workspace_read_file
-from ancilla_bot.tools.workspace_io import trash_file as workspace_trash_file
-from ancilla_bot.tools.workspace_io import write_file as workspace_write_file
-from ancilla_bot.skills.loader import read_skill as load_skill_impl
-from ancilla_bot.runtime.persona import set_persona as set_persona_impl
-from ancilla_bot.tools.defs import get_time  # noqa: F401  (tools/__init__ が再公開。defs全体を読み込む)
+from ancilla_bot.tools.defs import get_time, load_skill  # noqa: F401  (tools/__init__ が再公開。defs全体を読み込む)
 from ancilla_bot.tools.spec import TOOL_DESCRIPTIONS, TOOL_REGISTRY
 
 # TOOL_DESCRIPTIONS は catalog 生成の説明文。
@@ -69,52 +60,6 @@ TOOL_DESCRIPTIONS.update({
         "action_input: {\"action\": \"logs\"|\"restart\", \"target\": \"web\"}, optional {\"lines\": 100 (logs, 1-500)}."
     ),
     # ── File operations ───────────────────────────────────────────────────
-    "list_workspace": (
-        "List files and directories inside workspace. "
-        "action_input: {\"path\": \"\"}, optional {\"max_entries\": 100, \"max_depth\": 4}. "
-        "Returns relative paths usable as-is in read_file."
-    ),
-    "read_file": (
-        "Read a file inside workspace. "
-        "action_input: {\"path\": \"NOTE.md\"}, optional {\"max_lines\": 2000}. "
-        "Output is truncated at max_lines."
-    ),
-    "write_file": (
-        "Overwrite a file inside workspace. "
-        "action_input: {\"path\": \"NOTE.md\", \"content\": \"...\"}. "
-        "Replaces the entire file. Use edit_file_safe for partial edits."
-    ),
-    "edit_file_safe": (
-        "Append or partially replace a file (no full overwrite). "
-        "operation=\"append\": {\"path\": \"...\", \"content\": \"...\"}. "
-        "operation=\"replace\" (string): {\"path\": \"...\", \"old\": \"...\", \"new\": \"...\"}. "
-        "operation=\"replace\" (lines): {\"path\": \"...\", \"start_line\": N, \"end_line\": M, \"new\": \"...\"} (1-based)."
-    ),
-    "trash_file": (
-        "Move a workspace file or directory to .trash/. "
-        "action_input: {\"path\": \"old.md\"}."
-    ),
-    "move_file": (
-        "Move a file or directory inside workspace. "
-        "action_input: {\"src\": \"a.md\", \"dest\": \"b.md\"}."
-    ),
-    "bash": (
-        "Run a shell command (cwd=workspace root). Returns stdout+stderr. "
-        "action_input: {\"command\": \"ls -la\"}, optional {\"timeout_sec\": 60, \"stdin_text\": \"...\"}. "
-        "timeout_sec default 60, max 300. Python also works: {\"command\": \"python script.py\"}."
-    ),
-    "load_skill": (
-        "Load a skill's instructions by name. "
-        "action_input: {\"name\": \"skill-name\"}. "
-        "Call when a listed skill matches the current task."
-    ),
-    "set_persona": (
-        "Switch the active runtime persona (does not change character voice). "
-        "action_input: {\"name\": \"general|researcher|developer|operator\", "
-        "\"temporary\": true}. "
-        "Use temporary=true for a run-scoped switch that does not change the saved persona. "
-        "Omit temporary only to persist the persona."
-    ),
     # ── Memory / state ────────────────────────────────────────────────────
     "search_memory": (
         "Search scoped memory rows. "
@@ -151,92 +96,6 @@ TOOL_DESCRIPTIONS.update({
         "action_input: {\"message\": \"...\"}."
     ),
 })
-
-
-def list_workspace(
-    path: str = "",
-    max_entries: int = 100,
-    max_depth: int = 4,
-    **kwargs: Any,
-) -> str:
-    """workspace 内のファイル・ディレクトリ一覧を返す。"""
-    return workspace_list_workspace(
-        path=path,
-        max_entries=max_entries,
-        max_depth=max_depth,
-        **kwargs,
-    )
-
-
-def read_file(path: str, max_lines: int | None = None, **kwargs: Any) -> str:
-    """workspace 内のファイルを読み込む。max_lines で行数制限（省略時 2000）。"""
-    return workspace_read_file(path=path, max_lines=max_lines, **kwargs)
-
-
-def edit_file_safe(
-    path: str,
-    operation: str,
-    content: str | None = None,
-    old: str | None = None,
-    new: str | None = None,
-    start_line: int | None = None,
-    end_line: int | None = None,
-    **kwargs: Any,
-) -> str:
-    """workspace 内のファイルに追記または置換（全上書きは禁止）。"""
-    return workspace_edit_file_safe(
-        path=path,
-        operation=operation,
-        content=content,
-        old=old,
-        new=new,
-        start_line=start_line,
-        end_line=end_line,
-        **kwargs,
-    )
-
-
-def bash(
-    command: str,
-    timeout_sec: int = 60,
-    stdin_text: str | None = None,
-    **kwargs: Any,
-) -> str:
-    """シェルコマンドを workspace をカレントディレクトリとして実行する。"""
-    return bash_impl(command=command, timeout_sec=timeout_sec, stdin_text=stdin_text, **kwargs)
-
-
-def write_file(path: str, content: str, **kwargs: Any) -> str:
-    """workspace 内のファイルに書き込む。"""
-    return workspace_write_file(path=path, content=content, **kwargs)
-
-
-def trash_file(path: str, **kwargs: Any) -> str:
-    return workspace_trash_file(path=path, **kwargs)
-
-
-def move_file(src: str, dest: str, **kwargs: Any) -> str:
-    return workspace_move_file(src=src, dest=dest, **kwargs)
-
-
-def load_skill(name: str, **kwargs: Any) -> str:
-    """SKILL.md の本文を返す。"""
-    from ancilla_bot.skills.evolution import note_skill_loaded
-    from ancilla_bot.skills.loader import list_skills
-
-    result = load_skill_impl(name=name, **kwargs)
-    if not result.startswith("Error:"):
-        key = (name or "").strip()
-        for skill in list_skills():
-            if skill.name == key:
-                note_skill_loaded(skill.name, skill.version)
-                break
-    return result
-
-
-def set_persona(name: str, **kwargs: Any) -> str:
-    return set_persona_impl(name=name, **kwargs)
-
 
 
 def search_memory(
@@ -300,15 +159,6 @@ TOOL_REGISTRY.update({
     "homelab_get_incident": homelab_get_incident,
     "homelab_get_actions": homelab_get_actions,
     "homelab_run_action": homelab_run_action,
-    "list_workspace": list_workspace,
-    "edit_file_safe": edit_file_safe,
-    "bash": bash,
-    "load_skill": load_skill,
-    "set_persona": set_persona,
-    "read_file": read_file,
-    "write_file": write_file,
-    "trash_file": trash_file,
-    "move_file": move_file,
     "search_memory": search_memory,
     "manage_state": manage_state,
     "notify_user": notify_user,
