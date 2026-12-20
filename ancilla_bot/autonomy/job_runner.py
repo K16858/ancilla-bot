@@ -11,7 +11,7 @@ from loguru import logger
 from ancilla_bot.autonomy.heartbeat import is_agent_success
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
 from ancilla_bot.core.execution import AgentRuntime
-from ancilla_bot.core.resume_prompt import build_resume_prompt
+from ancilla_bot.core.resume_prompt import step_line
 from ancilla_bot.core.run_context import run_task_id
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import db
@@ -39,9 +39,13 @@ def _build_message(job: dict) -> str:
             parts.append(f"progress: {job['progress']}")
         if artifacts:
             parts.append("artifacts: " + ", ".join(artifacts))
-    prev = db.latest_task_run(job["id"])
-    if prev and prev["status"] == "suspended":  # 会話に譲って止まった Run の記録を渡す
-        parts.append(build_resume_prompt(prev, db.list_agent_run_steps(prev["id"])))
+    steps = db.list_task_run_steps(job["id"])  # 中断・落ちた Run を含む全 Run の記録を1か所にまとめて渡す
+    if steps:
+        omitted = max(0, len(steps) - JOB_MAX_TOOL_TURNS)
+        parts.append("前の Run の記録（古い順。済んだことは繰り返さず、続きから進める）:")
+        if omitted:
+            parts.append(f"（古い {omitted} 件は省略）")
+        parts.extend(step_line(s) for s in steps[omitted:])
     return "\n".join(parts)
 
 

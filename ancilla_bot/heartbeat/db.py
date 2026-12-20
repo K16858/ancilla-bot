@@ -535,17 +535,6 @@ def get_agent_run(run_id: str) -> dict[str, Any] | None:
         return _row_to_dict(cur, row) if row else None
 
 
-def latest_task_run(task_id: int) -> dict[str, Any] | None:
-    """job に紐付いた Run のうち最新のもの（実行役の Run だけが紐付く）。"""
-    ensure_schema()
-    with _conn() as c:
-        row = c.execute(
-            "SELECT id FROM agent_runs WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-            (int(task_id),),
-        ).fetchone()
-    return get_agent_run(row[0]) if row else None
-
-
 def list_agent_run_steps(run_id: str) -> list[dict[str, Any]]:
     ensure_schema()
     with _conn() as c:
@@ -554,6 +543,19 @@ def list_agent_run_steps(run_id: str) -> list[dict[str, Any]]:
             "observation, error, created_at, completed_at "
             "FROM agent_run_steps WHERE run_id = ? ORDER BY turn_index ASC, id ASC",
             (run_id,),
+        )
+        return [_row_to_dict(cur, row) for row in cur.fetchall()]
+
+
+def list_task_run_steps(task_id: int) -> list[dict[str, Any]]:
+    """job に紐付いた全 Run の記録済みステップ（古い Run から、ターン順）。"""
+    ensure_schema()
+    with _conn() as c:
+        cur = c.execute(
+            "SELECT s.turn_index, s.status, s.action, s.observation, s.error "
+            "FROM agent_run_steps s JOIN agent_runs r ON r.id = s.run_id "
+            "WHERE r.task_id = ? ORDER BY r.created_at, r.rowid, s.turn_index, s.id",
+            (int(task_id),),
         )
         return [_row_to_dict(cur, row) for row in cur.fetchall()]
 
@@ -998,7 +1000,15 @@ def settle_running_job(task_id: int, status: str, progress: str | None = None) -
 def requeue_running_jobs() -> int:
     """in_progress のまま残った job（落ちた・再起動した）を pending に戻す。戻した件数を返す。"""
     ensure_schema()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with _conn() as c:
+        # 取り残された running の Run を、job を戻す前に中断扱いにする
+        c.execute(
+            "UPDATE agent_runs SET status = 'cancelled', last_error = 'Core が止まって中断した', "
+            "updated_at = ?, completed_at = ? WHERE status = 'running' AND task_id IN "
+            "(SELECT id FROM user_tasks WHERE kind = 'job' AND status = 'in_progress')",
+            (now, now),
+        )
         cur = c.execute("UPDATE user_tasks SET status = 'pending' WHERE kind = 'job' AND status = 'in_progress'")
         return cur.rowcount
 

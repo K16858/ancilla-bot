@@ -10,6 +10,14 @@ def _clip(text: object, limit: int = 80) -> str:
     return s if len(s) <= limit else s[: limit - 3] + "..."
 
 
+def step_line(step: dict[str, Any]) -> str:
+    detail = step.get("error") or step.get("observation") or ""
+    return (
+        f"- turn={step['turn_index']} status={step['status']} "
+        f"action={step.get('action') or '-'} detail={_clip(detail, 300)}"
+    )
+
+
 def build_resume_prompt(run: dict[str, Any], steps: list[dict[str, Any]]) -> str:
     lines = [
         "[RESUME_AGENT_RUN]",
@@ -22,13 +30,7 @@ def build_resume_prompt(run: dict[str, Any], steps: list[dict[str, Any]]) -> str
         "",
         "Recorded steps:",
     ]
-    for step in steps:
-        detail = step.get("error") or step.get("observation") or ""
-        action = step.get("action") or "-"
-        lines.append(
-            f"- turn={step['turn_index']} status={step['status']} "
-            f"action={action} detail={_clip(detail, 300)}"
-        )
+    lines.extend(step_line(step) for step in steps)
     lines.extend(
         [
             "",

@@ -201,7 +201,7 @@ def test_suspended_job_resumes_with_recorded_steps(monkeypatch, real_loop):
     rt = AgentRuntime()
     assert job_runner.run_next_job(rt, NOW) is True
     assert db.get_user_task(j)["status"] == "pending" and _notes() == []  # 静かに待ちへ戻る
-    assert db.latest_task_run(j)["status"] == "suspended"
+    assert [r["status"] for r in db.list_agent_runs() if r["source"] == "job"] == ["suspended"]
     clear_suspend()
 
     second = FakeCaller(
@@ -211,11 +211,53 @@ def test_suspended_job_resumes_with_recorded_steps(monkeypatch, real_loop):
     monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: second)
     assert job_runner.run_next_job(rt, NOW) is True
     sent = second.seen[0][-1]["content"]
-    assert "[RESUME_AGENT_RUN]" in sent and "action=demo_a" in sent and "調査結果A" in sent
+    assert "前の Run の記録" in sent and "action=demo_a" in sent and "調査結果A" in sent
     assert db.get_user_task(j)["status"] == "completed"
     assert [n["message"] for n in _notes()] == ["続きの報告"]
     runs = [r for r in db.list_agent_runs() if r["source"] == "job"]
-    assert len(runs) == 2 and db.latest_task_run(j)["status"] == "completed"
+    assert sorted(r["status"] for r in runs) == ["completed", "suspended"]
+
+
+def _run(task_id, run_id, status, notes):
+    db.create_agent_run(run_id, source="job", user_input="入力")
+    db.update_agent_run_status(run_id, status)
+    with db._conn() as c:
+        c.execute("UPDATE agent_runs SET task_id = ? WHERE id = ?", (task_id, run_id))
+    for i, note in enumerate(notes):
+        sid = db.create_agent_run_step(run_id, turn_index=i, status="running", action="demo_a")
+        db.complete_agent_run_step(sid, "completed", observation=note)
+
+
+def test_message_carries_steps_of_all_runs_without_nesting():
+    j = _job("固有の調べもの")
+    _run(j, "r1", "suspended", ["一回目の結果"])
+    _run(j, "r2", "suspended", ["二回目の結果"])
+    _run(j, "r3", "running", ["落ちた時の結果"])
+    msg = job_runner._build_message(db.get_user_task(j))
+    assert msg.count("固有の調べもの") == 1 and msg.count(job_runner.JOB_RULES) == 1
+    assert "[RESUME_AGENT_RUN]" not in msg
+    assert msg.index("一回目の結果") < msg.index("二回目の結果") < msg.index("落ちた時の結果")
+
+
+def test_message_caps_steps_to_max_turns():
+    j = _job()
+    n = job_runner.JOB_MAX_TOOL_TURNS
+    _run(j, "r1", "suspended", [f"結果{i:03d}" for i in range(n + 3)])
+    msg = job_runner._build_message(db.get_user_task(j))
+    assert "古い 3 件は省略" in msg and "結果002" not in msg and "結果003" in msg and f"結果{n + 2:03d}" in msg
+
+
+def test_requeue_cancels_orphaned_runs_only():
+    j, other = _job(), _job()
+    db.start_job(j)
+    _run(j, "orphan", "running", [])
+    _run(j, "done", "completed", [])
+    _run(other, "other", "running", [])  # in_progress ではない job の Run は触らない
+    assert db.requeue_running_jobs() == 1
+    assert db.get_agent_run("orphan")["status"] == "cancelled"
+    assert db.get_agent_run("orphan")["last_error"] == "Core が止まって中断した"
+    assert db.get_agent_run("orphan")["completed_at"]
+    assert db.get_agent_run("done")["status"] == "completed" and db.get_agent_run("other")["status"] == "running"
 
 
 def test_chat_preempts_running_job_and_job_never_runs_twice(monkeypatch, real_loop):
