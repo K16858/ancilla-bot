@@ -879,6 +879,68 @@ def mark_user_tasks_completed(task_ids: list[int]) -> None:
     set_user_task_status(task_ids, "completed")
 
 
+def create_user_task(kind: str, content: str, scheduled_at: str, *, owner: str = "user", source: str = "user") -> int:
+    """user_tasks に todo / job を1件作り id を返す。"""
+    ensure_schema()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _conn() as c:
+        cur = c.execute(
+            "INSERT INTO user_tasks (scheduled_at, content, completed, owner, source, kind, created_at) "
+            "VALUES (?, ?, 0, ?, ?, ?, ?)",
+            (scheduled_at, content, owner, source, kind, now),
+        )
+        return int(cur.lastrowid)
+
+
+def get_user_task(task_id: int) -> dict[str, Any] | None:
+    ensure_schema()
+    with _conn() as c:
+        cur = c.execute("SELECT * FROM user_tasks WHERE id = ?", (int(task_id),))
+        row = cur.fetchone()
+        return _row_to_dict(cur, row) if row else None
+
+
+def update_user_task(
+    task_id: int,
+    *,
+    status: str | None = None,
+    progress: str | None = None,
+    artifacts: list[str] | None = None,
+    last_run_id: str = "",
+) -> None:
+    """status / progress / artifacts のうち渡されたものを書く。status を書くなら completed も揃える。"""
+    if status is not None and status not in USER_TASK_STATUSES:
+        raise ValueError(f"unknown task status: {status}")
+    sets: list[str] = ["last_run_id = ?"]
+    vals: list[Any] = [last_run_id]
+    if status is not None:
+        sets += ["status = ?", "completed = ?"]
+        vals += [status, int(status in _USER_TASK_CLOSED)]
+    if progress is not None:
+        sets.append("progress = ?")
+        vals.append(progress)
+    if artifacts is not None:
+        sets.append("artifacts = ?")
+        vals.append(json.dumps(artifacts, ensure_ascii=False))
+    ensure_schema()
+    with _conn() as c:
+        c.execute(f"UPDATE user_tasks SET {', '.join(sets)} WHERE id = ?", [*vals, int(task_id)])
+
+
+def start_job(task_id: int, run_id: str) -> bool:
+    """job を pending から in_progress にして run を紐付ける（背景の実行者だけが呼ぶ）。取れたら True。"""
+    ensure_schema()
+    with _conn() as c:
+        cur = c.execute(
+            "UPDATE user_tasks SET status = 'in_progress', last_run_id = ? "
+            "WHERE id = ? AND kind = 'job' AND status = 'pending'",
+            (run_id, int(task_id)),
+        )
+        if cur.rowcount:
+            c.execute("UPDATE agent_runs SET task_id = ? WHERE id = ?", (int(task_id), run_id))
+        return bool(cur.rowcount)
+
+
 def mark_agent_tasks_completed(task_ids: list[int]) -> None:
     """指定した agent_tasks id を完了済みにする。"""
     if not task_ids:

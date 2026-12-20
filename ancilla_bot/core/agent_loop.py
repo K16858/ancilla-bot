@@ -12,7 +12,7 @@ from loguru import logger
 
 from ancilla_bot.core.cancel import is_cancelled, is_suspended
 from ancilla_bot.core.reflection import verify_answer
-from ancilla_bot.core.run_context import is_autonomous, run_source
+from ancilla_bot.core.run_context import current_run_id, is_autonomous, run_source
 from ancilla_bot.heartbeat.db import (
     append_audit_log,
     complete_agent_run_step,
@@ -217,20 +217,24 @@ def _run_agent_loop_with_tools(
         {"role": "user", "content": user_input},
     ]
     _inject_time_note(messages)
-    return _agent_loop_turns(
-        run_id=run_id,
-        messages=messages,
-        on_turn=on_turn,
-        images=images,
-        max_turns=max_turns,
-        nag_interval=nag_interval,
-        nag_message=nag_message,
-        source=source,
-        user_input=user_input,
-        start_turn=0,
-        turns_since_manage_state=0,
-        retry_after_verify=False,
-    )
+    run_token = current_run_id.set(run_id)
+    try:
+        return _agent_loop_turns(
+            run_id=run_id,
+            messages=messages,
+            on_turn=on_turn,
+            images=images,
+            max_turns=max_turns,
+            nag_interval=nag_interval,
+            nag_message=nag_message,
+            source=source,
+            user_input=user_input,
+            start_turn=0,
+            turns_since_manage_state=0,
+            retry_after_verify=False,
+        )
+    finally:
+        current_run_id.reset(run_token)
 
 
 def continue_after_approval(
@@ -238,7 +242,7 @@ def continue_after_approval(
     pending: dict[str, Any],
 ) -> tuple[str, str | None]:
     """Execute the approved tool and resume the same agent run."""
-    from ancilla_bot.core.run_context import run_source
+    from ancilla_bot.core.run_context import current_run_id, run_source
 
     tool_name = str(pending["tool_name"])
     args = normalize_args(tool_name, dict(pending.get("args") or {}))
@@ -250,6 +254,7 @@ def continue_after_approval(
     assistant_message = pending.get("assistant_message")
 
     token = run_source.set(source)
+    run_token = current_run_id.set(run_id)
     from ancilla_bot.runtime.persona import _temporary_persona
     from ancilla_bot.skills.evolution import reset_skill_run_tracking, restore_skill_run_tracking
 
@@ -323,6 +328,7 @@ def continue_after_approval(
     finally:
         restore_skill_run_tracking(skill_tokens)
         _temporary_persona.reset(persona_token)
+        current_run_id.reset(run_token)
         run_source.reset(token)
 
 
