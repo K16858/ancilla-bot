@@ -79,3 +79,27 @@ def test_bad_value_gives_default(monkeypatch):
     assert settings.get("ANCILLA_API_PORT") == 8765
     monkeypatch.setenv("OLLAMA_VISION_ENABLED", "maybe")
     assert settings.get("OLLAMA_VISION_ENABLED") is True
+
+
+_IMPORT_ALL = """
+import importlib, pkgutil
+import ancilla_bot
+from ancilla_bot import settings
+read = []
+orig = settings.get
+settings.get = lambda name: read.append(name) or orig(name)
+for m in pkgutil.walk_packages(ancilla_bot.__path__, "ancilla_bot."):
+    if not m.name.endswith("__main__"):
+        importlib.import_module(m.name)
+print(",".join(read))
+"""
+
+
+def test_no_setting_is_read_at_import():
+    """.env は main() の最初に読む。import のときに設定を読むと、.env の値を取りこぼす。"""
+    import subprocess
+    import sys
+
+    out = subprocess.run([sys.executable, "-c", _IMPORT_ALL], capture_output=True, text=True, timeout=120)
+    assert out.returncode == 0, out.stderr[-2000:]
+    assert out.stdout.strip() == "", f"import のときに読んでいる設定: {out.stdout.strip()}"

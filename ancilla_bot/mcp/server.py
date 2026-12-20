@@ -11,13 +11,12 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
+from ancilla_bot.core import conversation
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.execution import get_runtime
-from ancilla_bot.llm.context_window import resolve_max_history_chars
 from ancilla_bot.memory.short_term import append_and_trim
 
 INSTRUCTIONS = "Talk to Ancilla. Pass the user's message in the message argument."
-_MAX_HISTORY_CHARS = resolve_max_history_chars()
 _DEFAULT_SESSION = "default"
 _NON_TOOL_METHODS = (
     "prompts/list",
@@ -84,7 +83,7 @@ def create_ancilla_mcp_server() -> MCPServer:
                     {"role": "user", "content": text},
                     {"role": "assistant", "content": answer},
                 ],
-                max_chars=_MAX_HISTORY_CHARS,
+                max_chars=conversation._max_history_chars(),  # 初回に LLM へ問い合わせる（import 時ではなく）
             )
             return answer
         finally:
