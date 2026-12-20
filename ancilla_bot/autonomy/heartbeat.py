@@ -12,7 +12,7 @@ from loguru import logger
 
 from ancilla_bot.ambient.aggregator import collect_context_snapshot
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
-from ancilla_bot.core.cancel import is_cancelled
+from ancilla_bot.core.cancel import reset_cancel
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import retry as heartbeat_retry
@@ -189,9 +189,6 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
     """該当タスク・リマインダーがあれば擬似メッセージを ReAct に投入"""
     while not stop.is_set():
         try:
-            if is_cancelled():
-                stop.wait(HEARTBEAT_INTERVAL_SEC)
-                continue
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
             date_changed = STATE.last_heartbeat_date is not None and today != STATE.last_heartbeat_date
@@ -218,6 +215,7 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
             if not runtime.try_begin("autonomous"):
                 stop.wait(HEARTBEAT_INTERVAL_SEC)
                 continue
+            reset_cancel()  # 何も動いていないので、残っている取り消しは終わった Run に向けたもの
             try:
                 history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
                 from ancilla_bot.runtime.persona import begin_temporary_persona, end_temporary_persona

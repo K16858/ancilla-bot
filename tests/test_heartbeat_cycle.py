@@ -4,7 +4,7 @@ import pytest
 
 from ancilla_bot.autonomy import heartbeat as hb
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY
-from ancilla_bot.core.cancel import reset_cancel
+from ancilla_bot.core.cancel import is_cancelled, request_cancel, reset_cancel
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import db
@@ -174,3 +174,15 @@ def test_busy_runtime_skips_and_rows_stay_due(monkeypatch):
     assert _completed(rid) == 0
     assert [r["id"] for r in db.get_due_reminders()] == [rid]
     assert runtime.current.state == "running"  # 会話側の保持を奪っていない
+
+
+def test_stale_cancel_flag_does_not_block_due_reminder(monkeypatch):
+    # 夜にチャットを取り消したあと何も動いていない: 残った取り消しで期限切れを止めない
+    rid = _add_reminder("取り消しの残り")
+    request_cancel()
+    agent = FakeAgent("お知らせです。")
+    _iterate(monkeypatch, agent)
+
+    assert len(agent.calls) == 1
+    assert _completed(rid) == 1
+    assert not is_cancelled()
