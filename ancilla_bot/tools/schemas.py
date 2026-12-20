@@ -148,49 +148,6 @@ TOOL_PARAMETERS.update({
         {"message": {"type": "string", "description": "User-facing reply"}},
         required=["message"],
     ),
-    "homelab_list_hosts": _EMPTY_OBJECT,
-    "homelab_list_services": _schema(
-        {"host": {"type": "string", "description": "Optional host id to filter by"}},
-    ),
-    "homelab_inspect": _schema(
-        {"id": {"type": "string", "description": "Host id or service id"}},
-        required=["id"],
-    ),
-    "homelab_get_status": _schema(
-        {"id": {"type": "string", "description": "Optional host or service id (omit for a summary of all)"}},
-    ),
-    "homelab_get_metrics": _schema(
-        {"id": {"type": "string", "description": "Host id"}},
-        required=["id"],
-    ),
-    "homelab_list_incidents": _schema(
-        {
-            "all": {"type": "boolean", "description": "Include resolved incidents"},
-            "limit": {"type": "integer", "description": "Max incidents (default 20)"},
-        },
-    ),
-    "homelab_get_incident": _schema(
-        {"id": {"type": "string", "description": "Incident id, e.g. INC-000001"}},
-        required=["id"],
-    ),
-    "homelab_get_actions": _schema(
-        {"target": {"type": "string", "description": "Service id filter"}},
-    ),
-    "homelab_run_action": _schema(
-        {
-            "action": {"type": "string", "enum": ["logs", "restart"]},
-            "target": {"type": "string", "description": "Service id declared in homelab.yaml"},
-            "lines": {"type": "integer", "description": "logs only: number of lines (1-500, default 100)"},
-        },
-        required=["action", "target"],
-    ),
-    "homelab_get_events": _schema(
-        {
-            "subject": {"type": "string", "description": "Host/Service id filter"},
-            "since": {"type": "string", "description": "Relative (30m, 24h, 7d) or ISO time"},
-            "limit": {"type": "integer", "description": "Max events (default 50)"},
-        },
-    ),
 })
 
 
