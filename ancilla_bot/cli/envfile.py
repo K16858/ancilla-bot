@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import tempfile
 from pathlib import Path
+
+from dotenv import dotenv_values
+from dotenv.parser import parse_stream
 
 from ancilla_bot.cli.paths import get_root
 from ancilla_bot.settings import SETTINGS
@@ -13,6 +17,24 @@ from ancilla_bot.settings import SETTINGS
 SECRET_KEYS = {s.name for s in SETTINGS if s.secret}
 
 _LINE_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
+
+
+def _reads_as(text: str) -> str | None:
+    """python-dotenv が `K=text` の右辺をどう読むか（読めなければ None。${...} の展開はここでは見ない）。"""
+    b = next(parse_stream(io.StringIO(f"K={text}\n")), None)
+    return None if b is None or b.error else b.value
+
+
+def format_value(value: str) -> str:
+    """値を .env の右辺の書き方にする。起動のとき python-dotenv が同じ値に読み戻せる形を返し、できなければ ValueError。"""
+    if any(c in value for c in "\r\n\0"):
+        raise ValueError("値に改行は使えません")
+    if "${" in value:  # python-dotenv は引用符の中でも ${...} を展開する
+        raise ValueError("値に ${ は使えません")
+    for text in (value, f"'{value}'"):
+        if _reads_as(text) == value:
+            return text
+    raise ValueError("この値は .env に書けません（' と # を一緒に含む値など）")
 
 
 def env_path(root: Path | None = None) -> Path:
@@ -37,22 +59,11 @@ def ensure_env_file(root: Path | None = None) -> Path:
 
 
 def read_env_map(path: Path | None = None) -> dict[str, str]:
+    """起動のとき（settings.load_env）と同じく python-dotenv で読む。"""
     p = path or env_path()
     if not p.is_file():
         return {}
-    out: dict[str, str] = {}
-    for line in p.read_text(encoding="utf-8").splitlines():
-        s = line.strip()
-        if not s or s.startswith("#"):
-            continue
-        m = _LINE_RE.match(s)
-        if not m:
-            continue
-        key, raw = m.group(1), m.group(2).strip()
-        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"'):
-            raw = raw[1:-1]
-        out[key] = raw
-    return out
+    return {k: v for k, v in dotenv_values(p, encoding="utf-8").items() if v is not None}
 
 
 def get_value(key: str, *, path: Path | None = None) -> str | None:
@@ -95,8 +106,9 @@ def set_values(updates: dict[str, str | None], *, path: Path | None = None) -> l
     """
     キーを更新/追記/削除する。
     値が None ならキー行を削除。
-    戻り値は変更されたキー一覧。
+    戻り値は変更されたキー一覧。書けない値（format_value）が1つでもあれば何も書かずに ValueError。
     """
+    formatted = {k: format_value(v) for k, v in updates.items() if v is not None}
     p = path or ensure_env_file()
     original = p.read_text(encoding="utf-8") if p.is_file() else ""
     lines = original.splitlines(keepends=True)
@@ -120,18 +132,13 @@ def set_values(updates: dict[str, str | None], *, path: Path | None = None) -> l
             continue
         seen.add(key)
         new_val = updates[key]
-        old_val = m.group(2).strip()
-        if len(old_val) >= 2 and old_val[0] == old_val[-1] and old_val[0] in ("'", '"'):
-            old_compare = old_val[1:-1]
-        else:
-            old_compare = old_val
         if new_val is None:
             if key not in changed:
                 changed.append(key)
             continue
-        if old_compare != new_val:
+        if _reads_as(m.group(2).strip()) != new_val:
             changed.append(key)
-        new_lines.append(f"{key}={new_val}\n")
+        new_lines.append(f"{key}={formatted[key]}\n")
 
     for key, new_val in updates.items():
         if key in seen:
@@ -139,7 +146,7 @@ def set_values(updates: dict[str, str | None], *, path: Path | None = None) -> l
         if new_val is None:
             continue
         changed.append(key)
-        new_lines.append(f"{key}={new_val}\n")
+        new_lines.append(f"{key}={formatted[key]}\n")
 
     text = "".join(new_lines)
     _atomic_write(p, text)
