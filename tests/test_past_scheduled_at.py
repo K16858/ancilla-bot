@@ -5,7 +5,7 @@ from ancilla_bot.heartbeat import db
 
 
 def test_insert_rejects_past_scheduled_at(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     past = (datetime.now() - timedelta(days=14)).strftime("%Y-%m-%d %H:%M:%S")
     result = db.manage_state(
         "reminders",
@@ -18,7 +18,7 @@ def test_insert_rejects_past_scheduled_at(tmp_path: Path, monkeypatch) -> None:
 
 
 def test_insert_allows_near_future(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     future = (datetime.now() + timedelta(hours=1)).strftime("%Y-%m-%d %H:%M:%S")
     result = db.manage_state(
         "reminders",

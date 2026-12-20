@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import threading
 from contextlib import closing, contextmanager
@@ -15,11 +14,9 @@ from typing import Any, Callable, Iterator
 
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.heartbeat import db
 
-DEFAULT_NOTIFICATIONS_DIR = Path(
-    os.getenv("ANCILLA_NOTIFICATIONS_DIR", "data/notifications")
-)
 PENDING_FILE = "pending.jsonl"
 
 _SCHEMA_NOTIFICATIONS = """
@@ -70,7 +67,7 @@ def _emit(event: dict[str, Any]) -> None:
 
 
 def _dir() -> Path:
-    return Path(os.getenv("ANCILLA_NOTIFICATIONS_DIR", str(DEFAULT_NOTIFICATIONS_DIR)))
+    return Path(settings.get("ANCILLA_NOTIFICATIONS_DIR"))
 
 
 def _pending_path() -> Path:

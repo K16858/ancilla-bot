@@ -5,7 +5,7 @@ from ancilla_bot.heartbeat import db
 
 
 def _db(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path / "ws"))
     (tmp_path / "ws").mkdir()
 

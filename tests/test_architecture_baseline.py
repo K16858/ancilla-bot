@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from ancilla_bot.heartbeat import db
-from ancilla_bot.memory import core as memory_core
 from ancilla_bot.memory.core import build_core_memory
 from ancilla_bot.skills.loader import read_skill
 from ancilla_bot.tools.registry import TOOL_REGISTRY
@@ -51,7 +50,7 @@ def test_core_memory_includes_character_agent_skills(monkeypatch, character_prom
 def test_tools_catalog_includes_set_persona(monkeypatch):
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(ROOT / "workspace"))
     monkeypatch.setenv("ANCILLA_SKILLS_DIR", str(ROOT / "skills"))
-    monkeypatch.setattr(memory_core, "DEFAULT_PROMPTS_DIR", ROOT / "data" / "prompts")
+    monkeypatch.setenv("ANCILLA_PROMPTS_DIR", str(ROOT / "data" / "prompts"))
     from ancilla_bot.tools.registry import build_tools_system_prompt
 
     prompt = build_tools_system_prompt()
@@ -69,7 +68,7 @@ def test_load_bundled_skill(monkeypatch):
 def test_memories_insert_projects_user_md(tmp_path: Path, monkeypatch):
     ws = tmp_path / "ws"
     ws.mkdir()
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(ws))
     result = db.manage_state(
         "memories",

@@ -14,7 +14,7 @@ def test_agent_task_persona_and_temporary(tmp_path: Path, monkeypatch):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setenv("ANCILLA_PERSONAS_DIR", str(root / "personas"))
     monkeypatch.setenv("ANCILLA_ACTIVE_PERSONA_PATH", str(tmp_path / "active_persona.txt"))
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     persona_mod.end_temporary_persona()
     set_persona("general")
     msg = db.manage_state(

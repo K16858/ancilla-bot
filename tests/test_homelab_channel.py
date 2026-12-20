@@ -22,7 +22,7 @@ services:
 
 @pytest.fixture(autouse=True)
 def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     monkeypatch.setattr(inv, "load_inventory", lambda: inv.parse_inventory(YAML))
     channel._connections.clear()
     channel.latest_telemetry.clear()

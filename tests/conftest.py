@@ -3,8 +3,6 @@ from pathlib import Path
 
 import pytest
 
-from ancilla_bot.memory import core as memory_core
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -14,7 +12,7 @@ def character_prompts(tmp_path: Path, monkeypatch) -> Path:
     prompts = tmp_path / "prompts"
     prompts.mkdir()
     shutil.copy(ROOT / "data" / "prompts" / "CHARACTER.md.example", prompts / "CHARACTER.md")
-    monkeypatch.setattr(memory_core, "DEFAULT_PROMPTS_DIR", prompts)
+    monkeypatch.setenv("ANCILLA_PROMPTS_DIR", str(prompts))
     return prompts
 
 
@@ -31,9 +29,6 @@ def _redirect(mp: pytest.MonkeyPatch, base: Path) -> None:
         mp.setenv(k, str(v))
 
     for mod, attr, val in [
-        ("ancilla_bot.heartbeat.db", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
-        ("ancilla_bot.memory.conversation_store", "DEFAULT_CONVERSATION_DIR", base / "conversation"),
-        ("ancilla_bot.notifications.store", "DEFAULT_NOTIFICATIONS_DIR", base / "notifications"),
         ("ancilla_bot.discord_bot", "NOTIFICATIONS_DIR", base / "notifications"),
         ("ancilla_bot.slack_bot", "NOTIFICATIONS_DIR", base / "notifications"),
     ]:

@@ -11,9 +11,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Iterable
 
+from ancilla_bot import settings
+
 Message = dict[str, str]
 
-DEFAULT_CONVERSATION_DIR = Path(os.getenv("ANCILLA_CONVERSATION_DIR", "data/conversation"))
 ACTIVE_FILE = "active_history.jsonl"
 OVERFLOW_FILE = "overflow.jsonl"
 THREADS_DIR = "threads"
@@ -49,7 +50,7 @@ def _ensure_dir(path: Path) -> None:
 
 
 def _path(filename: str) -> Path:
-    base = Path(os.getenv("ANCILLA_CONVERSATION_DIR", str(DEFAULT_CONVERSATION_DIR)))
+    base = Path(settings.get("ANCILLA_CONVERSATION_DIR"))
     return base / filename
 
 

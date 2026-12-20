@@ -5,7 +5,7 @@ from ancilla_bot.skills import evolution as evo
 
 
 def _ws_skill(tmp_path: Path, monkeypatch, *, status: str = "trial") -> Path:
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     ws = tmp_path / "ws"
     skill_dir = ws / "skills" / "draft"
     skill_dir.mkdir(parents=True)
@@ -55,7 +55,7 @@ def test_rollback_restores_trial(tmp_path: Path, monkeypatch):
 
 
 def test_flush_skill_runs_records_outcome(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     tokens = evo.reset_skill_run_tracking()
     try:
         evo.note_skill_loaded("draft", 1)

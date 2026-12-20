@@ -6,15 +6,13 @@ workspace Skill は catalog 上の Capability だけを要求できる。
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
+from ancilla_bot import settings
 from ancilla_bot.cli.paths import get_workspace
-
-DEFAULT_SKILLS_DIR = Path(os.getenv("ANCILLA_SKILLS_DIR", "skills"))
 
 
 @dataclass(frozen=True)
@@ -104,7 +102,7 @@ def _requires_known_capabilities(skill: SkillMeta) -> bool:
 
 
 def list_skills() -> list[SkillMeta]:
-    bundled = Path(os.getenv("ANCILLA_SKILLS_DIR", str(DEFAULT_SKILLS_DIR)))
+    bundled = Path(settings.get("ANCILLA_SKILLS_DIR"))
     workspace = get_workspace() / "skills"
     merged = _scan_dir(bundled)
     for name, skill in _scan_dir(workspace).items():

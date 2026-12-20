@@ -5,24 +5,26 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from ancilla_bot import settings
+
 
 def get_root() -> Path:
     """ANCILLA_ROOT があればそれ、無ければ cwd（開発用）。"""
-    raw = (os.getenv("ANCILLA_ROOT") or "").strip()
+    raw = settings.get("ANCILLA_ROOT")
     if raw:
         return Path(raw).expanduser().resolve()
     return Path.cwd().resolve()
 
 
 def get_home(root: Path | None = None) -> Path:
-    raw = (os.getenv("ANCILLA_HOME") or "").strip()
+    raw = settings.get("ANCILLA_HOME")
     if raw:
         return Path(raw).expanduser().resolve()
     return (root or get_root()) / "data" / "home"
 
 
 def get_workspace(root: Path | None = None) -> Path:
-    raw = (os.getenv("ANCILLA_WORKSPACE_DIR") or "").strip()
+    raw = settings.get("ANCILLA_WORKSPACE_DIR")
     if raw:
         return Path(raw).expanduser().resolve()
     return get_home(root) / "workspace"

@@ -112,7 +112,7 @@ def test_freshness_boundary():
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     monkeypatch.setattr(inv, "load_inventory", lambda: I)
 
 

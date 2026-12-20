@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -10,6 +9,7 @@ from typing import Any, Final
 
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.ambient.aggregator import collect_context_snapshot
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
 from ancilla_bot.core.execution import AgentRuntime
@@ -139,7 +139,7 @@ def _build_agent_wakeup_message(wakeups: list) -> str:
 def _load_proactive_rules() -> list[dict[str, Any]]:
     import yaml
 
-    path = Path(os.getenv("ANCILLA_PROACTIVE_RULES_PATH", "data/proactive_rules.yaml"))
+    path = Path(settings.get("ANCILLA_PROACTIVE_RULES_PATH"))
     if not path.exists():
         return []
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}

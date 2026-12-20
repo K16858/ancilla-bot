@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import mimetypes
-import os
 from pathlib import Path
 from urllib.parse import unquote
 
+from ancilla_bot import settings
 from ancilla_bot.cli.paths import get_root
 
 HINT = "webui をビルドしてください（cd webui && npm ci && npm run build）"
@@ -19,12 +19,12 @@ _MIME_OVERRIDES = {
 
 
 def dist_dir() -> Path:
-    raw = (os.getenv("ANCILLA_WEBUI_DIR") or "").strip()
+    raw = settings.get("ANCILLA_WEBUI_DIR")
     return Path(raw).expanduser().resolve() if raw else get_root() / "webui" / "dist"
 
 
 def companion_dist_dir() -> Path:
-    raw = (os.getenv("ANCILLA_COMPANION_DIR") or "").strip()
+    raw = settings.get("ANCILLA_COMPANION_DIR")
     return Path(raw).expanduser().resolve() if raw else get_root() / "companion" / "dist"
 
 

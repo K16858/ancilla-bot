@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,7 +7,8 @@ from typing import Any
 
 import yaml
 
-DEFAULT_PERSONAS_DIR = Path(os.getenv("ANCILLA_PERSONAS_DIR", "personas"))
+from ancilla_bot import settings
+
 # ponytail: run override; file is the durable primary.
 _temporary_persona: ContextVar[str | None] = ContextVar("temporary_persona", default=None)
 _ALWAYS_ALLOW = frozenset({"set_persona", "load_skill", "finish"})
@@ -33,11 +33,11 @@ _DEFAULT_MEMORY_CLASSES = ("semantic", "working", "procedural", "artifact")
 
 
 def _personas_dir() -> Path:
-    return Path(os.getenv("ANCILLA_PERSONAS_DIR", str(DEFAULT_PERSONAS_DIR)))
+    return Path(settings.get("ANCILLA_PERSONAS_DIR"))
 
 
 def active_persona_path() -> Path:
-    raw = (os.getenv("ANCILLA_ACTIVE_PERSONA_PATH") or "").strip()
+    raw = settings.get("ANCILLA_ACTIVE_PERSONA_PATH")
     if raw:
         return Path(raw)
     from ancilla_bot.cli.paths import get_root

@@ -138,7 +138,7 @@ def test_valid_args_still_run(loop):
 def test_approval_resume_validates_args(tmp_path, monkeypatch):
     from ancilla_bot.runtime.approval import approve_run, save_pending_approval
 
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     db.ensure_schema()
     calls = []
     monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "write_file", lambda **kw: calls.append(kw) or "wrote")

@@ -6,17 +6,13 @@ SQLite: user_tasks, agent_tasks, reminders, finances, interests, audit_log。
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from ancilla_bot import settings
 from ancilla_bot.heartbeat import migrations
-
-DEFAULT_CONVERSATION_DIR = Path(
-    os.getenv("ANCILLA_CONVERSATION_DIR", "data/conversation")
-)
 
 # ツールから操作可能なテーブル（ホワイトリスト）
 ALLOWED_TABLES = (
@@ -36,7 +32,7 @@ ALLOWED_TABLES = (
 
 def get_db_path() -> Path:
     """Heartbeat 用 DB ファイルのパス。ANCILLA_CONVERSATION_DIR 配下の ancilla.db。"""
-    return DEFAULT_CONVERSATION_DIR / "ancilla.db"
+    return Path(settings.get("ANCILLA_CONVERSATION_DIR")) / "ancilla.db"
 
 
 def _conn() -> sqlite3.Connection:

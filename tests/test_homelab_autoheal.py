@@ -38,7 +38,7 @@ class Env:
 
 @pytest.fixture
 def base(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     p = tmp_path / "h.yaml"
     p.write_text(YAML, encoding="utf-8")
     monkeypatch.setenv("ANCILLA_HOMELAB_PATH", str(p))

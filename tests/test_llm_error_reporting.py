@@ -21,7 +21,7 @@ def test_not_success(exc):
 
 
 def test_agent_loop_returns_specific_message(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     db.ensure_schema()
 
     class FakeCaller:

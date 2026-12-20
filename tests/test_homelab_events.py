@@ -12,7 +12,7 @@ T0 = datetime(2026, 11, 7, 12, 0, 0)
 
 @pytest.fixture(autouse=True)
 def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     monkeypatch.setattr(events, "_subscribers", [])
 
 

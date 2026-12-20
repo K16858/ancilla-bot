@@ -12,7 +12,7 @@ from ancilla_bot.tools import registry as registry_mod
 
 
 def _db(tmp_path: Path, monkeypatch):
-    monkeypatch.setattr(db, "DEFAULT_CONVERSATION_DIR", tmp_path)
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     db.ensure_schema()
 
 
