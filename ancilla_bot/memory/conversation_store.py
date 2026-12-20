@@ -16,6 +16,8 @@ Message = dict[str, str]
 DEFAULT_CONVERSATION_DIR = Path(os.getenv("ANCILLA_CONVERSATION_DIR", "data/conversation"))
 ACTIVE_FILE = "active_history.jsonl"
 OVERFLOW_FILE = "overflow.jsonl"
+THREADS_DIR = "threads"
+MAIN_THREAD_ID = 1  # メイン会話。active_history.jsonl をそのまま使う
 
 
 def is_system_event_content(content: str | None) -> bool:
@@ -51,6 +53,26 @@ def _path(filename: str) -> Path:
     return base / filename
 
 
+def _check_thread_id(thread_id: int) -> int:
+    # パス操作に使われないよう、正の int（bool 除く）だけ通す
+    if isinstance(thread_id, bool) or not isinstance(thread_id, int) or thread_id < 1:
+        raise ValueError(f"invalid thread_id: {thread_id!r}")
+    return thread_id
+
+
+def _thread_file(thread_id: int) -> Path:
+    """スレッドの履歴ファイル。メインは active_history.jsonl、話題は threads/<id>.jsonl。"""
+    if _check_thread_id(thread_id) == MAIN_THREAD_ID:
+        return _path(ACTIVE_FILE)
+    return _path(f"{THREADS_DIR}/{thread_id}.jsonl")
+
+
+def _thread_overflow_file(thread_id: int) -> Path:
+    if _check_thread_id(thread_id) == MAIN_THREAD_ID:
+        return _path(OVERFLOW_FILE)
+    return _path(f"{THREADS_DIR}/{thread_id}.overflow.jsonl")
+
+
 def _now_str() -> str:
     """
     タイムスタンプ文字列（YYYY-MM-DD HH:MM）を返す。
@@ -58,7 +80,7 @@ def _now_str() -> str:
     return datetime.now().strftime("%Y-%m-%d %H:%M")
 
 
-def append_overflow(messages: Iterable[Message]) -> None:
+def append_overflow(messages: Iterable[Message], thread_id: int = MAIN_THREAD_ID) -> None:
     """
     アクティブ履歴から溢れたメッセージを overflow.jsonl に追記する（退避した記録）。
     今は読み出す処理は無く、会話の記録を失わないために残している。
@@ -68,7 +90,7 @@ def append_overflow(messages: Iterable[Message]) -> None:
     msgs = filter_system_event_messages(messages)
     if not msgs:
         return
-    p = _path(OVERFLOW_FILE)
+    p = _thread_overflow_file(thread_id)
     _ensure_dir(p.parent)
     with p.open("a", encoding="utf-8") as f:
         ts = _now_str()
@@ -82,12 +104,22 @@ def append_overflow(messages: Iterable[Message]) -> None:
 
 
 def save_active_history(history: list[Message]) -> None:
+    """メイン会話の履歴を保存する。"""
+    save_history(history)
+
+
+def load_active_history() -> list[Message]:
+    """メイン会話の履歴を読み込む。"""
+    return load_history()
+
+
+def save_history(history: list[Message], thread_id: int = MAIN_THREAD_ID) -> None:
     """
-    アクティブな会話履歴を active_history.jsonl に保存する（上書き）。
+    スレッドの会話履歴を保存する（上書き）。メインは active_history.jsonl。
     各行には role, content とあわせてタイムスタンプも保存する。
     既存メッセージに ts があればそれを優先し、無ければ現在時刻を付与する。
     """
-    p = _path(ACTIVE_FILE)
+    p = _thread_file(thread_id)
     _ensure_dir(p.parent)
     # 書き込み途中で落ちても履歴が壊れないよう、同じ場所の一時ファイルに書いてから置き換える
     now_str = _now_str()
@@ -111,11 +143,11 @@ def save_active_history(history: list[Message]) -> None:
         raise
 
 
-def load_active_history() -> list[Message]:
+def load_history(thread_id: int = MAIN_THREAD_ID) -> list[Message]:
     """
-    active_history.jsonl から会話履歴を読み込む。ファイルが無ければ空リスト。
+    スレッドの会話履歴を読み込む。ファイルが無ければ空リスト。
     """
-    p = _path(ACTIVE_FILE)
+    p = _thread_file(thread_id)
     if not p.exists():
         return []
     result: list[Message] = []
