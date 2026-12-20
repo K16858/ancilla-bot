@@ -44,15 +44,22 @@ async def _handle_approval(text: str) -> str | None:
     return await asyncio.to_thread(request_core_approval, *parsed, "discord")
 
 
-async def _request_cancel() -> bool:
+async def _request_cancel() -> bool | None:
+    """実際に止めたら True、止めるものが無ければ False、呼び出し失敗は None。"""
     url = _get_cancel_url()
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             resp = await client.post(url, json={})
             resp.raise_for_status()
-            return True
+            return bool(resp.json().get("cancelled"))
     except Exception:
-        return False
+        return None
+
+
+def _stop_reply(cancelled: bool | None) -> str:
+    if cancelled is None:
+        return "キャンセルに失敗しました。デーモンが起動しているか確認してください。"
+    return "会話の処理を止めました。" if cancelled else "止める会話の処理はありませんでした。"
 
 
 async def _call_daemon(message: str, images: list[str] | None = None) -> str:
@@ -205,17 +212,10 @@ def run_bot() -> None:
 
     @tree.command(name="stop", description="進行中の会話の処理をキャンセルする")
     async def stop_command(interaction: discord.Interaction) -> None:
-        ok = await _request_cancel()
-        if ok:
-            await interaction.response.send_message(
-                "キャンセルを要求しました。",
-                ephemeral=True,
-            )
-        else:
-            await interaction.response.send_message(
-                "キャンセルに失敗しました。デーモンが起動しているか確認してください。",
-                ephemeral=True,
-            )
+        await interaction.response.send_message(
+            _stop_reply(await _request_cancel()),
+            ephemeral=True,
+        )
 
     @client.event
     async def on_ready():
