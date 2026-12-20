@@ -67,7 +67,8 @@ def run_health_loop(interval: float = REPORT_INTERVAL_SEC, stop: threading.Event
     with httpx.Client(timeout=HEALTH_TIMEOUT_SEC, follow_redirects=False) as client:
         while not stop.is_set():
             try:
-                check_all(inv.load_inventory(), client)
+                if inv.inventory_path().is_file():  # HomeLab を使わない（homelab.yaml が無い）ときは何もしない
+                    check_all(inv.load_inventory(), client)
             except Exception as e:  # inventory 不正でもループは止めない
                 logger.warning("health check failed: {}", e)
             try:
