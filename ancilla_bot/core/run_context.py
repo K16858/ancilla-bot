@@ -15,7 +15,7 @@ current_run_id: ContextVar[str] = ContextVar("current_run_id", default="")
 # いまの Run が担当している job の id（背景の実行者だけが入れる）
 run_task_id: ContextVar[int | None] = ContextVar("run_task_id", default=None)
 
-_AUTONOMOUS = frozenset({"idle_reflection", "heartbeat", "proactive", "event", "routine"})
+_AUTONOMOUS = frozenset({"idle_reflection", "heartbeat", "proactive", "event", "routine", "job"})
 
 
 def is_autonomous() -> bool:
@@ -26,6 +26,6 @@ def current_source() -> str:
     src = run_source.get()
     if src in ("idle_reflection", "proactive"):
         return "idle"
-    if src in ("heartbeat", "event", "routine"):
+    if src in ("heartbeat", "event", "routine", "job"):
         return "scheduler"
     return "user"

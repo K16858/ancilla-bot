@@ -935,18 +935,61 @@ def update_user_task(
         c.execute(f"UPDATE user_tasks SET {', '.join(sets)} WHERE id = ?", [*vals, int(task_id)])
 
 
-def start_job(task_id: int, run_id: str) -> bool:
-    """job を pending から in_progress にして run を紐付ける（背景の実行者だけが呼ぶ）。取れたら True。"""
+def start_job(task_id: int) -> bool:
+    """job を pending から in_progress にする（背景の実行者だけが呼ぶ）。取れたら True。"""
     ensure_schema()
     with _conn() as c:
         cur = c.execute(
-            "UPDATE user_tasks SET status = 'in_progress', last_run_id = ? "
-            "WHERE id = ? AND kind = 'job' AND status = 'pending'",
-            (run_id, int(task_id)),
+            "UPDATE user_tasks SET status = 'in_progress' WHERE id = ? AND kind = 'job' AND status = 'pending'",
+            (int(task_id),),
         )
-        if cur.rowcount:
-            c.execute("UPDATE agent_runs SET task_id = ? WHERE id = ?", (int(task_id), run_id))
         return bool(cur.rowcount)
+
+
+def link_run_to_task(run_id: str, task_id: int) -> None:
+    """Run を job に紐付ける（agent_runs.task_id と user_tasks.last_run_id）。"""
+    ensure_schema()
+    with _conn() as c:
+        c.execute("UPDATE agent_runs SET task_id = ? WHERE id = ?", (int(task_id), run_id))
+        c.execute("UPDATE user_tasks SET last_run_id = ? WHERE id = ?", (run_id, int(task_id)))
+
+
+def next_pending_job(at: datetime) -> dict[str, Any] | None:
+    """実行予定時刻を過ぎた pending の job のうち、いちばん古いもの。"""
+    ensure_schema()
+    with _conn() as c:
+        cur = c.execute(
+            "SELECT * FROM user_tasks WHERE kind = 'job' AND status = 'pending' "
+            "AND datetime(scheduled_at) <= datetime(?) ORDER BY scheduled_at ASC, id ASC LIMIT 1",
+            (at.strftime("%Y-%m-%d %H:%M:%S"),),
+        )
+        row = cur.fetchone()
+        return _row_to_dict(cur, row) if row else None
+
+
+def settle_running_job(task_id: int, status: str, progress: str | None = None) -> bool:
+    """in_progress の job だけ status（と progress）を書く。手元で取り消された job は書き換えない。"""
+    if status not in USER_TASK_STATUSES:
+        raise ValueError(f"unknown task status: {status}")
+    ensure_schema()
+    sets, vals = ["status = ?", "completed = ?"], [status, int(status in _USER_TASK_CLOSED)]
+    if progress is not None:
+        sets.append("progress = ?")
+        vals.append(progress)
+    with _conn() as c:
+        cur = c.execute(
+            f"UPDATE user_tasks SET {', '.join(sets)} WHERE id = ? AND kind = 'job' AND status = 'in_progress'",
+            [*vals, int(task_id)],
+        )
+        return bool(cur.rowcount)
+
+
+def requeue_running_jobs() -> int:
+    """in_progress のまま残った job（落ちた・再起動した）を pending に戻す。戻した件数を返す。"""
+    ensure_schema()
+    with _conn() as c:
+        cur = c.execute("UPDATE user_tasks SET status = 'pending' WHERE kind = 'job' AND status = 'in_progress'")
+        return cur.rowcount
 
 
 def mark_agent_tasks_completed(task_ids: list[int]) -> None:

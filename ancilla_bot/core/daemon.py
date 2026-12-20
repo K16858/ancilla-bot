@@ -16,6 +16,7 @@ from ancilla_bot.api.server import run_server
 from ancilla_bot.assistant import companion_session
 from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop
 from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
+from ancilla_bot.autonomy.job_runner import job_loop
 from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.cancel import request_cancel
@@ -217,7 +218,7 @@ def run_core(args: argparse.Namespace) -> None:
 
     def _resume_suspended(run_id: str) -> None:
         run = get_agent_run(run_id)
-        if run is None or run.get("source") == "routine":  # ルーチンは期限のまま残り、次の確認でやり直す
+        if run is None or run.get("source") in ("routine", "job"):  # 期限のまま・待ちに戻って、実行役がやり直す
             return
         history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
         runtime.begin("autonomous")
@@ -342,6 +343,7 @@ def run_core(args: argparse.Namespace) -> None:
         daemon=True,
         name="routines",
     )
+    job_thread = threading.Thread(target=job_loop, args=(runtime, stop), daemon=True, name="jobs")
     idle_thread = threading.Thread(
         target=idle_reflection_loop,
         args=(runtime, stop),
@@ -351,6 +353,7 @@ def run_core(args: argparse.Namespace) -> None:
     if preflight_error is None:
         fast_thread.start()
         routine_thread.start()
+        job_thread.start()
         idle_thread.start()
         logger.info(
             "idle reflection: threshold={}min cooldown={}min",
@@ -382,6 +385,7 @@ def run_core(args: argparse.Namespace) -> None:
         if preflight_error is None:
             fast_thread.join(timeout=3)
             routine_thread.join(timeout=3)
+            job_thread.join(timeout=3)
             idle_thread.join(timeout=3)
         from ancilla_bot.cli import process as cli_process
 

@@ -12,12 +12,13 @@ from loguru import logger
 
 from ancilla_bot.core.cancel import is_cancelled, is_suspended
 from ancilla_bot.core.reflection import verify_answer
-from ancilla_bot.core.run_context import current_run_id, is_autonomous, run_source
+from ancilla_bot.core.run_context import current_run_id, is_autonomous, run_source, run_task_id
 from ancilla_bot.heartbeat.db import (
     append_audit_log,
     complete_agent_run_step,
     create_agent_run,
     create_agent_run_step,
+    link_run_to_task,
     resolve_pending_approval,
     update_agent_run_status,
 )
@@ -207,6 +208,8 @@ def _run_agent_loop_with_tools(
 ) -> tuple[str, str | None]:
     run_id = uuid.uuid4().hex
     create_agent_run(run_id, source=source, user_input=user_input, parent_run_id=parent_run_id)
+    if run_task_id.get() is not None:  # 背景の job の Run
+        link_run_to_task(run_id, run_task_id.get())
     history = list(conversation_history or [])
     messages: list[dict[str, Any]] = [
         {

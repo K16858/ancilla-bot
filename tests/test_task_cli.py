@@ -22,7 +22,7 @@ def test_list_and_show(run):
     t = db.create_user_task("todo", "提出する", "2999-01-01 09:00:00")
     j = db.create_user_task("job", "調べて", "2000-01-01 00:00:00")
     db.create_agent_run("r1", source="routine", user_input="u")
-    assert db.start_job(j, "r1")
+    assert db.start_job(j)
     db.update_user_task(j, progress="半分", artifacts=["out/a.md"], last_run_id="r1")
     db.set_user_task_status([t], "cancelled")
     code, out = run("list")

@@ -1,0 +1,105 @@
+"""頼まれた仕事（job）の実行ループ（pending を1件ずつ裏で走らせ、結果を通知で届ける）。"""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime
+
+from loguru import logger
+
+from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
+from ancilla_bot.core.execution import AgentRuntime
+from ancilla_bot.core.run_context import run_task_id
+from ancilla_bot.core.state import STATE
+from ancilla_bot.heartbeat import db
+from ancilla_bot.memory.conversation_store import load_active_history
+from ancilla_bot.notifications import append_notification
+
+JOB_POLL_SEC = 30
+JOB_MAX_TOOL_TURNS = 24
+JOB_RULES = (
+    "ツールで調べて進める。途中のメモや成果物はワークスペースに保存し、そのつど task_update（progress, artifacts）で記録する。"
+    "終わったら task_update で status=completed と artifacts を記録し、最後の答えに結果をまとめる（それが利用者への報告になる）。"
+    "利用者の入力が要るときは task_update で status=waiting_input にして progress に質問を書く。"
+    "実行できないときは status=failed にして progress に理由を書く。"
+    "notify_user は使わない。ツールで確かめたことだけを書く。"
+)
+
+
+def _build_message(job: dict) -> str:
+    parts = [f"[SYSTEM_EVENT:JOB] 頼まれた仕事（task id={job['id']}）を実行してください。", job["content"], JOB_RULES]
+    artifacts = json.loads(job.get("artifacts") or "[]")
+    if job.get("progress") or artifacts:
+        parts.append("これは続きです。前回までの記録から続きを進める。")
+        if job.get("progress"):
+            parts.append(f"progress: {job['progress']}")
+        if artifacts:
+            parts.append("artifacts: " + ", ".join(artifacts))
+    return "\n".join(parts)
+
+
+def _notify(message: str, level: str, detail: str) -> None:
+    append_notification(message, source="job", level=level, category="task", detail=detail)
+
+
+def settle_job(task_id: int, response: str) -> None:
+    """Run が終わった job の行を読み直し、状態に応じて通知・差し戻しをする。"""
+    job = db.get_user_task(task_id)
+    if job is None or job["status"] == "cancelled":
+        return
+    response = (response or "").strip()
+    head = job["content"][:80]
+    if job["status"] == "completed":
+        arts = ", ".join(json.loads(job.get("artifacts") or "[]"))
+        _notify(response or job["progress"] or "完了しました", "info", head + (f"\n成果物: {arts}" if arts else ""))
+    elif job["status"] == "failed":
+        _notify(f"頼まれた仕事が実行できませんでした: {head}", "warning", (job["progress"] or response)[:200])
+    elif job["status"] == "waiting_input":
+        _notify(job["progress"] or "入力が必要です", "notice", head)
+    elif job["status"] == "in_progress":
+        if response == SUSPENDED_REPLY or response.startswith("処理をキャンセル"):  # 会話に譲った・止められた。静かにやり直す
+            db.settle_running_job(task_id, "pending")
+            return
+        note = f"報告なしで終了した: {response[:100]}"  # 完了の記録なし・エラー・ターン上限・承認待ちなど
+        progress = f"{job['progress']}\n{note}" if job["progress"] else note
+        if db.settle_running_job(task_id, "waiting_input", progress):
+            _notify(f"頼まれた仕事が報告なしで止まりました: {head}", "warning", note)
+
+
+def run_next_job(runtime: AgentRuntime, now: datetime | None = None) -> bool:
+    """期限の来た pending の job を最大1件だけ実行する。実行したら True。"""
+    job = db.next_pending_job(now or datetime.now())
+    if job is None or not runtime.try_begin("autonomous"):
+        return False
+    try:
+        if not db.start_job(job["id"]):  # 手元で取り消されたなど。取り損ねた
+            return False
+        token = run_task_id.set(job["id"])
+        response = ""
+        try:
+            history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
+            response, _emotion = run_agent_loop_with_tools(
+                _build_message(job), history, on_turn=None, source="job", max_turns=JOB_MAX_TOOL_TURNS
+            )
+        except Exception as e:
+            logger.warning("job {} failed: {}", job["id"], e)
+            response = f"内部エラー: {e}"
+        finally:
+            run_task_id.reset(token)
+            settle_job(job["id"], response)
+        return True
+    finally:
+        runtime.end()
+
+
+def job_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
+    n = db.requeue_running_jobs()  # 前回の実行中に落ちた job をやり直す
+    if n:
+        logger.info("jobs: requeued {} interrupted job(s)", n)
+    while not stop.is_set():
+        try:
+            run_next_job(runtime)
+        except Exception as e:
+            logger.warning("job loop error: {}", e)
+        stop.wait(JOB_POLL_SEC)

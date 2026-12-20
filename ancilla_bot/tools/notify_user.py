@@ -29,8 +29,8 @@ def notify_user(
     通知を 1 件送る。intent は必須。remind / request_action は user-owned commitment_id が必要。
     """
     _ = kwargs
-    if run_source.get() == "routine":  # ルーチンは最後の答えを runner が通知する。ここで送ると二重に届く
-        return "Error: ルーチンの実行中は notify_user を使わない。伝えたいことは最後の答えに書く（それが通知になる）。"
+    if run_source.get() in ("routine", "job"):  # 最後の答えを runner が通知する。ここで送ると二重に届く
+        return "Error: ルーチン・頼まれた仕事の実行中は notify_user を使わない。伝えたいことは最後の答えに書く（それが通知になる）。"
     intent_n = str(intent or "").strip().lower()
     if intent_n not in _INTENTS:
         return "Error: intent must be inform, suggest, remind, request_action, or warning."

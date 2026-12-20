@@ -59,8 +59,8 @@ def test_job_from_chat():
     assert task_update(j, artifacts=["a.md"]).startswith("Error")
     assert task_update(j, status="cancelled").startswith("Updated")
     k = _job()
-    assert db.start_job(k, "r1") and _status(k) == "in_progress"
-    assert not db.start_job(k, "r2")
+    assert db.start_job(k) and _status(k) == "in_progress"
+    assert not db.start_job(k)
     db.update_user_task(k, status="waiting_input")
     assert task_update(k, status="pending", progress="答え").startswith("Updated")
     t = db.get_user_task(k)
@@ -72,7 +72,7 @@ def test_job_own_run(tmp_path):
     tok = run_task_id.set(j)
     try:
         assert task_update(j, progress="x").startswith("Error")  # まだ pending
-        db.start_job(j, "r1")
+        db.start_job(j)
         assert task_update(j, status="pending").startswith("Error")
         assert task_update(j, progress="半分", artifacts=["out/a.md"]).startswith("Updated")
         assert task_update(j, artifacts=["out/a.md", "b.md"]).startswith("Updated")
@@ -88,8 +88,8 @@ def test_job_own_run(tmp_path):
 
 def test_job_own_run_works_when_autonomous_but_other_jobs_do_not():
     j, other = _job(), _job()
-    db.start_job(j, "r1")
-    db.start_job(other, "r2")
+    db.start_job(j)
+    db.start_job(other)
     src, tok = run_source.set("heartbeat"), run_task_id.set(j)
     try:
         assert task_update(j, progress="途中").startswith("Updated")
@@ -117,11 +117,13 @@ def test_last_run_id_recorded():
     assert db.get_user_task(1)["last_run_id"] == "run-abc"
 
 
-def test_start_job_links_run():
+def test_link_run_to_task():
     db.ensure_schema()
-    db.create_agent_run("r9", source="routine", user_input="u")
+    db.create_agent_run("r9", source="job", user_input="u")
     j = _job()
-    assert db.start_job(j, "r9")
+    assert db.start_job(j)
+    db.link_run_to_task("r9", j)
+    assert db.get_user_task(j)["last_run_id"] == "r9"
     with db._conn() as c:
         assert c.execute("SELECT task_id FROM agent_runs WHERE id='r9'").fetchone()[0] == j
 
