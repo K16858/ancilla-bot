@@ -4,20 +4,19 @@ import pytest
 
 from ancilla_bot.autonomy import routines
 from ancilla_bot.core.run_context import run_source
-from ancilla_bot.heartbeat import db
+from ancilla_bot.heartbeat import db, migrations
 
 DAILY = {"kind": "daily", "time": "08:00"}
 T0 = datetime(2026, 12, 19, 7, 0)
 
 
-def test_v1_db_upgrades_to_v2():
+def test_v1_db_upgrades_to_v2(monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(migrations, "MIGRATIONS", [])  # v1（BASELINE）のまま止める
+        db.ensure_schema()
     db.ensure_schema()
     with db._conn() as c:
-        c.execute("DROP TABLE routines")
-        c.execute("PRAGMA user_version = 1")
-    db.ensure_schema()
-    with db._conn() as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert c.execute("PRAGMA user_version").fetchone()[0] == migrations.BASELINE + len(migrations.MIGRATIONS)
         assert c.execute("SELECT COUNT(*) FROM routines").fetchone()[0] == 0
 
 

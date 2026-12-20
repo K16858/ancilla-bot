@@ -725,9 +725,11 @@ def _get_due_from_table(table: str, *, at: datetime | None = None) -> list[dict[
             )
         else:
             extra = ", owner, source, kind, task_key" if table == "reminders" else ", owner, source"
+            # user_tasks は todo だけ（job は背景の実行者が扱うので heartbeat は拾わない）
+            only_todo = " AND kind = 'todo'" if table == "user_tasks" else ""
             cur = conn.execute(
                 f"SELECT id, scheduled_at, content, completed, created_at{extra} FROM {table} "
-                "WHERE datetime(scheduled_at) <= datetime(?) AND completed = 0 ORDER BY scheduled_at ASC",
+                f"WHERE datetime(scheduled_at) <= datetime(?) AND completed = 0{only_todo} ORDER BY scheduled_at ASC",
                 (ts,),
             )
         rows = cur.fetchall()
@@ -853,17 +855,28 @@ def has_due_work(*, at: datetime | None = None) -> bool:
     return len(tasks) > 0 or len(reminders) > 0
 
 
-def mark_user_tasks_completed(task_ids: list[int]) -> None:
-    """指定した user_tasks id を完了済みにする。"""
+USER_TASK_STATUSES = ("pending", "in_progress", "waiting_input", "completed", "failed", "cancelled")
+_USER_TASK_CLOSED = ("completed", "failed", "cancelled")
+
+
+def set_user_task_status(task_ids: list[int], status: str) -> None:
+    """user_tasks の status を書き、completed を揃える（完了・失敗・取消なら 1、それ以外は 0）。"""
+    if status not in USER_TASK_STATUSES:
+        raise ValueError(f"unknown task status: {status}")
     if not task_ids:
         return
     ensure_schema()
     with _conn() as c:
         placeholders = ",".join("?" * len(task_ids))
         c.execute(
-            f"UPDATE user_tasks SET completed = 1 WHERE id IN ({placeholders})",
-            task_ids,
+            f"UPDATE user_tasks SET status = ?, completed = ? WHERE id IN ({placeholders})",
+            [status, int(status in _USER_TASK_CLOSED), *task_ids],
         )
+
+
+def mark_user_tasks_completed(task_ids: list[int]) -> None:
+    """指定した user_tasks id を完了済みにする。"""
+    set_user_task_status(task_ids, "completed")
 
 
 def mark_agent_tasks_completed(task_ids: list[int]) -> None:

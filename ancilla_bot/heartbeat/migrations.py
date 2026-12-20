@@ -33,7 +33,22 @@ def _v2_routines(conn: sqlite3.Connection) -> None:
     )
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v2_routines]
+def _v3_task_kind(conn: sqlite3.Connection) -> None:
+    """user_tasks に種類（todo/job）・状態・進捗・成果物を足す。agent_runs にはタスクとの紐付け。"""
+    for col, spec in (
+        ("kind", "TEXT NOT NULL DEFAULT 'todo'"),
+        ("status", "TEXT NOT NULL DEFAULT 'pending'"),
+        ("notified_at", "TEXT NOT NULL DEFAULT ''"),
+        ("progress", "TEXT NOT NULL DEFAULT ''"),
+        ("artifacts", "TEXT NOT NULL DEFAULT '[]'"),  # ワークスペース相対パスの JSON 配列
+        ("last_run_id", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        conn.execute(f"ALTER TABLE user_tasks ADD COLUMN {col} {spec}")
+    conn.execute("UPDATE user_tasks SET status = 'completed' WHERE completed = 1")
+    conn.execute("ALTER TABLE agent_runs ADD COLUMN task_id INTEGER")
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v2_routines, _v3_task_kind]
 BASELINE = 1
 
 
