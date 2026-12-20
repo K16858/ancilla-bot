@@ -47,10 +47,6 @@ def _resumable(run: dict[str, Any] | None) -> bool:
     return run is not None and run.get("source") not in _NO_RESUME_SOURCES
 
 
-# メッセージ待ち行列
-PENDING_MESSAGES: list[dict[str, Any]] = []
-
-
 def _handle_message(
     user_input: str,
     conversation_history: list[dict[str, str]],
@@ -71,9 +67,6 @@ def _handle_message(
 
     runtime = agent_runtime or get_runtime()
     if runtime.current_kind() == "interactive":
-        PENDING_MESSAGES.append(
-            {"input": user_input, "images": images, "source": source or "unknown"}
-        )
         raise ConversationBusy
 
     runtime.preempt_for_interactive()

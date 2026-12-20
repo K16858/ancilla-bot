@@ -27,19 +27,14 @@ def test_wait_first_reply_returns_offered_text():
         rt.end()
 
 
-def test_busy_interactive_raises_and_queues():
+def test_busy_interactive_raises():
     rt = AgentRuntime()
     rt.begin("interactive")
-    daemon.PENDING_MESSAGES.clear()
     try:
         with pytest.raises(ConversationBusy):
             daemon._handle_message("hi", [], rt, 1000, None, source="api")
-        assert daemon.PENDING_MESSAGES == [
-            {"input": "hi", "images": None, "source": "api"}
-        ]
     finally:
         rt.end()
-        daemon.PENDING_MESSAGES.clear()
 
 
 def test_try_begin_fails_while_running():
