@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
+from ancilla_bot import settings
 from ancilla_bot.heartbeat.db import (
     create_pending_approval,
     get_agent_run,
@@ -29,7 +29,7 @@ def _homelab_detail(args: dict[str, Any], created: datetime | None = None) -> st
     """homelab_run_action の承認文: 操作・対象・引数・期限を明示する。"""
     from ancilla_bot.homelab import actions, operations
 
-    ttl = float(os.getenv("ANCILLA_APPROVAL_TTL_HOURS", "24") or 24)
+    ttl = settings.get("ANCILLA_APPROVAL_TTL_HOURS")
     until = ((created or datetime.now()) + timedelta(hours=ttl)).strftime("%Y-%m-%d %H:%M")
     try:
         r = actions.resolve(args.get("action"), args.get("target"), {"lines": args.get("lines")})
@@ -122,7 +122,7 @@ def request_core_approval(action: str, run_id: str, via: str) -> str:
 
 def list_pending() -> list[dict[str, Any]]:
     """Client API 用: 承認待ちの一覧（説明文と期限つき）。"""
-    ttl = float(os.getenv("ANCILLA_APPROVAL_TTL_HOURS", "24") or 24)
+    ttl = settings.get("ANCILLA_APPROVAL_TTL_HOURS")
     out = []
     for p in list_pending_approvals():
         args = json.loads(p.pop("args_json") or "{}")
@@ -141,7 +141,7 @@ def signature() -> str:
 
 
 def _expired(pending: dict[str, Any]) -> bool:
-    ttl = float(os.getenv("ANCILLA_APPROVAL_TTL_HOURS", "24") or 24)
+    ttl = settings.get("ANCILLA_APPROVAL_TTL_HOURS")
     created = datetime.strptime(str(pending["created_at"]), "%Y-%m-%d %H:%M:%S")
     return datetime.now() - created > timedelta(hours=ttl)
 

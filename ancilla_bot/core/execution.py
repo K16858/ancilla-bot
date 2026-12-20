@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-import os
 import threading
 from collections.abc import Callable
 from typing import Literal
 
+from ancilla_bot import settings
 from ancilla_bot.core.cancel import clear_suspend, request_cancel, request_suspend, reset_cancel
 
 Kind = Literal["interactive", "autonomous", "maintenance"]
 State = Literal["ready", "running", "suspended", "waiting", "completed", "failed"]
 
-FIRST_REPLY_SEC = max(5.0, float(os.getenv("ANCILLA_FIRST_REPLY_SEC", "50")))
+def first_reply_sec() -> float:
+    return max(5.0, settings.get("ANCILLA_FIRST_REPLY_SEC"))
 
 
 class ConversationBusy(Exception):

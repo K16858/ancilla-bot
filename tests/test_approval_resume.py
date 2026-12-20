@@ -79,7 +79,7 @@ def test_approve_runs_tool_and_continues(tmp_path: Path, monkeypatch):
         "ancilla_bot.core.agent_loop.build_tools_system_prompt",
         lambda: "sys",
     )
-    monkeypatch.setattr("ancilla_bot.core.agent_loop.VERIFY_ANSWER", False)
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
 
     try:
         db.create_agent_run("run-2", source="user", user_input="write")

@@ -87,7 +87,7 @@ def _answer(text):
 @pytest.fixture
 def loop(monkeypatch):
     db.ensure_schema()
-    monkeypatch.setattr(agent_loop, "VERIFY_ANSWER", False)
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
     monkeypatch.setattr(agent_loop, "compose_run_system", lambda *a, **k: "sys")
     calls = []
     monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "timer_set", lambda **kw: calls.append(kw) or "ok")
@@ -145,7 +145,7 @@ def test_approval_resume_validates_args(tmp_path, monkeypatch):
     caller = _Caller(_answer("after"))
     monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: caller)
     monkeypatch.setattr(agent_loop, "build_tools_system_prompt", lambda: "sys")
-    monkeypatch.setattr(agent_loop, "VERIFY_ANSWER", False)
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
 
     db.create_agent_run("run-v", source="user", user_input="w")
     step_id = db.create_agent_run_step(

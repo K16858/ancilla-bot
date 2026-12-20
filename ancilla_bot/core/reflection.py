@@ -2,11 +2,11 @@
 Self-Reflection
 """
 
-import os
 import re
 
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.llm import send_chat
 
 VERIFY_PROMPT = (
@@ -32,7 +32,7 @@ def verify_answer(user_input: str, final_answer: str) -> bool:
         {"role": "user", "content": prompt},
     ]
     try:
-        verify_model = os.getenv("ANCILLA_VERIFY_MODEL") or None
+        verify_model = settings.get("ANCILLA_VERIFY_MODEL")
         raw = send_chat(messages, model=verify_model, think=False)
     except Exception as e:
         logger.warning("verify_answer LLM error: {} -> treat as true", e)

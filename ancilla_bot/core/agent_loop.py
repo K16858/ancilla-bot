@@ -3,13 +3,13 @@ AgentLoop
 """
 
 import json
-import os
 import uuid
 from datetime import datetime
 from typing import Any, Callable, Final
 
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.core.cancel import is_cancelled, is_suspended
 from ancilla_bot.core.reflection import verify_answer
 from ancilla_bot.core.run_context import current_run_id, is_autonomous, run_source, run_task_id
@@ -34,8 +34,6 @@ from ancilla_bot.runtime.policy import gated_call
 from ancilla_bot.tools import TOOL_REGISTRY, build_tools_system_prompt
 from ancilla_bot.tools.validate import normalize_args, validate_args
 
-VERIFY_ANSWER = os.getenv("ANCILLA_VERIFY_ANSWER", "true").strip().lower() in ("1", "true", "yes")
-VERIFY_ONLY_AFTER_TOOL = os.getenv("ANCILLA_VERIFY_ONLY_AFTER_TOOL", "true").strip().lower() in ("1", "true", "yes")
 RETRY_USER_MESSAGE: Final[str] = (
     "Self-verification found the answer insufficient. Use a tool once more or revise your reply."
 )
@@ -45,8 +43,6 @@ NATIVE_MISSING_ACTION_MESSAGE: Final[str] = (
 SUSPENDED_REPLY: Final[str] = "処理を中断し、後で再開します。"
 
 SUMMARY_MAX_LEN = 200
-
-MAX_TOOL_TURNS: Final[int] = int(os.getenv("ANCILLA_MAX_TOOL_TURNS", "60"))
 
 _FORCE_SUMMARY_PROMPT: Final[str] = (
     "Tool calls are no longer available. Do not call any tool."
@@ -353,7 +349,7 @@ def _agent_loop_turns(
     retry_after_verify: bool,
 ) -> tuple[str, str | None]:
     tool_caller = get_tool_caller()
-    effective_max_turns = max_turns if max_turns is not None else MAX_TOOL_TURNS
+    effective_max_turns = max_turns if max_turns is not None else settings.get("ANCILLA_MAX_TOOL_TURNS")
     _turns_since_manage_state = turns_since_manage_state
     prev_call: tuple[str, str] | None = None  # 自律実行だけ: 直前の呼び出し（同じ呼び出しの連続を止める）
     repeats = 0
@@ -423,9 +419,9 @@ def _agent_loop_turns(
                 _finish_run(run_id, "completed", completed=True)
                 return user_answer, parsed_result.emotion
             do_verify = (
-                VERIFY_ANSWER
+                settings.get("ANCILLA_VERIFY_ANSWER")
                 and not is_system_event_content(user_input)
-                and (not VERIFY_ONLY_AFTER_TOOL or turn >= 1)
+                and (not settings.get("ANCILLA_VERIFY_ONLY_AFTER_TOOL") or turn >= 1)
             )
             if do_verify and not verify_answer(user_input, user_answer):
                 complete_agent_run_step(step_id, "verification_failed", observation=user_answer)

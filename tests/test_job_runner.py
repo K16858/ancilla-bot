@@ -141,7 +141,7 @@ def test_restart_recovery_requeues_in_progress():
 
 def test_real_loop_job_completes_with_task_update(monkeypatch, tmp_path):
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path))
-    monkeypatch.setattr(agent_loop, "VERIFY_ANSWER", False)
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
     monkeypatch.setattr(agent_loop, "compose_run_system", lambda *a, **k: "sys")
     monkeypatch.setattr(job_runner, "load_active_history", lambda: [])
     j = _job()
@@ -178,7 +178,7 @@ def real_loop(monkeypatch, tmp_path):
     from ancilla_bot.core.execution import get_runtime
 
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path))
-    monkeypatch.setattr(agent_loop, "VERIFY_ANSWER", False)
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
     monkeypatch.setattr(agent_loop, "compose_run_system", lambda *a, **k: "sys")
     monkeypatch.setattr(job_runner, "load_active_history", lambda: [])
     monkeypatch.setitem(capability._BUILTIN, "demo_a", ("local_read", "os"))

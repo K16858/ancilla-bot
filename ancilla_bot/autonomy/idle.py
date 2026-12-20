@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 from typing import Final
 
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
@@ -16,10 +16,15 @@ from ancilla_bot.heartbeat.db import get_due_reminders, manage_state as db_manag
 from ancilla_bot.memory.conversation_store import load_active_history
 
 # Idle Reflection 設定（環境変数で上書き可）
-IDLE_THRESHOLD_SEC: Final[int] = int(os.getenv("ANCILLA_IDLE_THRESHOLD_MIN", "30")) * 60
-IDLE_COOLDOWN_SEC: Final[int] = int(os.getenv("ANCILLA_IDLE_COOLDOWN_MIN", "60")) * 60
 IDLE_POLL_SEC: Final[int] = 60  # アイドル監視のポーリング間隔（秒）
-IDLE_MAX_TOOL_TURNS: Final[int] = int(os.getenv("ANCILLA_IDLE_MAX_TOOL_TURNS", "8"))
+
+
+def idle_threshold_sec() -> int:
+    return settings.get("ANCILLA_IDLE_THRESHOLD_MIN") * 60
+
+
+def idle_cooldown_sec() -> int:
+    return settings.get("ANCILLA_IDLE_COOLDOWN_MIN") * 60
 
 
 def _load_pending_self_tasks() -> str:
@@ -124,9 +129,9 @@ def idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
             now = time.time()
             idle_sec = now - STATE.last_user_input_time
             since_last = now - STATE.last_idle_reflection_time
-            if idle_sec < IDLE_THRESHOLD_SEC:
+            if idle_sec < idle_threshold_sec():
                 continue
-            if since_last < IDLE_COOLDOWN_SEC:
+            if since_last < idle_cooldown_sec():
                 continue
             if not runtime.try_begin("autonomous"):
                 continue
@@ -138,7 +143,7 @@ def idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                     msg,
                     history,
                     on_turn=None,
-                    max_turns=IDLE_MAX_TOOL_TURNS,
+                    max_turns=settings.get("ANCILLA_IDLE_MAX_TOOL_TURNS"),
                     nag_interval=3,
                     nag_message="Check and update your agent_tasks (source=self) to track progress.",
                     source="idle_reflection",

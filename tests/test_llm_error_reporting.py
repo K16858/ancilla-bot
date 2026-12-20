@@ -30,7 +30,7 @@ def test_agent_loop_returns_specific_message(tmp_path, monkeypatch):
 
     monkeypatch.setattr("ancilla_bot.core.agent_loop.get_tool_caller", lambda: FakeCaller())
     monkeypatch.setattr("ancilla_bot.core.agent_loop.build_tools_system_prompt", lambda: "sys")
-    monkeypatch.setattr("ancilla_bot.core.agent_loop.VERIFY_ANSWER", False)
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
 
     answer, _ = run_agent_loop_with_tools("hi")
     assert answer == describe_llm_error(httpx.ConnectError("x"))[1]

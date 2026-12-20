@@ -56,7 +56,7 @@ class FakeCaller:
 @pytest.fixture(autouse=True)
 def _loop_env(monkeypatch):
     db.ensure_schema()
-    monkeypatch.setattr(agent_loop, "VERIFY_ANSWER", False)
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
     monkeypatch.setattr(agent_loop, "compose_run_system", lambda *a, **k: "sys")
     monkeypatch.setitem(capability._BUILTIN, "demo_a", ("local_read", "os"))
     monkeypatch.setitem(capability._BUILTIN, "demo_b", ("local_read", "os"))

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
-from ancilla_bot.core.execution import ConversationBusy, FIRST_REPLY_SEC, AgentRuntime, get_runtime
+from ancilla_bot.core.execution import ConversationBusy, AgentRuntime, first_reply_sec, get_runtime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.llm.context_window import resolve_max_history_chars
 from ancilla_bot.heartbeat import db
@@ -253,7 +253,7 @@ def handle_chat(
         return result_holder[0]
     t = threading.Thread(target=work, daemon=True, name="interactive")
     t.start()
-    text = runtime.wait_first_reply(FIRST_REPLY_SEC)
+    text = runtime.wait_first_reply(first_reply_sec())
     return result_holder[0] if result_holder else ChatReply(text or "")
 
 

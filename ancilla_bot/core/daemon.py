@@ -12,7 +12,7 @@ from loguru import logger
 
 from ancilla_bot.api.server import run_server
 from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop
-from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
+from ancilla_bot.autonomy.idle import idle_cooldown_sec, idle_reflection_loop, idle_threshold_sec
 from ancilla_bot.autonomy.job_runner import job_loop
 from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
@@ -182,8 +182,8 @@ def run_core(args: argparse.Namespace) -> None:
         idle_thread.start()
         logger.info(
             "idle reflection: threshold={}min cooldown={}min",
-            IDLE_THRESHOLD_SEC // 60,
-            IDLE_COOLDOWN_SEC // 60,
+            idle_threshold_sec() // 60,
+            idle_cooldown_sec() // 60,
         )
     else:
         logger.error("heartbeat and idle disabled: {}", preflight_error)
