@@ -10,7 +10,7 @@ from pathlib import Path
 from ancilla_bot.cli.paths import get_root
 
 SECRET_KEYS = {
-    "OPENAI_API_KEY",
+    "LLM_API_KEY",
     "BRAVE_API_KEY",
     "TAVILY_API_KEY",
     "SEARXNG_TOKEN",

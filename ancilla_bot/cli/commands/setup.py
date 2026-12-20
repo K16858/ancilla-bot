@@ -268,8 +268,8 @@ def _setup_provider() -> int:
                 print("  ! auto resolves when the endpoint lists exactly one model")
             elif len(listed) != 1:
                 print(f"  ! auto requires exactly one model ({len(listed)} found)")
-        if not (updates.get("OPENAI_API_KEY") or before.get("OPENAI_API_KEY")):
-            print("  ! OPENAI_API_KEY is not set (ancilla setup keys)")
+        if not (updates.get("LLM_API_KEY") or before.get("LLM_API_KEY")):
+            print("  ! LLM_API_KEY is not set (ancilla setup keys)")
     return _apply(updates, before=before)
 
 
@@ -301,7 +301,7 @@ def _setup_keys() -> int:
     before = envfile.read_env_map()
     updates: dict[str, str | None] = {}
     keys = [
-        "OPENAI_API_KEY",
+        "LLM_API_KEY",
         "BRAVE_API_KEY",
         "TAVILY_API_KEY",
         "SEARXNG_TOKEN",
@@ -442,7 +442,7 @@ _SHOW_KEYS = [
     "ANCILLA_INSTANCE_NAME",
     "ANCILLA_SANDBOX",
     "ANCILLA_BASH_ALLOWLIST",
-    "OPENAI_API_KEY",
+    "LLM_API_KEY",
     "BRAVE_API_KEY",
     "TAVILY_API_KEY",
     "SEARXNG_PASSWORD",
