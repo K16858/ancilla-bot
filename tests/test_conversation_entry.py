@@ -195,3 +195,4 @@ def test_topic_turn_touches_thread_and_messages_view(isolated, monkeypatch):
     assert db.get_thread(tid)["updated_at"] > "2000-01-01 00:00:00"
     msgs = conversation.thread_messages(tid)
     assert [(m["role"], m["content"]) for m in msgs] == [("user", "hi"), ("assistant", "ok")]
+    assert all(m["ts"] for m in msgs)  # 保存する前から時刻がある

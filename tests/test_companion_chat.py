@@ -34,7 +34,7 @@ def test_turn_lands_in_main_history_and_file_and_shape(seen):
     assert res == {"reply": "re:おはよう", "emotion": "happy", "end_conversation": False, "session_id": "ipad"}
     assert seen[0][2]["source"] == "companion"
     expected = [{"role": "user", "content": "おはよう"}, {"role": "assistant", "content": "re:おはよう"}]
-    assert STATE.shared_history == expected
+    assert [{"role": m["role"], "content": m["content"]} for m in STATE.shared_history] == expected
     assert [(m["role"], m["content"]) for m in load_active_history()] == [(m["role"], m["content"]) for m in expected]
     assert conversation.companion_chat("x", runtime=AgentRuntime())["session_id"] == "default"
 

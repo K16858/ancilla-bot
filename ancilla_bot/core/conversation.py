@@ -6,6 +6,7 @@ import functools
 import re
 import threading
 import time
+from datetime import datetime
 from dataclasses import dataclass
 from typing import Any
 
@@ -300,8 +301,9 @@ def _process(
     if ended:
         with _ended_lock:
             _ended.add(thread_id)
-    user_msg = {"role": "user", "content": user_input}
-    assistant_msg = {"role": "assistant", "content": response}
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M")  # 保存の形と同じ。メモリの中の履歴にも時刻を持たせる
+    user_msg = {"role": "user", "content": user_input, "ts": ts}
+    assistant_msg = {"role": "assistant", "content": response, "ts": ts}
     dropped = append_and_trim(
         conversation_history,
         [user_msg, assistant_msg],
