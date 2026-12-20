@@ -706,3 +706,19 @@ def test_cancel_api_stops_only_interactive_run(api):
         reset_cancel()
         srv.shutdown()
         srv.server_close()
+
+
+def test_approve_runs_as_interactive_run_and_reject_does_not(api, monkeypatch):
+    from ancilla_bot.runtime import approval
+    from ancilla_bot.core.execution import AgentRuntime
+
+    rt = AgentRuntime()
+    monkeypatch.setattr(server, "get_runtime", lambda: rt)
+    seen: list = []
+    monkeypatch.setattr(approval, "approve_run", lambda rid, by: seen.append(rt.current_kind()) or "ok")
+    monkeypatch.setattr(approval, "reject_run", lambda rid, by: seen.append(rt.current_kind()) or "no")
+    o = store.create_api_token("ui", "operate")
+    assert post(api, o, "r1/approve").json() == {"message": "ok"}
+    assert seen == ["interactive"] and rt.current_kind() is None
+    assert post(api, o, "r1/reject").json() == {"message": "no"}
+    assert seen == ["interactive", None] and rt.current_kind() is None

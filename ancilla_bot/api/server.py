@@ -14,7 +14,7 @@ from loguru import logger
 from ancilla_bot.api import stt_client, tts_client, v1, webui
 from ancilla_bot.assistant import companion_session, timers
 from ancilla_bot.core.cancel import request_cancel
-from ancilla_bot.core.execution import ConversationBusy
+from ancilla_bot.core.execution import ConversationBusy, get_runtime
 from ancilla_bot.homelab import events, incidents, store
 from ancilla_bot.notifications import store as notif_store
 from ancilla_bot.runtime import approval
@@ -313,7 +313,16 @@ def make_server(
                     except (ValueError, AttributeError):
                         via = None
                     by = via if via in ("discord", "slack", "cli") else "local"
-                self._json(200, {"message": fn(unquote(m[1]), by)})
+                if m[2] == "approve":  # 承認後のツールと続きの LLM は会話の Run として動かす（取り消し・排他の対象にする）
+                    rt = get_runtime()
+                    rt.preempt_for_interactive()
+                    try:
+                        message = fn(unquote(m[1]), by)
+                    finally:
+                        rt.end()
+                else:
+                    message = fn(unquote(m[1]), by)
+                self._json(200, {"message": message})
                 return
             if u.path not in ("/chat", "/api/v1/chat"):
                 self.send_error(404)
