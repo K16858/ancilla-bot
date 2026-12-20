@@ -9,10 +9,6 @@ from ancilla_bot.tools.registry import TOOL_DESCRIPTIONS, TOOL_REGISTRY, _short_
 # tool name -> (effect, scope)
 _BUILTIN = TOOL_EFFECTS
 _BUILTIN.update({
-    "manage_state": ("local_write", "memory"),
-    "search_memory": ("local_read", "memory"),
-    "finish": ("local_read", "memory"),
-    "notify_user": ("local_write", "os"),
     "mcp_list_resources": ("external_read", "mcp"),
     "mcp_read_resource": ("external_read", "mcp"),
     "mcp_list_prompts": ("external_read", "mcp"),
