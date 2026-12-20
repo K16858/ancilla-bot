@@ -5,7 +5,6 @@ MCP マネージャ: 専用 asyncio ループで ClientSession を維持する�
 from __future__ import annotations
 
 import asyncio
-import os
 import threading
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -17,6 +16,7 @@ from mcp.client.session import HANDSHAKE_PROTOCOL_VERSIONS
 from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
 
+from ancilla_bot import settings
 from ancilla_bot.mcp.config import (
     HttpServerConfig,
     ServerConfig,
@@ -29,7 +29,11 @@ from ancilla_bot.mcp.results import (
     stringify_resource_contents,
 )
 
-DEFAULT_READ_TIMEOUT = float(os.getenv("ANCILLA_MCP_TIMEOUT_SEC", "60"))
+
+def _read_timeout() -> float:
+    return settings.get("ANCILLA_MCP_TIMEOUT_SEC")
+
+
 CLIENT_INFO = types.Implementation(name="ancilla-bot", version="0.1.0")
 
 
@@ -85,9 +89,9 @@ class McpManager:
             daemon=True,
         )
         self._thread.start()
-        if not self._ready.wait(timeout=DEFAULT_READ_TIMEOUT + 30):
+        if not self._ready.wait(timeout=_read_timeout() + 30):
             logger.warning("mcp: start timed out waiting for event loop")
-        if not self._settle.wait(timeout=DEFAULT_READ_TIMEOUT + 60):
+        if not self._settle.wait(timeout=_read_timeout() + 60):
             logger.warning(
                 "mcp: start timed out waiting for servers ({}/{})",
                 self._finished,
@@ -189,7 +193,7 @@ class McpManager:
             return "Error: MCP manager is not running"
         fut = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
-            return fut.result(timeout=DEFAULT_READ_TIMEOUT + 5)
+            return fut.result(timeout=_read_timeout() + 5)
         except Exception as exc:
             return f"Error: {exc}"
 
@@ -227,7 +231,7 @@ class McpManager:
                     ClientSession(
                         read,
                         write,
-                        read_timeout_seconds=DEFAULT_READ_TIMEOUT,
+                        read_timeout_seconds=_read_timeout(),
                         logging_callback=self._make_logging_callback(config.name),
                         message_handler=self._make_message_handler(config.name),
                         client_info=CLIENT_INFO,

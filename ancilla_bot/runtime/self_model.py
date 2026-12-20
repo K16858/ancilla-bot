@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import os
-
+from ancilla_bot import settings
 from ancilla_bot.core.run_context import run_source
 from ancilla_bot.runtime.persona import get_active_persona
 
@@ -12,8 +11,8 @@ def format_runtime_self_model() -> str:
     caps = list_capabilities()
     names = [c.name for c in caps if "__" not in c.name]
     mcp_n = sum(1 for c in caps if "__" in c.name)
-    sandbox = os.getenv("ANCILLA_SANDBOX", "none").strip() or "none"
-    allow = os.getenv("ANCILLA_BASH_ALLOWLIST", "").strip() or "(none)"
+    sandbox = settings.get("ANCILLA_SANDBOX").strip().lower() or "none"
+    allow = settings.get("ANCILLA_BASH_ALLOWLIST").strip() or "(none)"
     persona = get_active_persona()
     lines = [
         "## Runtime self model",

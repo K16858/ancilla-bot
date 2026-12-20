@@ -8,15 +8,13 @@ command → stdio、url → Streamable HTTP。両方ある行はスキップ。
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from loguru import logger
 
-DEFAULT_CONFIG_PATH = Path(os.getenv("ANCILLA_MCP_CONFIG", "mcp.json"))
-
+from ancilla_bot import settings
 
 @dataclass(frozen=True)
 class StdioServerConfig:
@@ -126,7 +124,7 @@ def _parse_server(name: str, raw: Any) -> ServerConfig | None:
 
 
 def load_mcp_config(path: Path | None = None) -> list[ServerConfig]:
-    config_path = path if path is not None else Path(os.getenv("ANCILLA_MCP_CONFIG", str(DEFAULT_CONFIG_PATH)))
+    config_path = path if path is not None else Path(settings.get("ANCILLA_MCP_CONFIG"))
     if not config_path.is_file():
         return []
     try:

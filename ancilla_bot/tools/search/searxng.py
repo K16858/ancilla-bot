@@ -1,27 +1,28 @@
 """SearXNG 検索プロバイダ。"""
 
 import json
-import os
 
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.tools.search.base import SearchHit
 
 load_dotenv()
 
-DEFAULT_URL = os.getenv("SEARXNG_URL", "")
-DEFAULT_TIMEOUT = float(os.getenv("SEARXNG_TIMEOUT", "10"))
 
 
 def _get_auth_and_headers() -> tuple[tuple[str, str] | None, dict[str, str]]:
     auth: tuple[str, str] | None = None
     headers: dict[str, str] = {}
-    if os.getenv("SEARXNG_TOKEN"):
-        headers["Authorization"] = f"Bearer {os.getenv('SEARXNG_TOKEN')}"
-    elif os.getenv("SEARXNG_USER") and os.getenv("SEARXNG_PASSWORD"):
-        auth = (os.getenv("SEARXNG_USER", ""), os.getenv("SEARXNG_PASSWORD", ""))
+    token = settings.get("SEARXNG_TOKEN")
+    user = settings.get("SEARXNG_USER")
+    password = settings.get("SEARXNG_PASSWORD")
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    elif user and password:
+        auth = (user, password)
     return auth, headers
 
 
@@ -31,11 +32,11 @@ class SearXNGProvider:
     def __init__(
         self,
         *,
-        base_url: str = DEFAULT_URL,
-        timeout: float = DEFAULT_TIMEOUT,
+        base_url: str | None = None,
+        timeout: float | None = None,
     ) -> None:
-        self._base_url = base_url
-        self._timeout = timeout
+        self._base_url = base_url if base_url is not None else settings.get("SEARXNG_URL")
+        self._timeout = timeout if timeout is not None else settings.get("SEARXNG_TIMEOUT")
 
     def available(self) -> bool:
         return bool(self._base_url.strip())

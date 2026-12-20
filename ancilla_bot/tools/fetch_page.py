@@ -6,7 +6,6 @@ fetch_page: 指定 URL の Web ページを取得し、HTML を除去した本�
 from __future__ import annotations
 
 import ipaddress
-import os
 import re
 import socket
 from html.parser import HTMLParser
@@ -17,12 +16,11 @@ import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
+from ancilla_bot import settings
+
 load_dotenv()
 
 URL_MAX_LEN = 2048
-DEFAULT_TIMEOUT = float(os.getenv("FETCH_PAGE_TIMEOUT", "15"))
-DEFAULT_MAX_BYTES = int(os.getenv("FETCH_PAGE_MAX_BYTES", "1000000"))
-DEFAULT_MAX_CHARS = int(os.getenv("FETCH_PAGE_MAX_CHARS", "8000"))
 USER_AGENT = "AncillaBot/1.0 fetch_page"
 
 
@@ -237,10 +235,12 @@ def fetch_page(url: str, max_chars: int | None = None, **kwargs: Any) -> str:
             return "Error: その URL は許可されていません。"
 
         url = validated
-        limit = max_chars if max_chars is not None else DEFAULT_MAX_CHARS
+        limit = max_chars if max_chars is not None else settings.get("FETCH_PAGE_MAX_CHARS")
         limit = max(1, min(limit, 100_000))
 
-        body, err, content_type = _fetch_bytes(url, DEFAULT_TIMEOUT, DEFAULT_MAX_BYTES)
+        body, err, content_type = _fetch_bytes(
+            url, settings.get("FETCH_PAGE_TIMEOUT"), settings.get("FETCH_PAGE_MAX_BYTES")
+        )
         if err:
             return err
 

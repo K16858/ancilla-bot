@@ -10,7 +10,7 @@ from ancilla_bot.tools import bash as bash_mod
 @pytest.fixture(autouse=True)
 def workspace(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path))
-    monkeypatch.setattr(bash_mod, "SANDBOX_MODE", "none")
+    monkeypatch.setenv("ANCILLA_SANDBOX", "none")
     monkeypatch.delenv("ANCILLA_BASH_ALLOWLIST", raising=False)
     return tmp_path
 
@@ -74,7 +74,7 @@ def test_docker_sandbox_isolates_network_and_mounts_workspace(monkeypatch, works
         seen["cmd"] = cmd
         return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
 
-    monkeypatch.setattr(bash_mod, "SANDBOX_MODE", "docker")
+    monkeypatch.setenv("ANCILLA_SANDBOX", "docker")
     monkeypatch.setattr(bash_mod.subprocess, "run", fake_run)
     assert bash_mod.bash("ls") == "ok"
     cmd = seen["cmd"]

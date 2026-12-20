@@ -1,10 +1,9 @@
 """検索プロバイダの登録とフォールバック連鎖。"""
 
-import os
-
 from dotenv import load_dotenv
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.tools.search.base import SearchHit, SearchProvider
 from ancilla_bot.tools.search.brave import BraveProvider
 from ancilla_bot.tools.search.ddgs import DDGSProvider
@@ -29,7 +28,7 @@ def _all_providers() -> dict[str, SearchProvider]:
 
 def _build_chain() -> list[SearchProvider]:
     providers = _all_providers()
-    main_name = (os.getenv("WEB_SEARCH_PROVIDER") or "").strip().lower()
+    main_name = settings.get("WEB_SEARCH_PROVIDER").strip().lower()
     if main_name and main_name not in providers:
         logger.warning("unknown WEB_SEARCH_PROVIDER={!r}, ignoring", main_name)
         main_name = ""

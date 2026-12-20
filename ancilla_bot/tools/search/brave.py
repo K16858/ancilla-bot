@@ -1,25 +1,23 @@
 """Brave Search プロバイダ。"""
 
-import os
-
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.tools.search.base import SearchHit
 
 load_dotenv()
 
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
-DEFAULT_TIMEOUT = float(os.getenv("BRAVE_TIMEOUT", "10"))
 
 
 class BraveProvider:
     name = "brave"
 
-    def __init__(self, *, api_key: str | None = None, timeout: float = DEFAULT_TIMEOUT) -> None:
-        self._api_key = api_key if api_key is not None else os.getenv("BRAVE_API_KEY", "")
-        self._timeout = timeout
+    def __init__(self, *, api_key: str | None = None, timeout: float | None = None) -> None:
+        self._api_key = api_key if api_key is not None else settings.get("BRAVE_API_KEY")
+        self._timeout = timeout if timeout is not None else settings.get("BRAVE_TIMEOUT")
 
     def available(self) -> bool:
         return bool(self._api_key)

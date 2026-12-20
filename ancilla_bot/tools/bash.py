@@ -8,13 +8,12 @@ from __future__ import annotations
 import os
 import subprocess
 
+from ancilla_bot import settings
 from ancilla_bot.tools.workspace_io import get_workspace_root
 
 DEFAULT_TIMEOUT_SEC = 60
 MAX_TIMEOUT_SEC = 300
 MAX_OUTPUT_CHARS = 20_000
-SANDBOX_MODE = os.getenv("ANCILLA_SANDBOX", "none").strip().lower()
-SANDBOX_IMAGE = os.getenv("ANCILLA_SANDBOX_IMAGE", "ancilla-sandbox")
 
 
 def _command_head(command: str) -> str:
@@ -26,7 +25,7 @@ def _command_head(command: str) -> str:
 
 
 def _check_allowlist(command: str) -> str | None:
-    raw = os.getenv("ANCILLA_BASH_ALLOWLIST", "").strip()
+    raw = settings.get("ANCILLA_BASH_ALLOWLIST").strip()
     if not raw:
         return None
     allowed = {item.strip().lower() for item in raw.split(",") if item.strip()}
@@ -83,7 +82,7 @@ def _run_docker(
         "--memory=512m",
         "--cpus=1.0",
         "--network=none",
-        SANDBOX_IMAGE,
+        settings.get("ANCILLA_SANDBOX_IMAGE"),
         "sh",
         "-c",
         command,
@@ -121,7 +120,7 @@ def bash(
     cwd = str(get_workspace_root().resolve())
 
     try:
-        if SANDBOX_MODE == "docker":
+        if settings.get("ANCILLA_SANDBOX").strip().lower() == "docker":
             return _run_docker(
                 command,
                 cwd=cwd,

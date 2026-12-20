@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
+from ancilla_bot import settings
 from ancilla_bot.tools.spec import TOOL_EFFECTS
 from ancilla_bot.tools.registry import TOOL_DESCRIPTIONS, TOOL_REGISTRY, _short_tool_description
 
@@ -19,7 +19,7 @@ class Capability:
 
 
 def _spec(tool_name: str) -> tuple[str, str]:
-    if tool_name == "bash" and os.getenv("ANCILLA_SANDBOX", "none").strip().lower() == "docker":
+    if tool_name == "bash" and settings.get("ANCILLA_SANDBOX").strip().lower() == "docker":
         return ("local_write", "os")
     if tool_name in _BUILTIN:
         return _BUILTIN[tool_name]

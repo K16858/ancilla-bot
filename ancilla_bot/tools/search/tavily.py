@@ -1,25 +1,23 @@
 """Tavily 検索プロバイダ。"""
 
-import os
-
 import httpx
 from dotenv import load_dotenv
 from loguru import logger
 
+from ancilla_bot import settings
 from ancilla_bot.tools.search.base import SearchHit
 
 load_dotenv()
 
 TAVILY_URL = "https://api.tavily.com/search"
-DEFAULT_TIMEOUT = float(os.getenv("TAVILY_TIMEOUT", "10"))
 
 
 class TavilyProvider:
     name = "tavily"
 
-    def __init__(self, *, api_key: str | None = None, timeout: float = DEFAULT_TIMEOUT) -> None:
-        self._api_key = api_key if api_key is not None else os.getenv("TAVILY_API_KEY", "")
-        self._timeout = timeout
+    def __init__(self, *, api_key: str | None = None, timeout: float | None = None) -> None:
+        self._api_key = api_key if api_key is not None else settings.get("TAVILY_API_KEY")
+        self._timeout = timeout if timeout is not None else settings.get("TAVILY_TIMEOUT")
 
     def available(self) -> bool:
         return bool(self._api_key)
