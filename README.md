@@ -127,6 +127,7 @@ ancilla routine list                  # List routines (recurring background jobs
 ancilla routine add-template morning-brief --time 07:30  # Daily morning brief
 ancilla routine add "Weekly" --prompt "..." --weekly 18:00 --days fri
 ancilla routine stop <id>             # Stop a routine (start / delete also available)
+ancilla task list [--all]             # Open to-dos and background jobs (show <id> for details)
 ```
 
 ## Docker Compose (Optional)

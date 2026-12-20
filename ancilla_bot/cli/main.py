@@ -300,6 +300,13 @@ def main() -> int:
     for name, text in (("stop", "ルーチンを停止"), ("start", "ルーチンを再開"), ("delete", "ルーチンを削除")):
         routine_sub.add_parser(name, help=text).add_argument("id", type=int, help="ルーチンID")
 
+    task_parser = subparsers.add_parser("task", help="タスク（ToDoと頼まれた仕事）の状態を見る")
+    task_sub = task_parser.add_subparsers(dest="task_command", required=True)
+    task_sub.add_parser("list", help="未完了のタスク一覧").add_argument(
+        "--all", action="store_true", help="完了・失敗・取消も含める"
+    )
+    task_sub.add_parser("show", help="タスクの詳細").add_argument("id", type=int, help="タスクID")
+
     skill_parser = subparsers.add_parser("skill", help="workspace Skill の昇格・ロールバック")
     skill_sub = skill_parser.add_subparsers(dest="skill_command", required=True)
     promote_p = skill_sub.add_parser("promote", help="trial Skill を active に昇格")
@@ -370,6 +377,10 @@ def main() -> int:
         from ancilla_bot.cli.commands.routine import cmd_routine
 
         return cmd_routine(args)
+    if args.command == "task":
+        from ancilla_bot.cli.commands.task import cmd_task
+
+        return cmd_task(args)
     if args.command == "skill":
         from ancilla_bot.skills.evolution import promote_skill, rollback_skill
 
