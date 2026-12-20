@@ -59,6 +59,23 @@ def _check(value: Any, schema: dict[str, Any], path: str) -> str | None:
     return None
 
 
+# 旧名の引数を新名へ直す（ツール名 -> {旧名: 新名}）
+_ALIASES = {"web_search": {"unknown": "query"}}
+
+
+def normalize_args(tool_name: str, args: Any) -> Any:
+    """旧名の引数を新名に直す。新名がすでにあれば旧名は捨てる。"""
+    aliases = _ALIASES.get(tool_name)
+    if not aliases or not isinstance(args, dict):
+        return args
+    out = dict(args)
+    for old, new in aliases.items():
+        if old in out:
+            value = out.pop(old)
+            out.setdefault(new, value)
+    return out
+
+
 def validate_args(tool_name: str, args: Any) -> str | None:
     """誤りがあれば引数名を含む説明を返す。スキーマが無い/引数なしの定義ならNone。"""
     schema = TOOL_PARAMETERS.get(tool_name)

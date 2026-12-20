@@ -12,16 +12,16 @@ from ancilla_bot.tools.spec import ToolSpec, register
 
 
 def web_search(
-    unknown: str,
+    query: str,
     hypothesis: str = "",
     max_results: int = 5,
     **kwargs: Any,
 ) -> str:
-    """Web 検索を行う。投げる query は unknown のみ。"""
+    """Web 検索を行う。投げる query は query のみ（hypothesis は検索しない）。"""
     _ = hypothesis, kwargs
-    q = (unknown or "").strip()
+    q = (query or "").strip()
     if not q:
-        return "Error: unknown is required."
+        return "Error: query is required."
     return web_search_impl(query=q, max_results=max_results)
 
 
@@ -31,18 +31,18 @@ def search_arxiv(query: str, max_results: int = 5, **kwargs: Any) -> str:
 
 register(ToolSpec(
     "web_search",
-    "Search the web. Only unknown is sent to the search API; hypothesis is not searched. "
+    "Search the web. Only query is sent to the search API; hypothesis is not searched. "
     "max_results optional (default 5).",
     _schema(
         {
-            "unknown": {"type": "string", "description": "What to look up (sent to the search API)"},
+            "query": {"type": "string", "description": "What to look up (sent to the search API)"},
             "hypothesis": {
                 "type": "string",
                 "description": "Optional guess; not included in the search query",
             },
             "max_results": {"type": "integer", "description": "Max results (default 5)"},
         },
-        required=["unknown"],
+        required=["query"],
     ),
     "external_read", "web",
     web_search,

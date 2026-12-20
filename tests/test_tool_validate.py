@@ -164,3 +164,23 @@ def test_approval_resume_validates_args(tmp_path, monkeypatch):
     assert calls == []
     fed = caller.seen[0][-1]
     assert fed["role"] == "tool" and "content" in fed["content"] and "invalid arguments" in fed["content"]
+
+
+def test_web_search_query_and_legacy_unknown(loop, monkeypatch):
+    seen = []
+    monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "web_search", lambda **kw: seen.append(kw) or "hits")
+    for args in ({"query": "ai news"}, {"unknown": "ai news"}):
+        out, _, _, _ = loop(_act("web_search", args), _answer("done"))
+        assert out == ("done", None)
+    assert seen == [{"query": "ai news"}, {"query": "ai news"}]
+
+
+def test_web_search_wrapper_uses_query(monkeypatch):
+    from ancilla_bot.tools.defs import search as search_defs
+
+    got = {}
+    monkeypatch.setattr(search_defs, "web_search_impl", lambda query, max_results: got.update(q=query) or "r")
+    assert registry_mod.TOOL_REGISTRY["web_search"](query=" x ", hypothesis="h") == "r"
+    assert got == {"q": "x"}
+    assert "query" in registry_mod.TOOL_REGISTRY["web_search"](query="").lower()
+    assert validate_args("web_search", {"query": "x"}) is None

@@ -31,7 +31,7 @@ from ancilla_bot.memory.conversation_store import is_system_event_content
 from ancilla_bot.memory.router import MemoryContext, retrieve_context
 from ancilla_bot.runtime.policy import gated_call
 from ancilla_bot.tools import TOOL_REGISTRY, build_tools_system_prompt
-from ancilla_bot.tools.validate import validate_args
+from ancilla_bot.tools.validate import normalize_args, validate_args
 
 VERIFY_ANSWER = os.getenv("ANCILLA_VERIFY_ANSWER", "true").strip().lower() in ("1", "true", "yes")
 VERIFY_ONLY_AFTER_TOOL = os.getenv("ANCILLA_VERIFY_ONLY_AFTER_TOOL", "true").strip().lower() in ("1", "true", "yes")
@@ -241,7 +241,7 @@ def continue_after_approval(
     from ancilla_bot.core.run_context import run_source
 
     tool_name = str(pending["tool_name"])
-    args = dict(pending.get("args") or {})
+    args = normalize_args(tool_name, dict(pending.get("args") or {}))
     messages: list[dict[str, Any]] = list(pending.get("messages") or [])
     turn = int(pending["turn_index"])
     step_id = int(pending["step_id"])
@@ -443,7 +443,7 @@ def _agent_loop_turns(
 
         if parsed_result.action and parsed_result.action in TOOL_REGISTRY:
             func = TOOL_REGISTRY[parsed_result.action]
-            args = parsed_result.action_input or {}
+            args = normalize_args(parsed_result.action, parsed_result.action_input or {})
             if is_autonomous():
                 call_key = (parsed_result.action, json.dumps(args, sort_keys=True, ensure_ascii=False))
                 if call_key == prev_call:
