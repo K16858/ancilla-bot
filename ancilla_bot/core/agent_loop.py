@@ -47,7 +47,8 @@ SUMMARY_MAX_LEN = 200
 MAX_TOOL_TURNS: Final[int] = int(os.getenv("ANCILLA_MAX_TOOL_TURNS", "60"))
 
 _FORCE_SUMMARY_PROMPT: Final[str] = (
-    "Summarize what you have thought and gathered so far, and give the best answer you can."
+    "Tool calls are no longer available. Do not call any tool."
+    " Summarize what you have thought and gathered so far, and give the best answer you can in plain text."
     " If information is incomplete, say so briefly."
 )
 
