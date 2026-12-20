@@ -79,27 +79,3 @@ def project_memories() -> None:
     user_path.parent.mkdir(parents=True, exist_ok=True)
     user_path.write_text(memories_to_user_md(rows), encoding="utf-8")
 
-
-def maybe_import_user_md() -> None:
-    from ancilla_bot.heartbeat.db import list_memories, manage_state
-
-    if list_memories():
-        return
-    path = _user_md_path()
-    if not path.is_file():
-        return
-    text = path.read_text(encoding="utf-8").strip()
-    if not text or text == _USER_MD_HEADER.strip():
-        return
-    manage_state(
-        "memories",
-        "insert",
-        {
-            "kind": "profile",
-            "subject": "imported",
-            "content": text,
-            "scope_type": "user",
-            "scope_id": "default",
-        },
-        trusted_user=True,
-    )

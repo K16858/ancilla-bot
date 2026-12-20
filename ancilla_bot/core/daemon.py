@@ -205,9 +205,6 @@ def run_core(args: argparse.Namespace) -> None:
     stop = threading.Event()
     conversation_history = load_active_history()
     STATE.shared_history = conversation_history  # 全スレッドで共有
-    from ancilla_bot.memory.store import maybe_import_user_md
-
-    maybe_import_user_md()
     from ancilla_bot.cli.health import api_bind_host, api_bind_port, check_bind_hosts
     from ancilla_bot.cli.preflight import run_preflight
     from ancilla_bot.cli.process import reclaim_listen_port, write_pid
