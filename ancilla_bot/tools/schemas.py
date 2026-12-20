@@ -31,24 +31,6 @@ def _schema(
 
 
 TOOL_PARAMETERS.update({
-    "web_search": _schema(
-        {
-            "unknown": {"type": "string", "description": "What to look up (sent to the search API)"},
-            "hypothesis": {
-                "type": "string",
-                "description": "Optional guess; not included in the search query",
-            },
-            "max_results": {"type": "integer", "description": "Max results (default 5)"},
-        },
-        required=["unknown"],
-    ),
-    "fetch_page": _schema(
-        {
-            "url": {"type": "string", "description": "HTTP or HTTPS URL"},
-            "max_chars": {"type": "integer", "description": "Max characters to return"},
-        },
-        required=["url"],
-    ),
     "list_workspace": _schema(
         {
             "path": {"type": "string", "description": "Relative path inside workspace"},
@@ -278,13 +260,6 @@ TOOL_PARAMETERS.update({
             "since": {"type": "string", "description": "Relative (30m, 24h, 7d) or ISO time"},
             "limit": {"type": "integer", "description": "Max events (default 50)"},
         },
-    ),
-    "search_arxiv": _schema(
-        {
-            "query": {"type": "string", "description": "arXiv search query"},
-            "max_results": {"type": "integer", "description": "Max papers (default 5)"},
-        },
-        required=["query"],
     ),
 })
 

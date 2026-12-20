@@ -11,11 +11,8 @@ from ancilla_bot.homelab.events import homelab_get_events
 from ancilla_bot.homelab.operations import homelab_get_actions, homelab_run_action
 from ancilla_bot.homelab.incidents import homelab_get_incident, homelab_list_incidents
 from ancilla_bot.homelab.status import homelab_get_metrics, homelab_get_status
-from ancilla_bot.tools.fetch_page import fetch_page
 from ancilla_bot.tools.notify_user import notify_user
 from ancilla_bot.tools.bash import bash as bash_impl
-from ancilla_bot.tools.search import search as web_search_impl
-from ancilla_bot.tools.search_arxiv import search_arxiv as search_arxiv_impl
 from ancilla_bot.tools.workspace_io import edit_file_safe as workspace_edit_file_safe
 from ancilla_bot.tools.workspace_io import list_workspace as workspace_list_workspace
 from ancilla_bot.tools.workspace_io import move_file as workspace_move_file
@@ -24,26 +21,12 @@ from ancilla_bot.tools.workspace_io import trash_file as workspace_trash_file
 from ancilla_bot.tools.workspace_io import write_file as workspace_write_file
 from ancilla_bot.skills.loader import read_skill as load_skill_impl
 from ancilla_bot.runtime.persona import set_persona as set_persona_impl
-from ancilla_bot.tools.defs.time_timer_routine import get_time  # noqa: F401  (tools/__init__ が再公開)
+from ancilla_bot.tools.defs import get_time  # noqa: F401  (tools/__init__ が再公開。defs全体を読み込む)
 from ancilla_bot.tools.spec import TOOL_DESCRIPTIONS, TOOL_REGISTRY
 
 # TOOL_DESCRIPTIONS は catalog 生成の説明文。
 TOOL_DESCRIPTIONS.update({
     # ── Information retrieval ─────────────────────────────────────────────
-    "web_search": (
-        "Search the web. "
-        "action_input: {\"unknown\": \"search terms\", \"hypothesis\": \"optional guess\", \"max_results\": 5}. "
-        "Only unknown is sent to the search API. hypothesis is not searched. max_results optional (default 5)."
-    ),
-    "fetch_page": (
-        "Fetch the main text of a web page (HTML stripped). "
-        "action_input: {\"url\": \"https://example.com\", \"max_chars\": 8000}. "
-        "max_chars optional. Only http/https; private IPs and localhost are rejected."
-    ),
-    "search_arxiv": (
-        "Search arXiv papers. "
-        "action_input: {\"query\": \"...\", \"max_results\": 5}."
-    ),
     "homelab_list_hosts": "List declared HomeLab hosts (from homelab.yaml). action_input: {}.",
     "homelab_list_services": (
         "List declared HomeLab services. "
@@ -168,26 +151,6 @@ TOOL_DESCRIPTIONS.update({
         "action_input: {\"message\": \"...\"}."
     ),
 })
-
-
-def web_search(
-    unknown: str,
-    hypothesis: str = "",
-    max_results: int = 5,
-    **kwargs: Any,
-) -> str:
-    """
-    Web 検索を行う。投げる query は unknown のみ。
-    """
-    _ = hypothesis, kwargs
-    q = (unknown or "").strip()
-    if not q:
-        return "Error: unknown is required."
-    return web_search_impl(query=q, max_results=max_results)
-
-
-def search_arxiv(query: str, max_results: int = 5, **kwargs: Any) -> str:
-    return search_arxiv_impl(query=query, max_results=max_results, **kwargs)
 
 
 def list_workspace(
@@ -327,9 +290,6 @@ def finish(message: str, **kwargs: Any) -> str:
 
 
 TOOL_REGISTRY.update({
-    "web_search": web_search,
-    "fetch_page": fetch_page,
-    "search_arxiv": search_arxiv,
     "homelab_list_hosts": homelab_list_hosts,
     "homelab_list_services": homelab_list_services,
     "homelab_inspect": homelab_inspect,
