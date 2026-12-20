@@ -14,3 +14,4 @@ def test_literature_research_skill(monkeypatch):
     body = read_skill("literature-research")
     assert "search_arxiv" in body
     assert "Recommended personas: researcher" in body
+    assert "task_create" in body and "[SYSTEM_EVENT:JOB]" in body and "artifacts" in body
