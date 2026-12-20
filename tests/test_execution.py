@@ -1,3 +1,5 @@
+import threading
+
 import pytest
 
 from ancilla_bot.core import daemon
@@ -38,3 +40,69 @@ def test_busy_interactive_raises_and_queues():
     finally:
         rt.end()
         daemon.PENDING_MESSAGES.clear()
+
+
+def test_try_begin_fails_while_running():
+    rt = AgentRuntime()
+    assert rt.try_begin("autonomous")
+    try:
+        assert not rt.try_begin("interactive")
+        assert not rt.try_begin("autonomous")
+        assert rt.current_kind() == "autonomous"
+    finally:
+        rt.end()
+    assert rt.try_begin("interactive")
+    rt.end()
+
+
+def test_preempt_suspends_background_run_then_starts_interactive():
+    from ancilla_bot.core.cancel import clear_suspend, is_suspended
+
+    clear_suspend()
+    rt = AgentRuntime()
+    rt.set_resume_handler(None)
+    assert rt.try_begin("autonomous")
+    seen = {}
+
+    def background():
+        # 一時停止の旗が立つまで待ち、止まったことを伝えて終わる
+        for _ in range(200):
+            if is_suspended():
+                break
+            threading.Event().wait(0.01)
+        seen["suspended"] = is_suspended()
+        rt.note_suspended("run-1")
+        rt.end()
+
+    t = threading.Thread(target=background)
+    t.start()
+    try:
+        rt.preempt_for_interactive()
+        t.join(timeout=5)
+        assert seen["suspended"] is True
+        assert not is_suspended()
+        assert rt.current_kind() == "interactive"
+        assert rt._resume_ids == ["run-1"]
+    finally:
+        rt.end()
+        clear_suspend()
+
+
+def test_interactive_end_calls_resume_handler_with_suspended_id():
+    rt = AgentRuntime()
+    got: list[str] = []
+    called = threading.Event()
+
+    def handler(run_id: str) -> None:
+        got.append(run_id)
+        called.set()
+
+    rt.set_resume_handler(handler)
+    rt.note_suspended("run-7")
+    rt.end()  # 会話ではない終わりでは再開しない
+    assert not called.wait(0.1)
+    rt.begin("interactive")
+    rt.end()
+    assert called.wait(2)
+    assert got == ["run-7"]
+    assert rt._resume_ids == []
