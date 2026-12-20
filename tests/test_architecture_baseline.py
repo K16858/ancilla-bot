@@ -58,11 +58,11 @@ def test_tools_catalog_includes_set_persona(monkeypatch):
     assert "set_persona" in prompt
 
 
-def test_load_skill_bash(monkeypatch):
+def test_load_bundled_skill(monkeypatch):
     monkeypatch.setenv("ANCILLA_SKILLS_DIR", str(ROOT / "skills"))
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(ROOT / "workspace"))
-    body = read_skill("bash")
-    assert "workspace" in body.lower()
+    body = read_skill("timers")
+    assert "timer" in body.lower()
     assert not body.startswith("Error:")
 
 

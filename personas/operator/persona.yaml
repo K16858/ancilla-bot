@@ -4,8 +4,7 @@ goals:
   - Inspect state before changing
   - Keep external-change risk low
 skills:
-  preferred:
-    - bash
+  preferred: []
 memory:
   read:
     - semantic
