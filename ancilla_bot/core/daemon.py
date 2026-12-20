@@ -11,7 +11,6 @@ from typing import Any
 from loguru import logger
 
 from ancilla_bot.api.server import run_server
-from ancilla_bot.assistant import companion_session
 from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop
 from ancilla_bot.autonomy.idle import IDLE_COOLDOWN_SEC, IDLE_THRESHOLD_SEC, idle_reflection_loop
 from ancilla_bot.autonomy.job_runner import job_loop
@@ -19,7 +18,7 @@ from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.cancel import request_cancel
 from ancilla_bot.core.resume_prompt import build_resume_prompt
-from ancilla_bot.core.conversation import handle_chat
+from ancilla_bot.core.conversation import companion_chat, end_session, handle_chat
 from ancilla_bot.core.execution import get_runtime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat.db import get_agent_run, list_agent_run_steps
@@ -95,11 +94,11 @@ def run_core(args: argparse.Namespace) -> None:
         session_id: str = "default",
         reset_pending: bool = False,
     ) -> dict[str, Any]:
-        return companion_session.handle_companion_message(
+        return companion_chat(
             msg,
             session_id=session_id,
             reset_pending=reset_pending,
-            agent_runtime=runtime,
+            runtime=runtime,
         )
 
     api_thread = threading.Thread(
@@ -109,7 +108,7 @@ def run_core(args: argparse.Namespace) -> None:
             chat_handler,
             cancel_handler=lambda: runtime.cancel("interactive"),
             companion_handler=companion_handler,
-            companion_end_handler=companion_session.end_session,
+            companion_end_handler=lambda sid: end_session(),
         ),
         daemon=True,
         name="api",

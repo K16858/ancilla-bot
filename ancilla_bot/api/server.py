@@ -12,7 +12,8 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from loguru import logger
 
 from ancilla_bot.api import stt_client, tts_client, v1, webui
-from ancilla_bot.assistant import companion_session, timers
+from ancilla_bot.assistant import timers
+from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
 from ancilla_bot.core.conversation import TEXT_CHANNELS
 from ancilla_bot.core.execution import ConversationBusy, get_runtime
@@ -262,7 +263,7 @@ def make_server(
                     return
                 session_id = str(data.get("session_id") or "").strip() or "default"
                 reset_pending = bool(data.get("reset_pending", False))
-                chat_fn = companion_handler or companion_session.handle_companion_message
+                chat_fn = companion_handler or conversation.companion_chat
                 try:
                     res = chat_fn(
                         message.strip(),
@@ -281,7 +282,7 @@ def make_server(
                 if data is None:
                     return
                 session_id = str(data.get("session_id") or "").strip() or "default"
-                end_fn = companion_end_handler or companion_session.end_session
+                end_fn = companion_end_handler or (lambda sid: conversation.end_session())
                 ended = bool(end_fn(session_id))
                 self._json(200, {"ok": True, "ended": ended, "session_id": session_id})
                 return

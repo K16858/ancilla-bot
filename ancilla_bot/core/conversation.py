@@ -119,6 +119,27 @@ def end_session(thread_id: int = MAIN_THREAD_ID) -> bool:
     return True
 
 
+def companion_chat(
+    message: str,
+    *,
+    session_id: str = "default",
+    reset_pending: bool = False,
+    runtime: AgentRuntime | None = None,
+) -> dict[str, Any]:
+    """Companion（音声）の1ターン。メインスレッドに入る。session_id は受け取るが履歴には使わない。"""
+    if not (message or "").strip():
+        raise ValueError("message must not be empty")
+    if reset_pending:
+        end_session()
+    r = handle_chat(message.strip(), channel="companion", runtime=runtime)
+    return {
+        "reply": r.text,
+        "emotion": r.emotion,
+        "end_conversation": r.end_conversation,
+        "session_id": (session_id or "").strip() or "default",
+    }
+
+
 # 履歴最大文字数（未設定時は LLM の n_ctx から自動算出）。
 # n_ctx 取得は LLM が無いと遅いので import 時ではなく初回使用時に行う（ancilla node 等に影響させない）
 @functools.cache

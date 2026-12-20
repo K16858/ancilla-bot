@@ -425,9 +425,10 @@ def test_sse_timers_and_notifications_realtime(api, monkeypatch):
 
 # ---- Companion & Cancel API ----
 
-def test_companion_chat_session_end_and_cancel_endpoints(api, monkeypatch):
-    from ancilla_bot.assistant import companion_session
+def test_companion_chat_session_end_and_cancel_endpoints(api, monkeypatch, tmp_path):
+    from ancilla_bot.core import conversation
     from ancilla_bot.core.execution import AgentRuntime
+    from ancilla_bot.core.state import STATE
 
     r = store.create_api_token("reader", "read")
     o = store.create_api_token("op", "operate")
@@ -444,13 +445,18 @@ def test_companion_chat_session_end_and_cancel_endpoints(api, monkeypatch):
     assert httpx.post(f"{api}/api/v1/companion/chat", content=b"{bad", headers=auth(o)).status_code == 400
 
     # 正常チャット・session/end
-    companion_session.clear_sessions()
     rt = AgentRuntime()
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
+    monkeypatch.setattr(STATE, "shared_history", [])
+    monkeypatch.setattr(conversation, "_max_history_chars", lambda: 100000)
+    monkeypatch.setattr(conversation, "_run_compress_with_lock", lambda *a: None)
+    monkeypatch.setattr(conversation, "_ended", set())
     monkeypatch.setattr(
-        "ancilla_bot.assistant.companion_session.run_agent_loop_with_tools",
+        conversation,
+        "run_agent_loop_with_tools",
         lambda msg, hist, **kw: (f"voice:{msg}", "happy"),
     )
-    monkeypatch.setattr("ancilla_bot.assistant.companion_session.get_runtime", lambda: rt)
+    monkeypatch.setattr(conversation, "get_runtime", lambda: rt)
 
     res = httpx.post(
         f"{api}/api/v1/companion/chat",
@@ -475,6 +481,8 @@ def test_companion_chat_session_end_and_cancel_endpoints(api, monkeypatch):
         "ended": True,
         "session_id": "ipad-1",
     }
+    # 履歴が空なら ended は False（session_id は無視される）
+    monkeypatch.setattr(STATE, "shared_history", [])
     end_empty = httpx.post(f"{api}/api/v1/companion/session/end", headers=auth(o))
     assert end_empty.status_code == 200 and end_empty.json() == {
         "ok": True,
@@ -500,7 +508,6 @@ def test_companion_chat_session_end_and_cancel_endpoints(api, monkeypatch):
     c_res = httpx.post(f"{api}/api/v1/chat/cancel", headers=auth(o))
     assert c_res.status_code == 200 and c_res.json() == {"ok": True, "cancelled": True}
     assert cancelled == [True]
-    companion_session.clear_sessions()
 
 
 # ---- Voice STT / TTS API ----

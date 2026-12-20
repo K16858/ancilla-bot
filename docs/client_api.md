@@ -42,9 +42,9 @@ ancilla api token list
 
 `POST /api/v1/chat/cancel` — `{"ok": true, "cancelled": true|false}`。実行中の会話を中断する。止めるのは会話の Run だけで、ハートビート・ルーチン・アイドル・再開した背景の Run は止めない。会話が動いていなければ `cancelled` は `false`（`ok` は常に `true`）。`/cancel` も同じ。
 
-`POST /api/v1/companion/chat` — `{"message": "...", "session_id": "default", "reset_pending": false}` → `{"reply": "...", "emotion": ..., "end_conversation": false, "session_id": "..."}`（409: 会話中）。CLI / Discord の通常履歴と分離した短期履歴（直近 6 往復・30 分 TTL）を使い、長期記憶とツールは共有する。音声経由の `approve` 承認コマンドは無効。
+`POST /api/v1/companion/chat` — `{"message": "...", "session_id": "default", "reset_pending": false}` → `{"reply": "...", "emotion": ..., "end_conversation": false, "session_id": "..."}`（409: 会話中）。会話は他のチャネルと同じメインスレッドに入る（`session_id` は受け取るが履歴の分離には使わない。ループに渡すのは直近 12 メッセージ）。音声経由の `approve` 承認コマンドは無効。
 
-`POST /api/v1/companion/session/end` — `{"session_id": "default"}` → `{"ok": true, "ended": ..., "session_id": "..."}`。待機復帰や約 10 秒無言タイムアウト時に未完了の聞き返し状態を打ち切る（完了済みの直近文脈は保持）。
+`POST /api/v1/companion/session/end` — `{"session_id": "default"}` → `{"ok": true, "ended": ..., "session_id": "..."}`。待機復帰や約 10 秒無言タイムアウト時に未完了の聞き返し状態を打ち切る（メインスレッドを終了扱いにし、次のターンに未完了の聞き返しはキャンセル済みという注意書きが入る。履歴は保持）。
 
 `POST /api/v1/timers` — `{"duration_sec": 180, "label": ""}` → `201` 作成したタイマー JSON。
 
