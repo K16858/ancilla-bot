@@ -95,6 +95,8 @@ ancilla api token create webui --role read         # WebUI monitoring (use --rol
 ancilla api token create companion --role operate  # Voice Companion Mode & timer control
 ```
 
+First-run setup (LLM connection test, your name, approval mode) can be done in the WebUI's 「はじめに」 page (`#/welcome`).
+
 Open `http://127.0.0.1:8765/ui/` (WebUI) or `http://127.0.0.1:8765/companion/` (Companion Mode) in your browser and sign in with the generated token. For tablet microphone access (`getUserMedia`) over LAN, serve behind an HTTPS reverse proxy (e.g. Caddy / Nginx / Tailscale Serve).
 
 ### HomeLab Monitoring & Self-Healing

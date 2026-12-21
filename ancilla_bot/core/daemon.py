@@ -6,7 +6,7 @@ import argparse
 import os
 import signal
 import threading
-from typing import Any
+from typing import Any, Callable
 
 from loguru import logger
 
@@ -33,6 +33,35 @@ _NO_RESUME_SOURCES = frozenset({"routine", "job", "heartbeat", "event"})
 
 def _resumable(run: dict[str, Any] | None) -> bool:
     return run is not None and run.get("source") not in _NO_RESUME_SOURCES
+
+
+def make_start_loops(runtime: Any, stop: threading.Event) -> tuple[Callable[[], bool], list[threading.Thread]]:
+    """heartbeat・routine・job・idle のループを始める関数。何度呼んでも一度しか始めず、始めたときだけ True。
+    返すリストは始めたスレッド（終了時の join 用）。"""
+    lock = threading.Lock()
+    threads: list[threading.Thread] = []
+
+    def start_loops() -> bool:
+        with lock:
+            if threads:
+                return False
+            for target, name in (
+                (fast_heartbeat_loop, "fast_heartbeat"),
+                (routine_loop, "routines"),
+                (job_loop, "jobs"),
+                (idle_reflection_loop, "idle_reflection"),
+            ):
+                t = threading.Thread(target=target, args=(runtime, stop), daemon=True, name=name)
+                t.start()
+                threads.append(t)
+        logger.info(
+            "idle reflection: threshold={}min cooldown={}min",
+            idle_threshold_sec() // 60,
+            idle_cooldown_sec() // 60,
+        )
+        return True
+
+    return start_loops, threads
 
 
 def run_core(args: argparse.Namespace) -> None:
@@ -72,6 +101,7 @@ def run_core(args: argparse.Namespace) -> None:
             runtime.end()
 
     runtime.set_resume_handler(_resume_suspended)
+    start_loops, loop_threads = make_start_loops(runtime, stop)
     api_host = api_bind_host()
     api_port = api_bind_port()
     bind_hosts = {  # API は /api/v1 のトークン認証があるのでガード対象外
@@ -105,6 +135,7 @@ def run_core(args: argparse.Namespace) -> None:
             chat_handler,
             cancel_handler=lambda: runtime.cancel("interactive"),
             job_cancel_handler=lambda: runtime.cancel("autonomous"),
+            start_loops_handler=lambda: start_loops(),
             companion_handler=companion_handler,
             companion_end_handler=lambda sid: end_session(),
         ),
@@ -137,37 +168,10 @@ def run_core(args: argparse.Namespace) -> None:
     )
     mcp_http_thread.start()
 
-    fast_thread = threading.Thread(
-        target=fast_heartbeat_loop,
-        args=(runtime, stop),
-        daemon=True,
-        name="fast_heartbeat",
-    )
-    routine_thread = threading.Thread(
-        target=routine_loop,
-        args=(runtime, stop),
-        daemon=True,
-        name="routines",
-    )
-    job_thread = threading.Thread(target=job_loop, args=(runtime, stop), daemon=True, name="jobs")
-    idle_thread = threading.Thread(
-        target=idle_reflection_loop,
-        args=(runtime, stop),
-        daemon=True,
-        name="idle_reflection",
-    )
     if preflight_error is None:
-        fast_thread.start()
-        routine_thread.start()
-        job_thread.start()
-        idle_thread.start()
-        logger.info(
-            "idle reflection: threshold={}min cooldown={}min",
-            idle_threshold_sec() // 60,
-            idle_cooldown_sec() // 60,
-        )
+        start_loops()
     else:
-        logger.error("heartbeat and idle disabled: {}", preflight_error)
+        logger.error("heartbeat and idle disabled until the LLM check passes: {}", preflight_error)
     previous_sigterm = signal.getsignal(signal.SIGTERM)
 
     def _request_resident_stop(signum: int, frame: Any) -> None:
@@ -190,11 +194,8 @@ def run_core(args: argparse.Namespace) -> None:
         from ancilla_bot.mcp.manager import get_manager
 
         get_manager().shutdown()
-        if preflight_error is None:
-            fast_thread.join(timeout=3)
-            routine_thread.join(timeout=3)
-            job_thread.join(timeout=3)
-            idle_thread.join(timeout=3)
+        for t in list(loop_threads):
+            t.join(timeout=3)
         from ancilla_bot.cli import process as cli_process
 
         if cli_process.read_pid("core") == os.getpid():

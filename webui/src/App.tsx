@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Unauthorized, clearToken, del, get, getToken, patch, post, setToken, stream,
-  type ActivityItem, type AgentTask, type Approval, type Connections, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Setting, type Summary,
+  Unauthorized, clearToken, del, get, getToken, patch, post, put, setToken, stream,
+  type ActivityItem, type AgentTask, type Approval, type Connections, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type Onboarding, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Setting, type Summary,
 } from "./api";
 
 type Ctx = { rev: number; now: number; logout: () => void };
@@ -1134,7 +1134,143 @@ function SettingsForm() {
   );
 }
 
-const NAV: [string, string][] = [["", "受信箱"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"], ["settings", "設定"]];
+const WELCOME_KEY = "ancilla.webui.welcome-done";
+
+const MODE_HELP: [ApprovalMode, string][] = [
+  ["careful", "慎重: 外への書き込み・送信・削除・ホスト上の特権操作を毎回確認します。標準と同じ対象ですが、「このタスクの間は許可」といった継続許可を使わず毎回聞きます。"],
+  ["standard", "標準: 外への書き込み・送信・削除・ホスト上の特権操作は確認します。タスク単位の許可を覚えさせて、聞き返しを減らせます。"],
+  ["auto", "おまかせ: 会話中の書き込みや送信は確認なしで実行します。ホスト上の特権操作だけ確認します（ルーチンなど自律実行は標準として扱います）。"],
+];
+
+function Welcome({ me }: { me?: Me }) {
+  if (me && me.role !== "operate") return <p className="dim">はじめにの設定には operate が必要です（この token は read 権限です）。</p>;
+  return <WelcomeForm />;
+}
+
+function WelcomeForm() {
+  const [bump, setBump] = useState(0);
+  const o = useGet<Onboarding>(`/onboarding?_=${bump}`);
+  const s = useGet<Setting[]>(`/settings?_=${bump}`);
+  const [fin, setFin] = useState(false);
+  if (fin) {
+    return (
+      <>
+        <p role="status">準備ができました。</p>
+        <p><a href="/companion/">Companion（/companion/）</a>で話しかけられます（同じ token でサインインします）。Discord / Slack を設定した場合はそこからも話せます。ここでは <a href="#/">受信箱</a> で依頼や通知を見られます。</p>
+      </>
+    );
+  }
+  const close = () => { localStorage.setItem(WELCOME_KEY, "1"); setFin(true); };
+  const later = () => { localStorage.setItem(WELCOME_KEY, "1"); location.hash = "#/"; };
+  return (
+    <Async r={o}>
+      {(ob) => (
+        <Async r={s}>
+          {(list) => (
+            <>
+              <p className="dim">上から順に設定します。各項目は個別に保存できます。.env を直接編集する必要はありません。</p>
+              <WelcomeLlm ob={ob} list={list} onSaved={() => setBump((x) => x + 1)} />
+              <WelcomeName ob={ob} onSaved={() => setBump((x) => x + 1)} />
+              <section>
+                <h2>通知先</h2>
+                <p>WebUI の <a href="#/">受信箱</a>には常に届きます。Discord: {ob.channels.discord ? "設定済み" : "未設定"} / Slack: {ob.channels.slack ? "設定済み" : "未設定"}。</p>
+                <p className="dim"><a href="#/settings">設定</a>の channels グループで設定できます（反映には再起動が必要です）。</p>
+              </section>
+              <WelcomeMode ob={ob} onSaved={() => setBump((x) => x + 1)} />
+              <p><button type="button" onClick={close}>完了</button> <button type="button" onClick={later}>あとで</button></p>
+            </>
+          )}
+        </Async>
+      )}
+    </Async>
+  );
+}
+
+function useSave() {
+  const [st, setSt] = useState<{ bad: boolean; text: string }>();
+  const run = async (fn: () => Promise<string>) => {
+    setSt(undefined);
+    try { setSt({ bad: false, text: await fn() }); } catch (e) { setSt({ bad: true, text: String((e as Error).message) }); }
+  };
+  return [st, run] as const;
+}
+
+function Status({ st }: { st?: { bad: boolean; text: string } }) {
+  return st ? <p role={st.bad ? "alert" : "status"} className={st.bad ? "err" : ""}>{st.text}</p> : null;
+}
+
+function WelcomeLlm({ ob, list, onSaved }: { ob: Onboarding; list: Setting[]; onSaved: () => void }) {
+  const cur = (n: string) => list.find((x) => x.name === n)?.value ?? "";
+  const [provider, setProvider] = useState(ob.llm.provider === "openai" ? "openai" : "ollama");
+  const [base, setBase] = useState({ ollama: cur("OLLAMA_BASE_URL"), openai: cur("LLM_BASE_URL") });
+  const [model, setModel] = useState({ ollama: cur("OLLAMA_MODEL"), openai: cur("LLM_MODEL") });
+  const [key, setKey] = useState("");
+  const [st, run] = useSave();
+  const p = provider as "ollama" | "openai";
+  const keySet = list.find((x) => x.name === "LLM_API_KEY")?.set;
+  const save = () => run(async () => {
+    const values: Record<string, string> = { LLM_PROVIDER: p };
+    values[p === "openai" ? "LLM_BASE_URL" : "OLLAMA_BASE_URL"] = base[p];
+    values[p === "openai" ? "LLM_MODEL" : "OLLAMA_MODEL"] = model[p];
+    if (p === "openai" && key) values.LLM_API_KEY = key;
+    await patch("/settings", { values });
+    setKey("");
+    onSaved();
+    return "保存しました。";
+  });
+  const test = () => run(async () => {
+    const r = await post<{ ok: boolean; error?: string; loops_started?: boolean }>("/llm/test");
+    if (!r.ok) throw new Error(r.error ?? "接続できませんでした");
+    return `✓ 接続できました。${r.loops_started ? "起動時に止まっていた定期処理（ハートビート・ルーチンなど）を開始しました。" : ""}`;
+  });
+  return (
+    <section>
+      <h2>LLM {ob.llm.configured ? "✓" : ""}</h2>
+      <p>
+        <label>種類 <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+          <option value="ollama">ollama</option><option value="openai">openai 互換</option></select></label>
+      </p>
+      <p><label>接続先 URL <input type="text" value={base[p]} onChange={(e) => setBase({ ...base, [p]: e.target.value })} /></label></p>
+      <p><label>モデル名 <input type="text" value={model[p]} onChange={(e) => setModel({ ...model, [p]: e.target.value })} /></label>
+        <span className="dim"> auto にするとモデルが1件のときそれを使います</span></p>
+      {p === "openai" && (
+        <p><label>API キー（{keySet ? "設定済み" : "未設定"}） <input type="password" autoComplete="new-password" placeholder="新しい値（空なら変えない）" value={key} onChange={(e) => setKey(e.target.value)} /></label></p>
+      )}
+      <p><button type="button" onClick={() => void save()}>保存</button> <button type="button" onClick={() => void test()}>接続テスト</button></p>
+      <Status st={st} />
+    </section>
+  );
+}
+
+function WelcomeName({ ob, onSaved }: { ob: Onboarding; onSaved: () => void }) {
+  const [name, setName] = useState(ob.name ?? "");
+  const [st, run] = useSave();
+  return (
+    <section>
+      <h2>名前</h2>
+      <p><label>Ancilla があなたを何と呼ぶか <input type="text" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>{" "}
+        <button type="button" disabled={!name.trim()} onClick={() => void run(async () => { await put("/profile/name", { name }); onSaved(); return "保存しました。"; })}>保存</button></p>
+      <Status st={st} />
+    </section>
+  );
+}
+
+function WelcomeMode({ ob, onSaved }: { ob: Onboarding; onSaved: () => void }) {
+  const [mode, setMode] = useState<ApprovalMode>(ob.approval_mode);
+  const [st, run] = useSave();
+  return (
+    <section>
+      <h2>承認モード</h2>
+      {MODE_HELP.map(([m, help]) => (
+        <p key={m}><label><input type="radio" name="mode" checked={mode === m} onChange={() => setMode(m)} /> {help}</label></p>
+      ))}
+      <p><button type="button" onClick={() => void run(async () => { await patch("/settings", { values: { ANCILLA_APPROVAL_MODE: mode } }); onSaved(); return "保存しました（すぐ反映されます）。"; })}>保存</button></p>
+      <Status st={st} />
+    </section>
+  );
+}
+
+const NAV: [string, string][] = [["", "受信箱"], ["welcome", "はじめに"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"], ["settings", "設定"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
@@ -1159,6 +1295,13 @@ function Shell({ logout }: { logout: () => void }) {
   const [me, setMe] = useState<Me>();
   const [pending, setPending] = useState(0);
   useEffect(() => { get<Me>("/me").then(setMe).catch(() => {}); }, []);
+  useEffect(() => { // 初回（または LLM 未設定）は受信箱の代わりにはじめにを出す
+    if (me?.role !== "operate") return;
+    const done = localStorage.getItem(WELCOME_KEY);
+    get<Onboarding>("/onboarding").then((o) => {
+      if ((!done || !o.llm.configured) && ["", "#", "#/"].includes(location.hash)) location.hash = "#/welcome";
+    }).catch(() => {});
+  }, [me?.role]);
   useEffect(() => { // ナビのバッジ用
     get<Approval[]>("/approvals").then((a) => setPending(a.length)).catch(() => {});
   }, [rev]);
@@ -1191,6 +1334,7 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "activity") view = <Activity />;
   else if (kind === "connections") view = <ConnectionsView me={me} />;
   else if (kind === "settings") view = <SettingsView me={me} />;
+  else if (kind === "welcome") view = <Welcome me={me} />;
   else if (kind === "homelab") view = <Overview />;
   else if (kind === "features") view = <Features />;
   else view = <Inbox me={me} onChanged={() => setRev((x) => x + 1)} />;

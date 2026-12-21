@@ -14,7 +14,7 @@ from loguru import logger
 from ancilla_bot import pages
 from ancilla_bot import packs
 from ancilla_bot.api.voice_common import VoiceError
-from ancilla_bot.api import activity_api, connections_api, inbox_api, settings_api, stt_client, tokens, tts_client, v1, webui
+from ancilla_bot.api import activity_api, connections_api, inbox_api, onboarding_api, settings_api, stt_client, tokens, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
@@ -62,6 +62,7 @@ def make_server(
     *,
     cancel_handler: Callable[[], bool] | None = None,
     job_cancel_handler: Callable[[], bool] | None = None,
+    start_loops_handler: Callable[[], bool] | None = None,
     companion_handler: Callable[..., dict[str, Any]] | None = None,
     companion_end_handler: Callable[[str], bool] | None = None,
 ) -> ThreadingHTTPServer:
@@ -143,6 +144,10 @@ def make_server(
             if u.path == "/api/v1/settings":
                 if self._authorized("operate"):
                     self._json(200, settings_api.list_settings())
+                return
+            if u.path == "/api/v1/onboarding":
+                if self._authorized("operate"):
+                    self._json(200, onboarding_api.onboarding())
                 return
             q = dict(parse_qsl(u.query))
             if u.path == "/api/v1/me":
@@ -296,6 +301,9 @@ def make_server(
                 return
             if u.path == "/api/v1/voice/tts":
                 self._handle_voice_tts(raw)
+                return
+            if u.path == "/api/v1/llm/test":
+                self._json(*onboarding_api.llm_test(start_loops_handler))
                 return
 
             if (u.path == "/cancel" and not is_v1) or u.path == "/api/v1/chat/cancel":
@@ -624,6 +632,21 @@ def make_server(
             except ValueError as e:
                 self._json(400, {"error": str(e)})
 
+        def do_PUT(self):
+            u = urlsplit(self.path)
+            is_v1 = u.path.startswith("/api/v1/")
+            raw = self._read_raw()
+            if raw is None:
+                return
+            if not self._gate(is_v1, "operate"):
+                return
+            if u.path == "/api/v1/profile/name":
+                data = self._parse_json_dict(raw)
+                if data is not None:
+                    self._json(*onboarding_api.put_name(data))
+                return
+            self._json(404, {"error": "not found"})
+
         def do_DELETE(self):
             u = urlsplit(self.path)
             is_v1 = u.path.startswith("/api/v1/")
@@ -687,6 +710,7 @@ def run_server(
     *,
     cancel_handler: Callable[[], bool] | None = None,
     job_cancel_handler: Callable[[], bool] | None = None,
+    start_loops_handler: Callable[[], bool] | None = None,
     companion_handler: Callable[..., dict[str, Any]] | None = None,
     companion_end_handler: Callable[[str], bool] | None = None,
 ) -> None:
@@ -696,6 +720,7 @@ def run_server(
         handler,
         cancel_handler=cancel_handler,
         job_cancel_handler=job_cancel_handler,
+        start_loops_handler=start_loops_handler,
         companion_handler=companion_handler,
         companion_end_handler=companion_end_handler,
     ).serve_forever()

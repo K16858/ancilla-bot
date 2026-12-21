@@ -65,6 +65,12 @@ ancilla api token list
 
 `PATCH /api/v1/settings` — `{"values": {"NAME": "文字列" | null}}`。`.env` を書き換える（null は行を消して既定へ戻す。空文字も既定扱い）。全項目を検証してから書き、1つでも不正なら何も書かず `400`（`{"error", "name"}`。未登録名・文字列でない値・型に読めない値・`.env` に書くと起動のとき別の値に読まれるもの（改行、`${`、`'` と `#` を両方含むものなど））。`locked` の設定は `403`。実環境の環境変数（systemd・docker など）で決まっている設定は `.env` を書いても効かないので `409`。`live` の設定はすぐ反映され `applied` に入る。それ以外は再起動後に効き `restart_required` に入る（GET の `restart_required` も true）。→ `{"changed": [...], "applied": [...], "restart_required": [...]}`。操作は監査ログに名前だけ残る（値は残さない）。
 
+`GET /api/v1/onboarding`（operate） — はじめにガイド用の現状。`{"llm": {"provider": "ollama"|"openai", "configured": bool}, "name": 文字列|null, "approval_mode": "careful"|"standard"|"auto", "channels": {"discord": bool, "slack": bool}}`。`configured` は接続先とモデル名が設定されているか、`channels` は Bot トークンと操作を許可するユーザー ID が揃っているか。秘密の値は返さない。
+
+`POST /api/v1/llm/test`（operate） — 起動時と同じ LLM の確認（接続先・モデル・短い推論）を今の設定で実行する。→ `{"ok": true, "loops_started": bool}` または `{"ok": false, "error": "短い理由"}`（どちらも 200。`error` に API キーは含めない）。起動時の確認が失敗してハートビート・ルーチン・ジョブ・アイドルのループが止まっていた場合、成功した最初の 1 回だけそれらを始めて `loops_started` が `true` になる（同時に複数回呼んでも始めるのは一度）。
+
+`PUT /api/v1/profile/name`（operate） — `{"name": 1〜40文字（前後の空白は除く）}` → `{"name": "..."}`。プロフィールの記憶（`kind=profile`・`subject=name`）を 1 件に保って置き換え、USER.md を作り直す。不正な本文は 400。監査ログ（`profile`）に残るのは操作だけで、名前は残さない。
+
 `DELETE /api/v1/timers/{id}` — タイマー取消。
 
 `POST /api/v1/voice/stt?prompt=...` — 音声バイナリ（`Content-Type: audio/webm` / `audio/mp4` / `audio/wav` 等）→ `{"text": "..."}`（`STT_BASE_URL` 未設定時は 503。OpenAI 互換の `/v1/audio/transcriptions` を呼ぶ。`STT_MODEL` / `STT_API_KEY` / `STT_LANGUAGE`（既定 `ja`、`auto` で送らない）で調整。上流の失敗は 502 `{"error": "理由"}`。成功して空の文字起こしは 200 の空文字）。

@@ -34,6 +34,16 @@ export async function patch<T>(path: string, json: unknown): Promise<T> {
   return body as T;
 }
 
+export async function put<T>(path: string, json: unknown): Promise<T> {
+  const r = await fetch(`/api/v1${path}`, {
+    method: "PUT", headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" }, body: JSON.stringify(json),
+  });
+  if (r.status === 401) throw new Unauthorized();
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+  return body as T;
+}
+
 export async function del<T>(path: string): Promise<T> {
   const r = await fetch(`/api/v1${path}`, { method: "DELETE", headers: { Authorization: `Bearer ${getToken()}` } });
   if (r.status === 401) throw new Unauthorized();
@@ -158,6 +168,10 @@ export type Connections = {
   mcp: { name: string; transport: "stdio" | "http"; disabled: boolean; access: "read" | "write"; secret_keys: string[] }[];
   nodes: (NodeInfo & { revoked_at: string | null })[];
   tokens?: { name: string; role: string; created_at: string }[];
+};
+export type Onboarding = {
+  llm: { provider: string; configured: boolean }; name: string | null; approval_mode: ApprovalMode;
+  channels: { discord: boolean; slack: boolean };
 };
 export type Setting = {
   name: string; group: string; type: "bool" | "int" | "float" | "str"; default: string | number | boolean | null; help: string;
