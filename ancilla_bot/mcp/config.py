@@ -24,6 +24,7 @@ class StdioServerConfig:
     env: dict[str, str] = field(default_factory=dict)
     cwd: str | None = None
     tool_risks: dict[str, str] = field(default_factory=dict)
+    access: str = "write"  # "read" = 読み取り専用の道具だけ出す
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class HttpServerConfig:
     url: str
     headers: dict[str, str] = field(default_factory=dict)
     tool_risks: dict[str, str] = field(default_factory=dict)
+    access: str = "write"
 
 
 ServerConfig = StdioServerConfig | HttpServerConfig
@@ -70,6 +72,14 @@ def _as_tool_risks(raw: Any, *, server: str) -> dict[str, str]:
             continue
         out[key.strip()] = risk
     return out
+
+
+def _as_access(raw: Any, *, server: str) -> str:
+    if raw is None or raw == "write":
+        return "write"
+    if raw != "read":
+        logger.warning("mcp server {!r}: access {!r} is not read/write; using read", server, raw)
+    return "read"  # 分からない値は厳しい側
 
 
 def _as_str_dict(raw: Any, *, field_name: str, server: str) -> dict[str, str]:
@@ -114,6 +124,7 @@ def _parse_server(name: str, raw: Any) -> ServerConfig | None:
             env=_as_str_dict(raw.get("env"), field_name="env", server=name),
             cwd=cwd_str,
             tool_risks=_as_tool_risks(raw.get("tool_risks"), server=name),
+            access=_as_access(raw.get("access"), server=name),
         )
     if has_url:
         return HttpServerConfig(
@@ -121,6 +132,7 @@ def _parse_server(name: str, raw: Any) -> ServerConfig | None:
             url=url.strip(),
             headers=_as_str_dict(raw.get("headers"), field_name="headers", server=name),
             tool_risks=_as_tool_risks(raw.get("tool_risks"), server=name),
+            access=_as_access(raw.get("access"), server=name),
         )
     logger.warning("mcp server {!r}: need command or url; skipping", name)
     return None

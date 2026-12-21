@@ -947,6 +947,42 @@ function Activity() {
   );
 }
 
+// 資格情報（env / headers）は Core のマシンで開いたときだけ入力できる（サーバーも同じ判定をする）
+const onCore = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
+
+function AddMcpForm({ run, setMsg }: { run: (fn: () => Promise<unknown>) => Promise<void>; setMsg: (m?: string) => void }) {
+  const [f, setF] = useState({ name: "", transport: "stdio", command: "", args: "", url: "", access: "read", secrets: "" });
+  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const submit = () => {
+    // 秘密は「KEY=値」を1行ずつ（stdio は環境変数、http はヘッダー）
+    const kv = Object.fromEntries(f.secrets.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => [l.split("=")[0].trim(), l.slice(l.indexOf("=") + 1).trim()]));
+    const body: Record<string, unknown> = { name: f.name, transport: f.transport, access: f.access };
+    if (f.transport === "stdio") { body.command = f.command; body.args = f.args.split(/\s+/).filter(Boolean); } else body.url = f.url;
+    if (Object.keys(kv).length) body[f.transport === "stdio" ? "env" : "headers"] = kv;
+    let res: { tools: string[]; error?: string } | undefined;
+    void run(async () => (res = await post("/connections/mcp", body))).then(() => {
+      if (res) setMsg(res.error ? `追加しましたが起動できませんでした: ${res.error}` : `追加しました。道具: ${res.tools.join(", ") || "なし"}`);
+    });
+  };
+  return (
+    <details>
+      <summary>追加</summary>
+      <p><label>名前 <input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="github" /></label>{" "}
+        <label><select value={f.transport} onChange={(e) => set("transport", e.target.value)}><option value="stdio">stdio（プログラムを起動）</option><option value="http">http（URL）</option></select></label>{" "}
+        <label><select value={f.access} onChange={(e) => set("access", e.target.value)}><option value="read">読むだけ</option><option value="write">書き込みも</option></select></label></p>
+      {f.transport === "stdio"
+        ? <p><label>コマンド <input value={f.command} onChange={(e) => set("command", e.target.value)} placeholder="npx" /></label>{" "}
+          <label>引数（空白区切り） <input value={f.args} onChange={(e) => set("args", e.target.value)} placeholder="-y @modelcontextprotocol/server-github" /></label></p>
+        : <p><label>URL <input value={f.url} onChange={(e) => set("url", e.target.value)} placeholder="https://example.com/mcp" /></label></p>}
+      {onCore
+        ? <p><label>{f.transport === "stdio" ? "環境変数" : "ヘッダー"}（KEY=値を1行ずつ。保存後は見られません）<br />
+          <textarea rows={3} value={f.secrets} onChange={(e) => set("secrets", e.target.value)} /></label></p>
+        : <p className="dim">APIキーなどの資格情報は、Core を動かしているマシンでこの画面を開いたときだけ入力できます。</p>}
+      <button type="button" onClick={submit}>追加する</button>
+    </details>
+  );
+}
+
 function ConnectionsView({ me }: { me?: Me }) {
   const [bump, setBump] = useState(0);
   const [msg, setMsg] = useState<string>();
@@ -975,15 +1011,16 @@ function ConnectionsView({ me }: { me?: Me }) {
               <ul>
                 {d.mcp.map((s) => (
                   <li key={s.name}>
-                    <strong>{s.name}</strong> <span className="dim">({s.transport})</span> {s.disabled ? "切断中" : "接続設定あり"}{" "}
+                    <strong>{s.name}</strong> <span className="dim">({s.transport}・{s.access === "read" ? "読むだけ" : "書き込みも"}{s.secret_keys.length ? `・資格情報 ${s.secret_keys.join(", ")}` : ""})</span> {s.disabled ? "切断中" : "接続設定あり"}{" "}
                     {canOperate && (s.disabled
                       ? <button type="button" onClick={() => void run(() => post(`/connections/mcp/${encodeURIComponent(s.name)}/enable`))}>つなぐ</button>
                       : <button type="button" onClick={() => void run(() => post(`/connections/mcp/${encodeURIComponent(s.name)}/disable`))}>切る</button>)}
-                    {canOperate && <span className="dim"> 再起動で反映</span>}
+                    {canOperate && <button type="button" onClick={() => { if (confirm(`コネクタ ${s.name} を削除します（設定ごと消えます）`)) void run(() => del(`/connections/mcp/${encodeURIComponent(s.name)}`)); }}>削除</button>}
                   </li>
                 ))}
               </ul>
             )}
+            {canOperate && <AddMcpForm run={run} setMsg={setMsg} />}
             <h2>Node（機械）</h2>
             {d.nodes.length === 0 ? <p>Node は登録されていません。</p> : (
               <ul>

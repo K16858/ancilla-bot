@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ from ancilla_bot import packs, settings
 from ancilla_bot.cli import envfile
 from ancilla_bot.heartbeat.db import append_audit_log
 from ancilla_bot.api import tokens
+from ancilla_bot.mcp.manager import get_manager
 
 _lock = threading.Lock()
 
@@ -34,7 +36,9 @@ def list_connections(operate: bool) -> tuple[int, dict]:
     out: dict[str, Any] = {
         "mcp": [
             {"name": n, "transport": "http" if isinstance(s, dict) and s.get("url") else "stdio",
-             "disabled": isinstance(s, dict) and s.get("disabled") is True}
+             "disabled": isinstance(s, dict) and s.get("disabled") is True,
+             "access": "write" if not isinstance(s, dict) or s.get("access", "write") == "write" else "read",
+             "secret_keys": sorted(k for f in ("env", "headers") if isinstance(s, dict) and isinstance(s.get(f), dict) for k in s[f])}  # 値は返さない
             for n, s in servers.items()
         ],
     } | packs.connections()  # nodes など
@@ -55,8 +59,89 @@ def set_mcp_disabled(name: str, disabled: bool) -> tuple[int, dict]:
             servers[name].pop("disabled", None)
         envfile._atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     append_audit_log("connections", f"{'disable' if disabled else 'enable'} mcp {name}")
-    # ponytail: MCP マネージャは起動時にだけ設定を読むので、反映は再起動後。live に落とす・足すなら manager に停止/起動を足す
-    return 200, {"ok": True, "name": name, "disabled": disabled, "restart_required": True}
+    errors = _reload()
+    return 200, {"ok": True, "name": name, "disabled": disabled, "restart_required": errors is None}
+
+
+def _reload() -> dict[str, str] | None:
+    """mcp.json の今の中身に合わせて MCP サーバーを入れ替える。マネージャが動いていなければ None（再起動で反映）。"""
+    mgr = get_manager()
+    return mgr.reload() if mgr.started else None
+
+
+_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+
+
+def _str_map(v: Any) -> dict[str, str] | None:
+    if isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items()):
+        return dict(v)
+    return None
+
+
+def add_mcp(body: dict, *, local: bool) -> tuple[int, dict]:
+    """コネクタを足して live で読み込む。env / headers は Core のマシン上（local）からだけ受ける。"""
+    name, transport = body.get("name"), body.get("transport")
+    access = body.get("access", "read")  # 省略は厳しい側
+    if not isinstance(name, str) or not _NAME.fullmatch(name) or "__" in name:
+        return 400, {"error": "name は英小文字・数字・_ - の 1〜32 文字（先頭は英数字、__ は不可）"}
+    if access not in ("read", "write"):
+        return 400, {"error": "access は read か write"}
+    secrets = {k: _str_map(body.get(k)) for k in ("env", "headers") if body.get(k)}
+    if secrets and not local:
+        return 400, {"error": "env / headers（資格情報）は Core を動かしているマシンの WebUI からだけ入力できます"}
+    if None in secrets.values():
+        return 400, {"error": "env / headers は文字列どうしのオブジェクト"}
+    if transport == "stdio":
+        args = body.get("args") or []
+        cmd = body.get("command")
+        if not isinstance(cmd, str) or not cmd.strip() or body.get("url") or "headers" in secrets:
+            return 400, {"error": "stdio には command が必要（url / headers は不可）"}
+        if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+            return 400, {"error": "args は文字列の配列"}
+        entry: dict[str, Any] = {"command": cmd.strip(), "args": args}
+    elif transport == "http":
+        url = body.get("url")
+        if not isinstance(url, str) or not re.match(r"https?://\S+$", url.strip()) or body.get("command") or "env" in secrets:
+            return 400, {"error": "http には http(s):// の url が必要（command / env は不可）"}
+        entry = {"url": url.strip()}
+    else:
+        return 400, {"error": "transport は stdio か http"}
+    entry["access"] = access
+    entry.update(secrets)  # ponytail: 資格情報は今は mcp.json に平文で置く。vault ができたら参照（vault://名前）だけをここに書く
+    path = _mcp_path()
+    with _lock:
+        data, servers = _mcp_servers(path)
+        if data is None:
+            if path.exists():
+                return 409, {"error": "mcp.json を読めないので書き換えません"}
+            data, servers = {"mcpServers": {}}, {}
+            data["mcpServers"] = servers
+        if name in servers:
+            return 409, {"error": f"{name} はもうあります"}
+        servers[name] = entry
+        envfile._atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    append_audit_log("connections", f"add mcp {name} access={access}")
+    errors = _reload()
+    from ancilla_bot.tools.spec import TOOL_REGISTRY
+
+    out: dict[str, Any] = {"ok": True, "name": name, "access": access, "restart_required": errors is None,
+                           "tools": [t for t in TOOL_REGISTRY if t.startswith(f"{name}__")]}
+    if errors and name in errors:
+        out["error"] = errors[name]
+    return 200, out
+
+
+def remove_mcp(name: str) -> tuple[int, dict]:
+    path = _mcp_path()
+    with _lock:
+        data, servers = _mcp_servers(path)
+        if data is None or not isinstance(servers.get(name), dict):
+            return 404, {"error": "mcp server not found"}
+        access = servers.pop(name).get("access", "write")
+        envfile._atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    append_audit_log("connections", f"remove mcp {name} access={access}")
+    errors = _reload()
+    return 200, {"ok": True, "name": name, "restart_required": errors is None}
 
 
 def revoke_node(host_id: str) -> tuple[int, dict]:

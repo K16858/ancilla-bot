@@ -155,7 +155,7 @@ export type Notif = {
 };
 export type ActivityItem = { at: string; kind: "tool" | "approval" | "change" | "homelab"; source: string; name: string; summary: string; status: string };
 export type Connections = {
-  mcp: { name: string; transport: "stdio" | "http"; disabled: boolean }[];
+  mcp: { name: string; transport: "stdio" | "http"; disabled: boolean; access: "read" | "write"; secret_keys: string[] }[];
   nodes: (NodeInfo & { revoked_at: string | null })[];
   tokens?: { name: string; role: string; created_at: string }[];
 };

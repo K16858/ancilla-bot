@@ -37,7 +37,7 @@ ancilla api token list
 | `GET /api/v1/pages` | エージェントが書いたページの一覧（role: read）。更新が新しい順の `[{slug, title, format, path, created_by, run_id, created_at, updated_at}]`。`format` は `markdown` / `html`。本体は workspace の `pages/<slug>.md|html` |
 | `GET /api/v1/pages/{slug}` | ページ 1 件。一覧の行に本文 `content` を足したもの。行かファイルが無ければ 404。HTML は利用者の画面では `sandbox` 付きの iframe に入れ、アプリの DOM には入れない |
 | `GET /api/v1/activity?kind=&limit=` | 記録（role: read）。Ancilla が実際にしたことの時系列。`kind` は `tool`（`agent_run_steps` のツール呼び出し。`source` は Run の依頼元で `user` `job` `routine` `heartbeat` `idle_reflection` など。`summary` は引数を 200 文字に縮めたもの、`status` は `ok` `failed` `denied` `approval_pending` など保存された値）/ `approval`（承認の待ちと結果。`status`、`summary` は承認者 `resolved_by`）/ `change`（監査ログ。`name` は操作の種類、`summary` は引数の要約）/ `homelab`（`action_log`。`name` は action、`summary` は対象とエラー、`status` は decision）。省略はすべてを混ぜて新しい順。`limit` は既定 100、上限 500（超えたら 500）。各行は `{at, kind, source, name, summary, status}`。不正な `kind` / `limit` は 400 |
-| `GET /api/v1/connections` | 接続の一覧（role: read）。`{"mcp": [{name, transport: "stdio"\|"http", disabled}], "nodes": [list_nodes の列（`host_id` `issued_at` `revoked_at` `last_seen` `os` `version` `hostname` `connected`。トークン hash は返さない）], "tokens": [{name, role, created_at}]}`。`tokens` は operate のトークンで見たときだけ載る（read では キーごと無い）。失効済みのトークンは載らない。トークン本体とハッシュは返さない |
+| `GET /api/v1/connections` | 接続の一覧（role: read）。`{"mcp": [{name, transport: "stdio"\|"http", disabled, access: "read"\|"write", secret_keys}], "nodes": [list_nodes の列（`host_id` `issued_at` `revoked_at` `last_seen` `os` `version` `hostname` `connected`。トークン hash は返さない）], "tokens": [{name, role, created_at}]}`。`tokens` は operate のトークンで見たときだけ載る（read では キーごと無い）。失効済みのトークンは載らない。トークン本体とハッシュは返さない |
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |
 | `GET /api/v1/timers`, `/timers/{id}` | 秒精度タイマー一覧（`?all=1` で終了済み含む）と `server_now` |
 | `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得）。各行に `delivery`（`now` = すぐ届ける / `digest` = 朝のまとめに回す / `silent` = 黙る）と `reason`（その理由の短い文）、`digested_at` `feedback`（`less` / `more` / null）がある。`digest` と `silent` も記録されるので、UI は目立たない場所に出してよい |
@@ -88,13 +88,21 @@ ancilla api token list
 
 `POST /api/v1/routines/{id}/enable` / `.../disable`、`DELETE /api/v1/routines/{id}`（operate） — ルーチンの再開・停止・削除。下書きのルーチンは有効にできず 409（承認は `/drafts` から）。無い id は 404。
 
-`POST /api/v1/connections/mcp/{name}/disable` / `.../enable`（operate） — `mcp.json`（設定 `ANCILLA_MCP_CONFIG`）のそのサーバーに `"disabled": true` を付ける・外す（原子的に書き直し、ほかのサーバーと項目は変えない。ただし整形は 2 スペース字下げになる）。`disabled` のサーバーは `load_mcp_config` が読み飛ばす。MCP マネージャは起動時にだけ設定を読み、動いているサーバーを落とす・足す手段がないので、応答は常に `restart_required: true`（Core の再起動で効く）。無い名前は 404。→ `{"ok": true, "name", "disabled", "restart_required": true}`
+`POST /api/v1/connections/mcp/{name}/disable` / `.../enable`（operate） — `mcp.json`（設定 `ANCILLA_MCP_CONFIG`）のそのサーバーに `"disabled": true` を付ける・外す（原子的に書き直し、ほかのサーバーと項目は変えない。ただし整形は 2 スペース字下げになる）。`disabled` のサーバーは `load_mcp_config` が読み飛ばす。Core が動いている間はその場で読み直す（止める・つなぎ直すのはそのサーバーだけで、ほかは動かしたまま）ので、`restart_required` は `false`。マネージャがまだ起動していないときだけ `true`（再起動で効く）。無い名前は 404。→ `{"ok": true, "name", "disabled", "restart_required"}`
 
 `POST /api/v1/connections/nodes/{host_id}/revoke`（operate） — Node のトークンを失効させる。つながっている接続があれば閉じる（すぐ切れる。取りこぼしても数十秒ごとの再確認で切れる）。再び使うには `ancilla` の Node 発行をやり直す。無い・失効済みの Host は 404。
 
 `DELETE /api/v1/connections/tokens/{name}`（operate） — API トークンを失効させる。リクエストに使っているトークン自身は締め出しになるので 409。無い・失効済みは 404。
 
-接続の操作は監査ログ（`connections`、`<disable|enable|revoke> <mcp|node|token> <名前>`）に残る。秘密は残さない。
+`POST /api/v1/connections/mcp`（operate） — コネクタ（MCP サーバー）を足す。`mcp.json` を手で書かなくてよい。本文 `{"name", "transport": "stdio"|"http", "command"?, "args"?, "url"?, "access": "read"|"write", "env"?: {KEY: 値}, "headers"?: {KEY: 値}}`。`name` は `^[a-z0-9][a-z0-9_-]{0,31}$`（`__` は不可）で、既にあれば 409。stdio は `command`（`args` は文字列の配列）、http は `http(s)://` の `url` が要る。`access` を省くと `read`。`mcp.json`（無ければ作る）へ原子的に書き、その場で読み込み直して、使えるようになった道具の名前を返す（起動に失敗したときは設定は残り、`error` に理由が載る）。→ `{"ok": true, "name", "access", "tools": ["<name>__<tool>", ...], "restart_required", "error"?}`。`env`（stdio）と `headers`（http）は資格情報なので、**Core を動かしているマシン自身（ループバックの 127.0.0.1 / ::1 から、`X-Forwarded-For` なし）からのリクエストだけ**受け付け、それ以外は 400。保存した値はどの API も返さない（`GET /api/v1/connections` は `secret_keys` にキー名だけ載せる）。エージェントのツール `connector_propose` は `env` / `headers` を受け付けない。
+
+`DELETE /api/v1/connections/mcp/{name}`（operate） — コネクタを `mcp.json` から消し、その場で止める。無い名前は 404。→ `{"ok": true, "name", "restart_required"}`
+
+コネクタの `access`: `write`（設定に無いときの既定。従来どおり）は、道具の注釈（`readOnlyHint` が真なら `external_read`、`destructiveHint` が真なら `destructive`、それ以外・注釈なしは `external_write`）と `tool_risks` の上書きに従う。`read` は「読むだけ」で、`readOnlyHint` が真の道具（と、`tool_risks` で `local_read` / `external_read` と明示した道具）だけを `external_read` として出し、それ以外は登録しないので呼ばれても動かない。注釈をつけない MCP サーバーは `read` では道具が出ない。
+
+チャットからはツール `connector_propose(name, transport, access, command?, args?, url?)`（effect `privileged`）で足せる。承認カードが出て、承認されたら資格情報なしで追加して読み込み直す（自律実行では拒否）。資格情報が要るときは、Core のマシンの WebUI で入れる。※資格情報は今は `mcp.json` に平文で置く。保管庫（vault）ができたらそちらへ移す。
+
+接続の操作は監査ログ（`connections`、`<disable|enable|revoke> <mcp|node|token> <名前>`、コネクタの追加・削除は `<add|remove> mcp <名前> access=<read|write>`）に残る。秘密は残さない。
 
 受信箱の操作（reply / cancel / enable / disable / delete）は監査ログ（`inbox`、`<操作> <task|todo|job|routine> <id>`）に残る。
 

@@ -347,6 +347,13 @@ def make_server(
                     if data is not None:
                         self._json(*inbox_api.reply(int(m[1]), data.get("text")))
                 return
+            if u.path == "/api/v1/connections/mcp":
+                data = self._parse_json_dict(raw)
+                if data is not None:
+                    # 逆プロキシ越し（X-Forwarded-For 付き）は、つないだ相手が見えないので Core 上とは見なさない
+                    local = _is_loopback(_peer(self)) and "X-Forwarded-For" not in self.headers
+                    self._json(*connections_api.add_mcp(data, local=local))
+                return
             m = re.fullmatch(r"/api/v1/connections/mcp/([^/]+)/(enable|disable)", u.path)
             if m:
                 self._json(*connections_api.set_mcp_disabled(unquote(m[1]), m[2] == "disable"))
@@ -623,6 +630,10 @@ def make_server(
             if m:
                 ok = (rules.delete_rule if m[1] == "rule" else rules.delete_permit)(int(m[2]))
                 self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
+                return
+            m = re.fullmatch(r"/api/v1/connections/mcp/([^/]+)", u.path)
+            if m:
+                self._json(*connections_api.remove_mcp(unquote(m[1])))
                 return
             m = re.fullmatch(r"/api/v1/connections/tokens/([^/]+)", u.path)
             if m:

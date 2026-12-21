@@ -97,7 +97,9 @@ def test_connections_list_hides_secrets(api, mcp_file):
     base, r, o = api
     store.issue_token("h1")
     d = httpx.get(base + "/api/v1/connections", headers=o).json()
-    assert d["mcp"] == [{"name": "a", "transport": "stdio", "disabled": False}, {"name": "b", "transport": "http", "disabled": False}]
+    assert d["mcp"] == [
+        {"name": "a", "transport": "stdio", "disabled": False, "access": "write", "secret_keys": ["K"]},
+        {"name": "b", "transport": "http", "disabled": False, "access": "write", "secret_keys": []}]
     assert [n["host_id"] for n in d["nodes"]] == ["h1"]
     assert {t["name"] for t in d["tokens"]} == {"reader", "op"}
     assert "token_hash" not in json.dumps(d)

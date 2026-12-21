@@ -146,6 +146,11 @@ def _effect_from_annotations(tool: Any) -> str:
     return "external_write"
 
 
+def _read_only(tool: Any) -> bool:
+    ann = getattr(tool, "annotations", None)
+    return getattr(ann, "read_only_hint", None) is True and getattr(ann, "destructive_hint", None) is not True
+
+
 def sync_registry_from_manager(manager: McpManager | None = None) -> None:
     from ancilla_bot.tools.spec import TOOL_REGISTRY, ToolSpec, register, unregister
 
@@ -161,6 +166,11 @@ def sync_registry_from_manager(manager: McpManager | None = None) -> None:
         desc = tool.description or f"MCP tool {tool.name} from server {server}."
         override = mgr.get_tool_risk_override(server, tool.name)
         effect = override if override else _effect_from_annotations(tool)
+        if mgr.get_access(server) == "read":
+            # 「読むだけ」: 読み取り専用と注釈された道具（か、設定で読み取りと明示した道具）しか出さない。登録しないので呼ばれても動かない
+            if not (_read_only(tool) or override in ("local_read", "external_read")):
+                continue
+            effect = override or "external_read"
         desired[full] = (server, tool.name, _tool_schema(tool.input_schema), desc, effect)
 
     for old in list(_MCP_TOOL_NAMES):
