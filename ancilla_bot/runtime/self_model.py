@@ -7,6 +7,7 @@ from ancilla_bot.runtime.persona import get_active_persona
 
 def format_runtime_self_model() -> str:
     from ancilla_bot.runtime.capability import list_capabilities
+    from ancilla_bot.runtime.policy import approval_mode, effect_verdict
 
     caps = list_capabilities()
     names = [c.name for c in caps if "__" not in c.name]
@@ -20,10 +21,9 @@ def format_runtime_self_model() -> str:
         f"run_source: {run_source.get()}",
         f"sandbox: {sandbox}",
         f"bash_allowlist: {allow}",
+        f"approval_mode: {approval_mode()}",
         "permissions:",
-        "  privileged: deny_autonomous",
-        "  external_write: deny_autonomous",
-        "  destructive: deny_autonomous",
+        *(f"  {e}: {effect_verdict(e)}" for e in ("privileged", "external_write", "send", "destructive")),
         "capabilities: " + ", ".join(names),
     ]
     if persona.resources_notes:

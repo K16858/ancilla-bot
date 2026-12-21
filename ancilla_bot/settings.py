@@ -59,6 +59,7 @@ SETTINGS: tuple[Setting, ...] = (
     _s("ANCILLA_IDLE_COOLDOWN_MIN", int, 60, "agent", "idle reflection の最小間隔（分）", "live"),
     _s("ANCILLA_IDLE_MAX_TOOL_TURNS", int, 8, "agent", "idle reflection 1 回あたりの最大ツール呼び出しターン数", "live"),
     _s("ANCILLA_PROACTIVE_MAX_PER_HOUR", int, 2, "agent", "Proactive Engine の 1 時間あたりの介入上限", "live"),
+    _s("ANCILLA_APPROVAL_MODE", str, "standard", "agent", "承認モード: careful（慎重）| standard（標準）| auto（おまかせ）", "live"),
     _s("ANCILLA_APPROVAL_TTL_HOURS", float, 24.0, "agent", "承認待ちの有効期限（時間）", "live"),
     _s("ANCILLA_FIRST_REPLY_SEC", float, 50.0, "agent", "最初の返答を待つ秒数（下限 5）。超えても処理は続く", "live"),
     # tools

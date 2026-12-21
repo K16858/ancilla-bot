@@ -39,3 +39,19 @@ def test_character_stable_across_personas(tmp_path: Path, monkeypatch, character
     assert "Active persona: general" in general
     assert "Active persona: researcher" in research
     assert "Runtime self model" in research
+
+
+def test_self_model_permissions_follow_mode_and_run(monkeypatch):
+    """自己モデルの permissions は今のモードと実行の種類から作る（固定の文言で嘘をつかない）。"""
+    from ancilla_bot.core.run_context import run_source
+
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "auto")
+    text = format_runtime_self_model()
+    assert "approval_mode: auto" in text
+    assert "  external_write: allow" in text and "  privileged: require_approval" in text
+    token = run_source.set("heartbeat")
+    try:
+        text = format_runtime_self_model()
+    finally:
+        run_source.reset(token)
+    assert "  external_write: deny" in text and "  privileged: deny" in text

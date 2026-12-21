@@ -4,6 +4,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from loguru import logger
+
+from ancilla_bot import settings
 from ancilla_bot.core.run_context import is_autonomous, run_source
 from ancilla_bot.runtime.capability import get_capability
 
@@ -11,8 +14,37 @@ ALLOW = "allow"
 DENY = "deny"
 REQUIRE_APPROVAL = "require_approval"
 
-_AUTONOMOUS_DENY = frozenset({"external_write", "destructive", "privileged"})
-_REQUIRE_APPROVAL = frozenset({"external_write", "destructive", "privileged"})
+# 会話での承認モード × effect の判定表。載っていない effect は ALLOW。
+# careful は今は standard と同じ（standard のスコープ付き許可は 2-4c で足す）。
+_ASK = REQUIRE_APPROVAL
+_STANDARD = {"external_write": _ASK, "send": _ASK, "destructive": _ASK, "privileged": _ASK}
+_MODE_TABLE: dict[str, dict[str, str]] = {
+    "careful": dict(_STANDARD),
+    "standard": dict(_STANDARD),
+    "auto": {"external_write": ALLOW, "send": ALLOW, "destructive": ALLOW, "privileged": _ASK},
+}
+
+
+def approval_mode() -> str:
+    """不明な値は警告して careful（厳しい側）。"""
+    mode = settings.get("ANCILLA_APPROVAL_MODE").strip().lower()
+    if mode not in _MODE_TABLE:
+        logger.warning("unknown ANCILLA_APPROVAL_MODE {!r}; using careful", mode)
+        return "careful"
+    return mode
+
+
+def _mode_verdict(effect: str) -> str:
+    mode = approval_mode()
+    if is_autonomous() and mode == "auto":
+        mode = "standard"
+    return _MODE_TABLE[mode].get(effect, ALLOW)
+
+
+def effect_verdict(effect: str) -> str:
+    """今の実行でこの effect がどうなるか（自律ではカードの代わりに拒否）。自己モデルの表示用。"""
+    v = _mode_verdict(effect)
+    return DENY if is_autonomous() and v == REQUIRE_APPROVAL else v
 
 
 @dataclass(frozen=True)
@@ -47,7 +79,7 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
         hook = Decision(verdict, msg)
         if hook.verdict == DENY:
             return hook
-    elif is_autonomous() and cap.effect in _AUTONOMOUS_DENY:
+    elif is_autonomous() and _mode_verdict(cap.effect) == REQUIRE_APPROVAL:
         return Decision(
             DENY,
             f"Error: capability '{tool_name}' ({cap.effect}) is denied for {run_source.get()}.",
@@ -64,7 +96,7 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
         )
     if hook is not None:
         return hook
-    if cap.effect in _REQUIRE_APPROVAL:
+    if _mode_verdict(cap.effect) == REQUIRE_APPROVAL:
         return Decision(
             REQUIRE_APPROVAL,
             f"Error: capability '{tool_name}' ({cap.effect}) requires approval.",

@@ -42,6 +42,7 @@ _ALLOWED_TOOL_RISKS = frozenset(
         "local_write",
         "external_read",
         "external_write",
+        "send",
         "destructive",
         "privileged",
     }

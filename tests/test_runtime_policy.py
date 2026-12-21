@@ -1,3 +1,5 @@
+import pytest
+
 from ancilla_bot.core.run_context import run_source
 from ancilla_bot.runtime import policy
 from ancilla_bot.runtime.policy import ALLOW, DENY, REQUIRE_APPROVAL, check, decide, gated_call
@@ -135,7 +137,7 @@ def test_persona_require_approval(tmp_path, monkeypatch):
 
 
 def test_gated_call_require_approval(monkeypatch):
-    monkeypatch.setattr(policy, "_REQUIRE_APPROVAL", frozenset({"local_write"}))
+    monkeypatch.setitem(policy._MODE_TABLE["standard"], "local_write", REQUIRE_APPROVAL)
     token = run_source.set("user")
     called = {"n": 0}
 
@@ -180,5 +182,78 @@ def test_external_read_allowed_when_autonomous(monkeypatch):
         assert decide("demo__search").verdict == ALLOW
         assert decide("demo__unknown").verdict == DENY
         assert decide("trash_file").verdict == DENY
+    finally:
+        run_source.reset(token)
+
+
+def _fake_cap(monkeypatch, effect):
+    from ancilla_bot.runtime import capability as capability_mod
+    from ancilla_bot.tools import registry as registry_mod
+
+    monkeypatch.setitem(capability_mod._BUILTIN, "demo__x", (effect, "demo"))
+    monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "demo__x", lambda **kwargs: "ok")
+
+
+_A, _W = REQUIRE_APPROVAL, ALLOW
+_TABLE = {
+    "external_write": (_A, _A, _W),
+    "send": (_A, _A, _W),
+    "destructive": (_A, _A, _W),
+    "privileged": (_A, _A, _A),
+    "local_write": (_W, _W, _W),
+}
+
+
+@pytest.mark.parametrize("mode_i,mode", list(enumerate(["careful", "standard", "auto"])))
+@pytest.mark.parametrize("effect", list(_TABLE))
+def test_mode_table_conversation(monkeypatch, effect, mode_i, mode):
+    _fake_cap(monkeypatch, effect)
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", mode)
+    token = run_source.set("user")
+    try:
+        assert decide("demo__x").verdict == _TABLE[effect][mode_i]
+    finally:
+        run_source.reset(token)
+
+
+@pytest.mark.parametrize("mode", ["careful", "standard", "auto"])
+@pytest.mark.parametrize("effect", ["external_write", "send", "destructive", "privileged"])
+def test_mode_autonomous_unchanged(monkeypatch, effect, mode):
+    _fake_cap(monkeypatch, effect)
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", mode)
+    token = run_source.set("heartbeat")
+    try:
+        d = decide("demo__x")
+        assert d.verdict == DENY
+        assert "is denied for heartbeat" in d.message
+    finally:
+        run_source.reset(token)
+
+
+def test_unknown_mode_is_careful_and_live(monkeypatch):
+    _fake_cap(monkeypatch, "external_write")
+    token = run_source.set("user")
+    try:
+        monkeypatch.setenv("ANCILLA_APPROVAL_MODE", " Bogus ")
+        assert policy.approval_mode() == "careful"
+        assert decide("demo__x").verdict == REQUIRE_APPROVAL
+        monkeypatch.setenv("ANCILLA_APPROVAL_MODE", " AUTO ")
+        assert policy.approval_mode() == "auto"
+        assert decide("demo__x").verdict == ALLOW
+        monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "standard")
+        assert decide("demo__x").verdict == REQUIRE_APPROVAL
+    finally:
+        run_source.reset(token)
+
+
+def test_persona_require_approval_wins_in_auto(monkeypatch):
+    _fake_cap(monkeypatch, "external_write")
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "auto")
+    monkeypatch.setattr(
+        "ancilla_bot.runtime.persona.tool_requires_approval_by_persona", lambda n: n == "demo__x"
+    )
+    token = run_source.set("user")
+    try:
+        assert decide("demo__x").verdict == REQUIRE_APPROVAL
     finally:
         run_source.reset(token)

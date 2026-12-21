@@ -113,4 +113,4 @@ def test_tools_are_read_only_annotated():
 
     assert all(_effect_from_annotations(t) == "external_read" for t in tools)
     # 承認なし・自律実行でも拒否されない
-    assert "external_read" not in policy._AUTONOMOUS_DENY | policy._REQUIRE_APPROVAL
+    assert all(m.get("external_read", "allow") == "allow" for m in policy._MODE_TABLE.values())
