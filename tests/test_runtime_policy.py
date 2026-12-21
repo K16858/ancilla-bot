@@ -102,6 +102,17 @@ def test_bash_denied_by_researcher_persona(monkeypatch, tmp_path):
         assert decide("bash").verdict == DENY
         assert decide("web_search").verdict == ALLOW
         assert decide("set_persona").verdict == ALLOW
+        # researcher の「bash 拒否」が外れる切り替えは、ツールからは承認が要る（自律なら拒否）
+        assert decide("set_persona", {"name": "developer"}).verdict == REQUIRE_APPROVAL
+        assert decide("set_persona", {"name": "researcher"}).verdict == ALLOW
+        hb = run_source.set("heartbeat")
+        try:
+            assert decide("set_persona", {"name": "developer"}).verdict == DENY
+        finally:
+            run_source.reset(hb)
+        # 制限の無いペルソナから制限のあるペルソナへは、そのまま替えられる
+        persona_mod.set_persona("general")
+        assert decide("set_persona", {"name": "researcher"}).verdict == ALLOW
     finally:
         persona_mod.set_persona("general")
         persona_mod.end_temporary_persona()

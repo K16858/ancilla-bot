@@ -56,6 +56,18 @@ class Decision:
 HOMELAB_ACTION_TOOL = "homelab_run_action"
 
 
+def _persona_switch_loosens(args: dict[str, Any] | None) -> bool:
+    """ツールでペルソナを替えると、今のペルソナの拒否・承認の規則が外れるか（規則を変えるのは利用者だけ）。"""
+    from ancilla_bot.runtime.persona import get_active_persona, load_persona
+
+    name = str((args or {}).get("name") or "").strip()
+    if not name:
+        return False
+    cur, new = get_active_persona(), load_persona(name)
+    still_gated = set(new.tools_deny) | set(new.tools_require_approval)
+    return not set(cur.tools_deny) <= set(new.tools_deny) or not set(cur.tools_require_approval) <= still_gated
+
+
 def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
     """args は引数を見て判定するツール（homelab_run_action）用。args なしは fail closed で DENY。"""
     from ancilla_bot.runtime.persona import (
@@ -91,6 +103,13 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
         return Decision(
             DENY,
             f"Error: capability '{tool_name}' ({cap.effect}) is denied for {run_source.get()}.",
+        )
+    if tool_name == "set_persona" and _persona_switch_loosens(args):
+        if is_autonomous():
+            return Decision(DENY, f"Error: switching persona to loosen its tool rules is denied for {run_source.get()}.")
+        return Decision(
+            REQUIRE_APPROVAL,
+            "Error: switching persona would lift the current persona's tool rules, so it requires approval.",
         )
     if tool_requires_approval_by_persona(tool_name):
         return Decision(
