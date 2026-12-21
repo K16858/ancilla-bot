@@ -31,6 +31,8 @@ import {
   classifyNotification,
   isDndActive,
   loadSettings,
+  isJobReport,
+  jobReportSpeech,
   notificationSummarySpeech,
   saveSettings,
 } from "./notifications";
@@ -98,6 +100,8 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const triggeredTimerIdsRef = useRef<Set<string>>(new Set());
   const dismissedTimerIdsRef = useRef<Set<string>>(new Set());
+  // 会話中・アラート中に届いた仕事の報告。state が standby に戻ったら 1 件ずつ読み上げる
+  const jobReportQueueRef = useRef<NotificationItem[]>([]);
 
   const dndActive = useMemo(() => isDndActive(settings, now), [settings, now]);
 
@@ -306,7 +310,7 @@ export default function App() {
 
       const ctrl = new AbortController();
       alertAbortRef.current = ctrl;
-      await speakAlertSpeech(notificationSummarySpeech(item), ctrl.signal);
+      await speakAlertSpeech(isJobReport(item) ? jobReportSpeech(item) : notificationSummarySpeech(item), ctrl.signal);
       if (ctrl.signal.aborted) return;
 
       autoReturnTimerRef.current = window.setTimeout(() => {
@@ -317,6 +321,16 @@ export default function App() {
     },
     [clearAlertMedia, pulseNotificationOrb, speakAlertSpeech, stopAlert],
   );
+
+  useEffect(() => {
+    if (state !== "standby" || jobReportQueueRef.current.length === 0) return;
+    if (isDndActive(settingsRef.current, new Date())) {
+      jobReportQueueRef.current = []; // おやすみ中は声にしない（バッジとトーストには出ている）
+      return;
+    }
+    const next = jobReportQueueRef.current.shift();
+    if (next) void triggerNotificationInterrupt(next);
+  }, [state, triggerNotificationInterrupt]);
 
   useEffect(() => {
     const token = getToken();
@@ -509,7 +523,11 @@ export default function App() {
             if (action === "ignore") return;
             setUnreadCount((c) => c + 1);
             if (action === "interrupt") {
-              void triggerNotificationInterrupt(item);
+              if (isJobReport(item) && stateRef.current !== "standby") {
+                jobReportQueueRef.current.push(item);
+              } else {
+                void triggerNotificationInterrupt(item);
+              }
             } else if (action === "toast") {
               pulseNotificationOrb();
               setActiveToast(item);

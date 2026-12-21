@@ -35,3 +35,14 @@ def test_compose_run_system_skips_idle(monkeypatch):
 
     monkeypatch.setattr("ancilla_bot.core.agent_loop.retrieve_context", boom)
     assert compose_run_system("idle", task_key="cap", source="idle_reflection") == "SYS"
+
+
+def test_companion_voice_instructions_only_for_companion(monkeypatch):
+    from ancilla_bot.core import agent_loop
+
+    monkeypatch.setattr(agent_loop, "build_tools_system_prompt", lambda: "SYS")
+    monkeypatch.setattr(agent_loop, "retrieve_context", lambda *a, **k: "")
+    voice = compose_run_system("調べといて", source="companion")
+    assert "task_create" in voice and "kind=job" in voice
+    for src in ("", "discord", "job"):
+        assert compose_run_system("調べといて", source=src) == "SYS"

@@ -64,9 +64,15 @@ export function isDndActive(settings: DndSettings, now = new Date()): boolean {
 
 export type NotificationAction = "ignore" | "badge_only" | "toast" | "interrupt";
 
+/** 頼んだ仕事（job）の報告か。source が無い古い通知は category "task" で見る。 */
+export function isJobReport(n: NotificationItem): boolean {
+  return n.source === "job" || (!n.source && n.category === "task");
+}
+
 /** 通知種別・重要度とおやすみモードに応じて振る舞いを振り分ける。 */
 export function classifyNotification(n: NotificationItem, dndActive: boolean): NotificationAction {
   if (n.category === "timer") return "ignore";
+  if (isJobReport(n)) return dndActive ? "badge_only" : "interrupt";
   if ((n.category === "incident" && n.level === "critical") || n.category === "reminder") {
     return dndActive ? "badge_only" : "interrupt";
   }
@@ -84,4 +90,27 @@ export function notificationSummarySpeech(n: NotificationItem): string {
     return title ? `重要なお知らせです。${title}。${msg}` : `重要なお知らせです。${msg}`;
   }
   return title ? `${title}。${msg}` : msg;
+}
+
+const JOB_SUMMARY_MAX = 60;
+
+/** ブラウザ読み上げ（サーバーの TTS を通らない経路）向けに Markdown の記号を外す。 */
+function plain(text: string): string {
+  return text
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/```[^\n]*\n?/g, "")
+    .replace(/(\*\*|__|~~|`)/g, "");
+}
+
+/** 頼んだ仕事の報告を一息で読める長さにする。全文は画面で見てもらう。 */
+export function jobReportSpeech(n: NotificationItem): string {
+  const title = plain(n.title ?? "").trim();
+  const head = title ? `${title}。` : "";
+  if (n.level === "warning") return `頼まれた仕事ができませんでした。${head}`;
+  if (n.level === "notice") return `頼まれた仕事で、確認したいことがあります。${head}`;
+  const text = plain(n.message).replace(/^\s*(#+|[-*+]|\d+\.)\s+/gm, "").replace(/\s+/g, " ").trim();
+  const first = /^.*?[。！？!?]/.exec(text)?.[0] ?? text;
+  const short = first.length > JOB_SUMMARY_MAX ? first.slice(0, JOB_SUMMARY_MAX) : first;
+  const cut = short.length < text.length;
+  return `頼まれた仕事が終わりました。${head}${short}${cut ? "。詳しくは画面で見てね" : ""}`;
 }

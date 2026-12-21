@@ -52,7 +52,7 @@ def _build_message(job: dict) -> str:
 
 def _notify(message: str, level: str, detail: str, head: str) -> None:
     append_notification(
-        message, source="job", level=level, category="task", detail=detail,
+        message, source="job", level=level, category="task", detail=detail, title=head[:40],
         reason=f"頼まれた仕事「{head[:40]}」の結果のため",
     )
 
