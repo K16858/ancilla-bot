@@ -55,6 +55,16 @@ def _is_loopback(addr: str) -> bool:
     return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
 
 
+# 逆プロキシが付ける見出し。付いていれば、つないだ相手（プロキシ）の先にいる本当の相手は見えない
+_PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Real-IP", "Via")
+
+
+def _from_core_machine(handler: BaseHTTPRequestHandler) -> bool:
+    """Core を動かしているマシンからの直の要求か（同じマシンの逆プロキシ越しは含めない）。"""
+    # ponytail: 転送の見出しを何も付けないプロキシ（nginx の proxy_pass だけ等）は見分けられない。README に書いた
+    return _is_loopback(_peer(handler)) and not any(h in handler.headers for h in _PROXY_HEADERS)
+
+
 def make_server(
     host: str,
     port: int,
@@ -95,7 +105,7 @@ def make_server(
         def _gate(self, v1_path: bool, need: str) -> bool:
             if v1_path:
                 return self._authorized(need)
-            if _is_loopback(_peer(self)):  # 従来のエンドポイントはループバックなら認証なし
+            if _from_core_machine(self):  # 従来のエンドポイントは Core のマシンからの直の要求なら認証なし
                 return True
             if self.headers.get("Authorization"):
                 return self._authorized("operate")
@@ -359,8 +369,7 @@ def make_server(
             if u.path == "/api/v1/connections/mcp":
                 data = self._parse_json_dict(raw)
                 if data is not None:
-                    # 逆プロキシ越し（X-Forwarded-For 付き）は、つないだ相手が見えないので Core 上とは見なさない
-                    local = _is_loopback(_peer(self)) and "X-Forwarded-For" not in self.headers
+                    local = _from_core_machine(self)
                     self._json(*connections_api.add_mcp(data, local=local))
                 return
             m = re.fullmatch(r"/api/v1/connections/mcp/([^/]+)/(enable|disable)", u.path)

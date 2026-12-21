@@ -182,6 +182,17 @@ def test_legacy_gating(api, monkeypatch):
     assert httpx.get(f"{api}/chat", headers=auth("bad")).status_code == 401
 
 
+def test_legacy_paths_behind_a_proxy_on_the_core_machine_need_a_token(api):
+    # 同じマシンの逆プロキシ越しは相手がループバックに見えるので、転送の見出しがあれば Core 上とは見なさない
+    assert httpx.post(f"{api}/chat", json={"message": "hi"}).status_code == 200
+    for h in ("X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Proto", "Via"):
+        r = httpx.post(f"{api}/chat", json={"message": "hi"}, headers={h: "x"})
+        assert r.status_code == 403, h
+    o = tokens.create_api_token("o", "operate")
+    r = httpx.post(f"{api}/chat", json={"message": "hi"}, headers={**auth(o), "Via": "1.1 caddy"})
+    assert r.json() == {"response": "echo:hi"}
+
+
 def test_bind_guard_keeps_ws_and_mcp(monkeypatch):
     monkeypatch.delenv("ANCILLA_INSECURE_BIND", raising=False)
     check_bind_hosts({"MCP_HTTP": "127.0.0.1", "OTHER": "127.0.0.1"})  # API はガード対象に含めない
