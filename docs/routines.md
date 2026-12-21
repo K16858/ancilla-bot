@@ -37,6 +37,34 @@ ancilla routine stop <id> / start <id> / delete <id>
 - 実行は 10 分に 1 回まで。直前の実行から 10 分以内は動かず、明けた後にまとめて 1 回動く。
 - 実行の決まり・権限・下書き・自律の処理が作れる 10 件の上限は、時刻のルーチンと同じ。次回の欄は空になる。
 
+## 決まった手順のルーチン（LLM を通さない）
+
+本文は2種類ある。依頼文（毎回 LLM が考えて動く）と、決まった手順（LLM を通さずに、書いたとおりに動く）。決まった手順は、読むだけのツール呼び出しとスクリプトを並べたもの。CLI では `ancilla routine add 題 --daily 08:00 --prompt "短い説明" --steps steps.json`、会話では `routine_create` の `steps` に同じ JSON を渡す。
+
+```json
+{
+  "steps": [
+    {"tool": "timer_list", "args": {}, "save_as": "timers.json"},
+    {"script": "wc -c routines/1/timers.json", "runner": "sandbox"}
+  ],
+  "page": {"slug": "timer-size", "title": "タイマーの大きさ"}
+}
+```
+
+- 手順は10個まで。`tool` の手順は、登録済みで読むだけ（`local_read` / `external_read`）のツールだけ。`args` は JSON で 4 KB まで。`save_as`（英数字と `. _ -`、64文字まで）を付けると、出力を `workspace/sandbox/routines/<ルーチンID>/<save_as>` に保存する。後ろのスクリプトが読める（sandbox の中では `routines/<ID>/<save_as>`、ホストでは `sandbox/routines/<ID>/<save_as>`）。
+- `script` の手順は `runner` が `sandbox`（Docker の中。ネットワーク無し、書けるのは `workspace/sandbox` だけ。承認は要らない）か `host`（ホストの bash）。1本 8 KB まで。Docker が無いとき、sandbox の手順は失敗する。ホストには決して落とさない。
+- 順に動かし、手順が失敗したらそこで止めて、警告の通知を出す。最後の手順の出力（4000 文字まで）を、依頼文のルーチンと同じように通知する。`page` を付けると、その出力を Markdown のページにも保存する。
+- 各手順は「記録」（`GET /api/v1/activity`）に、ほかの実行と同じように残る。
+- イベントで動くルーチンでも使える。引き金のイベントは、手順の前に `sandbox/routines/<ID>/events.json` に書かれる。
+
+### ホストのスクリプトの承認
+
+- ホストのスクリプトを含むルーチンを会話（ツール）で作ると、承認するまで動かない。受信箱の下書きか `ancilla drafts` に、スクリプトの全文が出る。`ancilla drafts approve script <ID>` か、受信箱の「承認」で、そのときのスクリプトの hash（sha256）を承認として記録する。却下するとルーチンを停止する。
+- 承認はスクリプトの内容に結び付く。スクリプトを変えると hash が合わなくなり、動かずに、もう一度承認を求める通知が出る。
+- CLI で利用者が自分で作ったルーチンは、打った本人が書いたので、作った時点で承認済み。
+- 承認があっても、ホストのスクリプトは「実行しないこと」の一覧（`.env`・DB・設定の読み書きなど）に当たれば、実行しない。
+- 外部の内容を読んだ実行が作ったルーチンは、従来どおり下書きになる（承認するまで動かない）。
+
 ## 実行の決まり
 
 - Core が 30 秒ごとに期限を確かめ、期限の来たものを 1 件ずつ実行する。

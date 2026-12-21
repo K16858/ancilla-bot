@@ -52,9 +52,49 @@ def _build_message(r: dict, late: bool, matched: list[dict] | None = None) -> st
     return "\n".join(parts)
 
 
+def _run_fixed(r: dict, now: datetime, late: bool, matched: list[dict] | None) -> bool:
+    """決まった手順の本文。LLM を通さずに動かし、最後の出力を通知する。"""
+    from ancilla_bot.autonomy.steps import needs_approval, run_steps
+
+    if needs_approval(r):  # ホストのスクリプトは、承認した内容と同じときだけ動く
+        append_notification(
+            f"ルーチン「{r['title']}」のスクリプトは承認が必要なため、実行しませんでした（ancilla drafts か受信箱で承認）",
+            source="routine",
+            level="warning",
+            category="routine",
+            detail=r["title"],
+            reason=f"ルーチン「{r['title']}」の承認待ちのため",
+        )
+        record_run(r["id"], ran_at=now, status="needs_approval")
+        return True
+    ok, out = run_steps(r, matched)
+    if ok:
+        append_notification(
+            out.strip() or "(出力なし)",
+            source="routine",
+            level="info",
+            category="routine",
+            detail=r["title"] + ("（遅れて実行）" if late else ""),
+            reason=f"ルーチン「{r['title']}」の出力のため",
+        )
+    else:
+        append_notification(
+            f"ルーチン「{r['title']}」の実行に失敗しました",
+            source="routine",
+            level="warning",
+            category="routine",
+            detail=out[:200],
+            reason=f"ルーチン「{r['title']}」の失敗のため",
+        )
+    record_run(r["id"], ran_at=now, status=("late" if late else "ok") if ok else "failed")
+    return True
+
+
 def _run_one(r: dict, now: datetime, matched: list[dict] | None = None) -> bool:
     """1件実行する。実行済み（成功・失敗とも記録した）なら True、中断なら False。"""
     late = bool(r["next_run_at"]) and now - _parse(r["next_run_at"]) > LATE_AFTER
+    if r["steps"]:
+        return _run_fixed(r, now, late, matched)
     try:
         history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
         response, _emotion = run_agent_loop_with_tools(

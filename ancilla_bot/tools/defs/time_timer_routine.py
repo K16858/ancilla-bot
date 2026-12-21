@@ -57,6 +57,16 @@ register(ToolSpec(
                 "description": "Weekdays 0=Mon..6=Sun (weekly only)",
             },
             "every_min": {"type": "integer", "description": "Interval in minutes, >= 5 (interval only)"},
+            "steps": {
+                "type": "object",
+                "description": (
+                    "Optional fixed steps run WITHOUT the LLM (then `prompt` is only a short description). "
+                    '{"steps": [{"tool": name, "args": {...}, "save_as": "file"?} | {"script": "sh", "runner": "sandbox"|"host"}], '
+                    '"page": {"slug", "title"}?}. At most 10 steps. Tool steps: read-only tools only; output saved to '
+                    "sandbox/routines/<id>/<save_as>. sandbox scripts run in Docker (no approval); host scripts need the user's "
+                    "approval first (ancilla drafts). The last step's output is the notification (and the page, if given)."
+                ),
+            },
         },
         required=["title", "prompt", "kind"],
     ),

@@ -762,7 +762,7 @@ function Inbox({ me, onChanged }: { me?: Me; onChanged: () => void }) {
         }}
       </Async>
       <Async r={drafts}>
-        {(d) => (d.skills.length > 0 || d.routines.length > 0) && (
+        {(d) => (d.skills.length > 0 || d.routines.length > 0 || d.scripts.length > 0) && (
           <section aria-label="下書き">
             <h2>下書き</h2>
             <p className="dim">外部の内容を読んだ実行が書いたものです。承認するまで使われません。</p>
@@ -787,6 +787,18 @@ function Inbox({ me, onChanged }: { me?: Me; onChanged: () => void }) {
                     <p>
                       <button type="button" onClick={() => void run(() => post(`/drafts/routines/${x.id}/approve`))}>承認</button>{" "}
                       <button type="button" onClick={() => void run(() => post(`/drafts/routines/${x.id}/reject`), `ルーチン「${x.title}」を却下しますか？`)}>却下</button>
+                    </p>
+                  )}
+                </li>
+              ))}
+              {d.scripts.map((x) => (
+                <li key={`c${x.id}`} className="card">
+                  <strong>スクリプト（ホストで実行）: {x.title}</strong> <span className="dim">{x.schedule_text}</span>
+                  <pre className="wrap">{x.script}</pre>
+                  {canOperate && (
+                    <p>
+                      <button type="button" onClick={() => void run(() => post(`/drafts/scripts/${x.id}/approve`))}>承認</button>{" "}
+                      <button type="button" onClick={() => void run(() => post(`/drafts/scripts/${x.id}/reject`), `ルーチン「${x.title}」を却下（停止）しますか？`)}>却下</button>
                     </p>
                   )}
                 </li>

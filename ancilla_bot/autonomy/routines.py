@@ -43,6 +43,7 @@ def _row(r: sqlite3.Row) -> dict:
     d["schedule"] = json.loads(d["schedule"])
     d["enabled"] = bool(d["enabled"])
     d["draft"] = bool(d["draft"])
+    d["steps"] = json.loads(d["steps"]) if d["steps"] else None
     d["schedule_text"] = describe(d["schedule"])
     return d
 
@@ -69,6 +70,8 @@ def create_routine(
     owner: str = "user",
     source: str = "user",
     draft: bool = False,
+    steps: Any = None,
+    approved: bool = False,
     now: datetime | None = None,
 ) -> dict:
     title = (title or "").strip()
@@ -84,6 +87,13 @@ def create_routine(
     if is_autonomous():  # 自律実行がユーザー所有のものを作らない
         owner = "agent"
     schedule = validate(schedule)
+    if steps not in (None, "", {}):
+        from ancilla_bot.autonomy.steps import host_sha, validate_steps
+
+        steps = validate_steps(steps)
+        sha = host_sha(steps) if approved else ""  # 承認は利用者が打ったとき（CLI）だけ。ツールからは空のまま
+    else:
+        steps, sha = None, ""
     now = now or datetime.now()
     with _conn() as c:
         if is_autonomous():
@@ -94,10 +104,10 @@ def create_routine(
                     "不要なものを無効にするか削除してから作ってください"
                 )
         cur = c.execute(
-            "INSERT INTO routines (title, prompt, schedule, owner, source, next_run_at, created_at, draft, last_event_id)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO routines (title, prompt, schedule, owner, source, next_run_at, created_at, draft, last_event_id, steps, approved_script_sha)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (title, prompt, json.dumps(schedule), owner, source, _next_ts(schedule, now), _ts(now), int(draft),
-             _max_event_id(c)),  # これまでのイベントでは動かさない
+             _max_event_id(c), json.dumps(steps, ensure_ascii=False) if steps else "", sha),  # これまでのイベントでは動かさない
         )
         r = _get(c, cur.lastrowid)  # type: ignore[arg-type]
     events.wake()
@@ -137,6 +147,17 @@ def clear_draft(routine_id: int) -> None:
     with _conn() as c:
         c.execute("UPDATE routines SET draft = 0 WHERE id = ?", (routine_id,))
     events.wake()
+
+
+def approve_scripts(routine_id: int) -> None:
+    """今のホストのスクリプトを承認する（hash を記録）。利用者の承認（API / CLI）だけが呼ぶ。"""
+    from ancilla_bot.autonomy.steps import host_sha
+
+    with _conn() as c:
+        r = _get(c, routine_id)
+        if r is None or not r["steps"]:
+            raise LookupError(f"手順のあるルーチンではありません: #{routine_id}")
+        c.execute("UPDATE routines SET approved_script_sha = ? WHERE id = ?", (host_sha(r["steps"]), routine_id))
 
 
 def delete_routine(routine_id: int) -> bool:
@@ -260,11 +281,17 @@ def _build_schedule(kind: str, time: str, weekdays: Any, every_min: Any, event: 
     return {"kind": kind}  # validate が不正な kind として弾く
 
 
+def steps_need_approval(r: dict) -> bool:
+    from ancilla_bot.autonomy.steps import needs_approval
+
+    return needs_approval(r)
+
+
 def _public(r: dict) -> dict:
     return {
         k: r[k]
         for k in ("id", "title", "prompt", "schedule_text", "enabled", "next_run_at", "last_run_at", "last_status", "owner", "draft")
-    }
+    } | {"has_steps": bool(r["steps"])}
 
 
 def tool_routine_create(
@@ -276,17 +303,22 @@ def tool_routine_create(
     every_min: Any = None,
     event: Any = "",
     match: Any = "",
+    steps: Any = None,
     **kwargs: Any,
 ) -> str:
     _ = kwargs
     try:
         schedule = _build_schedule(kind, time, weekdays, every_min, event, match)
         draft = has_read_external()  # 外で読んだ内容に動かされうる。利用者が承認するまで動かさない
-        r = create_routine(title, prompt, schedule, source="agent" if is_autonomous() else "user", draft=draft)
+        r = create_routine(title, prompt, schedule, source="agent" if is_autonomous() else "user", draft=draft, steps=steps)
         if draft:
             from ancilla_bot.skills.drafts import notify
 
             notify(f"ルーチン「{r['title']}」を下書きとして保存しました（#{r['id']}）")
+        if steps_need_approval(r):
+            from ancilla_bot.skills.drafts import SCRIPT_REASON, notify
+
+            notify(f"ルーチン「{r['title']}」のホストで動かすスクリプトは、承認するまで動きません（#{r['id']}）", SCRIPT_REASON)
         return json.dumps(_public(r), ensure_ascii=False)
     except ValueError as exc:
         return f"Error: {exc}"

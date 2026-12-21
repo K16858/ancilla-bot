@@ -284,8 +284,8 @@ def main() -> int:
     drafts_sub.add_parser("list", help="承認待ちの一覧（省略時も同じ）")
     for name, text in (("approve", "承認する"), ("reject", "却下する（skill は .trash へ、ルーチンは削除）")):
         dp = drafts_sub.add_parser(name, help=text)
-        dp.add_argument("kind", choices=["skill", "routine"])
-        dp.add_argument("key", help="skill 名またはルーチンID")
+        dp.add_argument("kind", choices=["skill", "routine", "script"])
+        dp.add_argument("key", help="skill 名またはルーチンID（script もルーチンID）")
 
     routine_parser = subparsers.add_parser("routine", help="定期ルーチンの操作")
     routine_sub = routine_parser.add_subparsers(dest="routine_command", required=True)
@@ -293,7 +293,8 @@ def main() -> int:
     rl_p.add_argument("--all", action="store_true", help="停止中も含める")
     ra_p = routine_sub.add_parser("add", help="ルーチンを追加")
     ra_p.add_argument("title", help="タイトル")
-    ra_p.add_argument("--prompt", required=True, help="毎回やらせること")
+    ra_p.add_argument("--prompt", required=True, help="毎回やらせること（--steps があるときは短い説明）")
+    ra_p.add_argument("--steps", metavar="FILE.json", help="LLM を通さずに動かす決まった手順（docs/routines.md）。打った本人が作るのでホストのスクリプトも承認済みになる")
     ra_sched = ra_p.add_mutually_exclusive_group(required=True)
     ra_sched.add_argument("--daily", metavar="HH:MM", help="毎日この時刻に")
     ra_sched.add_argument("--weekly", metavar="HH:MM", help="毎週この時刻に（--days が必要）")

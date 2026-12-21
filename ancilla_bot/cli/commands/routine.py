@@ -50,8 +50,14 @@ def cmd_routine(args: argparse.Namespace) -> int:
                 print(f"{r['id']}\t{state}\t{r['schedule_text']}\tnext={r['next_run_at']}\t{r['title']}{last}")
             return 0
         if action == "add":
-            r = routines.create_routine(args.title, args.prompt, _schedule(args))
+            steps = None
+            if getattr(args, "steps", None):
+                with open(args.steps, encoding="utf-8") as f:
+                    steps = f.read()
+            r = routines.create_routine(args.title, args.prompt, _schedule(args), steps=steps, approved=True)
             print(f"#{r['id']} を作成しました: {r['schedule_text']} / next={r['next_run_at']}")
+            if steps and r["approved_script_sha"]:
+                print("ホストで動かすスクリプトは、あなたが指定したので承認済みです（スクリプトを変えると、あらためて承認が要ります）")
             return 0
         if action == "templates":
             for name, t in routines.TEMPLATES.items():
@@ -76,6 +82,6 @@ def cmd_routine(args: argparse.Namespace) -> int:
             return 0
         print(f"Error: unknown routine command: {action}")
         return 1
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         print(f"Error: {exc}")
         return 1

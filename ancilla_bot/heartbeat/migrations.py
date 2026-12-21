@@ -198,6 +198,12 @@ def _v12_event_routines(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE routines ADD COLUMN last_event_id INTEGER NOT NULL DEFAULT 0")
 
 
+def _v13_routine_steps(conn: sqlite3.Connection) -> None:
+    """決まった手順（JSON）と、承認済みのホストのスクリプトの hash。"""
+    conn.execute("ALTER TABLE routines ADD COLUMN steps TEXT NOT NULL DEFAULT ''")
+    conn.execute("ALTER TABLE routines ADD COLUMN approved_script_sha TEXT NOT NULL DEFAULT ''")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -210,6 +216,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v10_drop_skill_evolution,
     _v11_pages,
     _v12_event_routines,
+    _v13_routine_steps,
 ]
 BASELINE = 1
 

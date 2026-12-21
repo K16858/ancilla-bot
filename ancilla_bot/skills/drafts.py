@@ -12,11 +12,13 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
+from ancilla_bot.autonomy.steps import host_scripts, needs_approval
 from ancilla_bot.cli.paths import get_workspace
 from ancilla_bot.core.run_context import current_run_id, has_read_external
 from ancilla_bot.heartbeat import db
 
 REASON = "外部の内容を読んだ実行で書いたため、承認するまで使わない"
+SCRIPT_REASON = "ホストで動かすスクリプトは、利用者が承認するまで動かさない"
 
 
 def _path(name: str) -> Path | None:
@@ -78,10 +80,10 @@ def note_write(resolved: Path) -> None:
     notify(f"skill「{name}」を下書きとして保存しました")
 
 
-def notify(message: str) -> None:
+def notify(message: str, reason: str = REASON) -> None:
     from ancilla_bot.notifications.store import append_notification
 
-    append_notification(message, title="下書き", category="draft", reason=REASON)
+    append_notification(message, title="下書き", category="draft", reason=reason)
 
 
 def _audit(action: str, kind: str, key: str) -> None:
@@ -123,7 +125,13 @@ def list_drafts() -> dict:
             ).fetchone()
             text = _path(name).read_text(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
             skills.append({"name": name, "sha256": sha, "created_at": r[0], "run_id": r[1], "preview": text[:500]})
-    return {"skills": skills, "routines": [routines._public(r) for r in routines.list_routines() if r["draft"]]}
+    rs = routines.list_routines()
+    scripts = [
+        {"id": r["id"], "title": r["title"], "schedule_text": r["schedule_text"], "script": "\n\n".join(host_scripts(r["steps"]))}
+        for r in rs
+        if r["enabled"] and not r["draft"] and needs_approval(r)
+    ]
+    return {"skills": skills, "routines": [routines._public(r) for r in rs if r["draft"]], "scripts": scripts}
 
 
 def approve_skill(name: str) -> None:
@@ -164,3 +172,28 @@ def reject_routine(routine_id: int) -> None:
         raise LookupError(f"承認待ちのルーチンではありません: #{routine_id}")
     routines.delete_routine(routine_id)
     _audit("reject", "routine", str(routine_id))
+
+
+def _pending_script(routine_id: int) -> dict:
+    from ancilla_bot.autonomy import routines
+
+    r = routines.get_routine(routine_id)
+    if r is None or not r["enabled"] or r["draft"] or not needs_approval(r):
+        raise LookupError(f"承認待ちのスクリプトではありません: #{routine_id}")
+    return r
+
+
+def approve_script(routine_id: int) -> None:
+    from ancilla_bot.autonomy import routines
+
+    _pending_script(routine_id)
+    routines.approve_scripts(routine_id)
+    _audit("approve", "script", str(routine_id))
+
+
+def reject_script(routine_id: int) -> None:
+    from ancilla_bot.autonomy import routines
+
+    _pending_script(routine_id)
+    routines.set_enabled(routine_id, False)
+    _audit("reject", "script", str(routine_id))

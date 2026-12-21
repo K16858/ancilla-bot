@@ -148,7 +148,7 @@ export type RoutineRow = {
   id: number; title: string; prompt: string; schedule_text: string; enabled: boolean; next_run_at: string | null;
   last_run_at: string | null; last_status: string | null; owner: string; draft: boolean;
 };
-export type Drafts = { skills: { name: string; created_at: string; run_id: string | null; preview: string }[]; routines: RoutineRow[] };
+export type Drafts = { skills: { name: string; created_at: string; run_id: string | null; preview: string }[]; routines: RoutineRow[]; scripts: { id: number; title: string; schedule_text: string; script: string }[] };
 export type Notif = {
   id: number; created_at: string; category: string; title: string | null; message: string; delivery: string;
   reason: string | null; feedback: string | null;

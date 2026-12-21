@@ -33,7 +33,7 @@ ancilla api token list
 | `GET /api/v1/approval-rules` | 承認の常設ルールとスコープ付き許可（role: read。作成・削除は operate）。`{"rules": [{id, target, verdict, note, created_by, created_at}], "permits": [{id, target, scope, expires_at, created_at}]}`。`target` はツール名（完全一致）か `effect:<effect>`、`verdict` は `allow` / `ask` / `deny`。permits は期限内のものだけ。同梱ルール（`created_by: bundled`）も消せる |
 | `GET /api/v1/tasks` | 受信箱用のタスク一覧（role: read）。`{"jobs": [...], "todos": [...], "agent_tasks": [...]}`。既定は未完了だけ。`?all=1` で作成から7日以内の終わったものも含む。job / todo は `id` `content` `status`（`pending` `in_progress` `waiting_input` `completed` `failed` `cancelled`）`progress` `owner` `source` `artifacts` `scheduled_at` `created_at` `completed` `last_run_id`。`agent_tasks` は Ancilla が自分で始めたもの（`source=self`） |
 | `GET /api/v1/routines` | ルーチン一覧（role: read）。`id` `title` `prompt` `schedule_text` `enabled` `next_run_at` `last_run_at` `last_status` `owner`（`user` / `agent`）`draft` |
-| `GET /api/v1/drafts` | 承認待ちの下書き（role: read）。外部の内容を読んだ Run が書いた skill とルーチンは、利用者が承認するまで使われない。`{"skills": [{name, sha256, created_at, run_id, preview}], "routines": [ルーチン（draft=true）]}`。skill は今のファイルが下書きの内容と一致するものだけ載る |
+| `GET /api/v1/drafts` | 承認待ちの下書き（role: read）。外部の内容を読んだ Run が書いた skill とルーチンは、利用者が承認するまで使われない。`{"skills": [{name, sha256, created_at, run_id, preview}], "routines": [ルーチン（draft=true）], "scripts": [{id, title, schedule_text, script}]}`。`scripts` は、ホストで動かすスクリプトを含む決まった手順のルーチンのうち、まだ承認されていない（または承認のあとスクリプトが変わった）有効なもの。`script` はホストのスクリプトの全文。skill は今のファイルが下書きの内容と一致するものだけ載る |
 | `GET /api/v1/pages` | エージェントが書いたページの一覧（role: read）。更新が新しい順の `[{slug, title, format, path, created_by, run_id, created_at, updated_at}]`。`format` は `markdown` / `html`。本体は workspace の `pages/<slug>.md|html` |
 | `GET /api/v1/pages/{slug}` | ページ 1 件。一覧の行に本文 `content` を足したもの。行かファイルが無ければ 404。HTML は利用者の画面では `sandbox` 付きの iframe に入れ、アプリの DOM には入れない |
 | `GET /api/v1/activity?kind=&limit=` | 記録（role: read）。Ancilla が実際にしたことの時系列。`kind` は `tool`（`agent_run_steps` のツール呼び出し。`source` は Run の依頼元で `user` `job` `routine` `heartbeat` `idle_reflection` など。`summary` は引数を 200 文字に縮めたもの、`status` は `ok` `failed` `denied` `approval_pending` など保存された値）/ `approval`（承認の待ちと結果。`status`、`summary` は承認者 `resolved_by`）/ `change`（監査ログ。`name` は操作の種類、`summary` は引数の要約）/ `homelab`（`action_log`。`name` は action、`summary` は対象とエラー、`status` は decision）。省略はすべてを混ぜて新しい順。`limit` は既定 100、上限 500（超えたら 500）。各行は `{at, kind, source, name, summary, status}`。不正な `kind` / `limit` は 400 |
@@ -97,6 +97,8 @@ ancilla api token list
 接続の操作は監査ログ（`connections`、`<disable|enable|revoke> <mcp|node|token> <名前>`）に残る。秘密は残さない。
 
 受信箱の操作（reply / cancel / enable / disable / delete）は監査ログ（`inbox`、`<操作> <task|todo|job|routine> <id>`）に残る。
+
+`POST /api/v1/drafts/scripts/{id}/approve` / `.../reject`（operate） — ホストのスクリプトの承認と却下。承認は今のスクリプトの sha256 をルーチンに記録する（スクリプトを変えると再び承認待ち）。却下はルーチンを停止する。承認待ちでなければ 404。監査ログ（`drafts`）に `<approve|reject> script <id>` が残る。
 
 `POST /api/v1/drafts/skills/{name}/approve` / `.../reject`、`POST /api/v1/drafts/routines/{id}/approve` / `.../reject`（operate） — 下書きの承認と却下。skill の承認は今のファイルの sha256 を承認済みとして記録する（承認は内容の hash で持つので、承認後にエージェントが書き換えると、外部を読んだ Run なら再び下書きに戻る）。却下は skill のディレクトリを workspace の `.trash/` へ移し、ルーチンは削除する。承認待ちでなければ 404、下書きのあとファイルが書き換わっていれば 409。承認・却下は利用者だけができ（ツールからは不可）、監査ログ（`drafts`）に残る。CLI は `ancilla drafts` / `ancilla drafts approve|reject skill <name>` / `... routine <id>`。外部を読んでいない Run が書いた skill とルーチンは、これまでどおりすぐ有効になる。
 

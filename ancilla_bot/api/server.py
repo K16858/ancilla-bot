@@ -364,14 +364,14 @@ def make_server(
             if m:
                 self._json(*inbox_api.set_routine_enabled(int(m[1]), m[2] == "enable"))
                 return
-            m = re.fullmatch(r"/api/v1/drafts/(skills|routines)/([^/]+)/(approve|reject)", u.path)
+            m = re.fullmatch(r"/api/v1/drafts/(skills|routines|scripts)/([^/]+)/(approve|reject)", u.path)
             if m:
                 from ancilla_bot.skills import drafts
 
                 key = unquote(m[2])
                 fn = getattr(drafts, f"{m[3]}_{m[1][:-1]}")
                 try:
-                    fn(int(key) if m[1] == "routines" else key)
+                    fn(key if m[1] == "skills" else int(key))
                 except (LookupError, ValueError) as e:
                     self._json(409 if "書き換え" in str(e) else 404, {"error": str(e)})
                 else:
