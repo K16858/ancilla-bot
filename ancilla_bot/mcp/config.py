@@ -90,6 +90,8 @@ def _parse_server(name: str, raw: Any) -> ServerConfig | None:
     if not isinstance(raw, dict):
         logger.warning("mcp server {!r}: expected object, got {}; skipping", name, type(raw).__name__)
         return None
+    if raw.get("disabled") is True:
+        return None
     command = raw.get("command")
     url = raw.get("url")
     has_command = isinstance(command, str) and bool(command.strip())

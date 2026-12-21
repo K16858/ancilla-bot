@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from loguru import logger
 
 from ancilla_bot import pages
-from ancilla_bot.api import inbox_api, settings_api, stt_client, tts_client, v1, webui
+from ancilla_bot.api import activity_api, connections_api, inbox_api, settings_api, stt_client, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
@@ -81,6 +81,7 @@ def make_server(
             info = store.verify_api_token_info(auth[7:].strip()) if auth[:7].lower() == "bearer " else None
             role = info[1] if info else None
             self._token_name = info[0] if info else ""
+            self._role = role
             if role is None:
                 self._json(401, {"error": "unauthorized"})
                 return False
@@ -155,6 +156,12 @@ def make_server(
                 return
             if u.path == "/api/v1/routines":
                 self._json(*inbox_api.list_routines())
+                return
+            if u.path == "/api/v1/activity":
+                self._json(*activity_api.activity(q.get("kind", ""), q.get("limit", "")))
+                return
+            if u.path == "/api/v1/connections":
+                self._json(*connections_api.list_connections(self._role == "operate"))
                 return
             if u.path == "/api/v1/approval-rules":
                 if self._authorized("read"):  # 見るのは read でよい（秘密ではない）。作成・削除は operate
@@ -344,6 +351,14 @@ def make_server(
                     data = self._parse_json_dict(raw)
                     if data is not None:
                         self._json(*inbox_api.reply(int(m[1]), data.get("text")))
+                return
+            m = re.fullmatch(r"/api/v1/connections/mcp/([^/]+)/(enable|disable)", u.path)
+            if m:
+                self._json(*connections_api.set_mcp_disabled(unquote(m[1]), m[2] == "disable"))
+                return
+            m = re.fullmatch(r"/api/v1/connections/nodes/([^/]+)/revoke", u.path)
+            if m:
+                self._json(*connections_api.revoke_node(unquote(m[1])))
                 return
             m = re.fullmatch(r"/api/v1/routines/(\d+)/(enable|disable)", u.path)
             if m:
@@ -613,6 +628,10 @@ def make_server(
             if m:
                 ok = (rules.delete_rule if m[1] == "rule" else rules.delete_permit)(int(m[2]))
                 self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
+                return
+            m = re.fullmatch(r"/api/v1/connections/tokens/([^/]+)", u.path)
+            if m:
+                self._json(*connections_api.revoke_token(unquote(m[1]), self._token_name))
                 return
             m = re.fullmatch(r"/api/v1/routines/(\d+)", u.path)
             if m:

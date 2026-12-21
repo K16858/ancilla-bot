@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Unauthorized, clearToken, del, get, getToken, patch, post, setToken, stream,
-  type AgentTask, type Approval, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Summary,
+  type ActivityItem, type AgentTask, type Approval, type Connections, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Summary,
 } from "./api";
 
 type Ctx = { rev: number; now: number; logout: () => void };
@@ -895,7 +895,120 @@ function Login({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-const NAV: [string, string][] = [["", "受信箱"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"]];
+// ---- 記録 / 接続 ----
+
+const ACT_KINDS: [string, string][] = [["", "すべて"], ["tool", "ツール"], ["approval", "承認"], ["change", "変更"], ["homelab", "HomeLab"]];
+const SELF_SOURCES = ["heartbeat", "idle_reflection", "routine", "event"];
+
+function Activity() {
+  const [kind, setKind] = useState("");
+  const r = useGet<ActivityItem[]>(`/activity${kind ? `?kind=${kind}` : ""}`);
+  return (
+    <>
+      <p>
+        <select aria-label="種類" value={kind} onChange={(e) => setKind(e.target.value)}>
+          {ACT_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </p>
+      <Async r={r}>
+        {(d) => d.length === 0 ? <p>記録はありません。</p> : (
+          <table>
+            <thead>
+              <tr><th scope="col">時刻</th><th scope="col">種類</th><th scope="col">きっかけ</th><th scope="col">名前</th><th scope="col">内容</th><th scope="col">結果</th></tr>
+            </thead>
+            <tbody>
+              {d.map((x, i) => (
+                <tr key={i}>
+                  <td><Time at={x.at} /></td>
+                  <td>{ACT_KINDS.find(([k]) => k === x.kind)?.[1] ?? x.kind}</td>
+                  <td>{SELF_SOURCES.includes(x.source) ? <>Ancilla が自分で <span className="dim">({x.source})</span></> : x.source}</td>
+                  <td>{x.name}</td>
+                  <td><div className="wrap">{x.summary}</div></td>
+                  <td>{x.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Async>
+    </>
+  );
+}
+
+function ConnectionsView({ me }: { me?: Me }) {
+  const [bump, setBump] = useState(0);
+  const [msg, setMsg] = useState<string>();
+  const [restart, setRestart] = useState(false);
+  const r = useGet<Connections>(`/connections?_=${bump}`);
+  const canOperate = me?.role === "operate";
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      const res = (await fn()) as { restart_required?: boolean };
+      if (res?.restart_required) setRestart(true);
+      setMsg(undefined);
+      setBump((x) => x + 1);
+    } catch (e) {
+      setMsg(String((e as Error).message));
+    }
+  };
+  return (
+    <>
+      {msg && <p role="alert" className="err">{msg}</p>}
+      {restart && <p role="status">再起動で反映されます。</p>}
+      <Async r={r}>
+        {(d) => (
+          <>
+            <h2>MCP サーバー</h2>
+            {d.mcp.length === 0 ? <p>MCP サーバーは設定されていません。</p> : (
+              <ul>
+                {d.mcp.map((s) => (
+                  <li key={s.name}>
+                    <strong>{s.name}</strong> <span className="dim">({s.transport})</span> {s.disabled ? "切断中" : "接続設定あり"}{" "}
+                    {canOperate && (s.disabled
+                      ? <button type="button" onClick={() => void run(() => post(`/connections/mcp/${encodeURIComponent(s.name)}/enable`))}>つなぐ</button>
+                      : <button type="button" onClick={() => void run(() => post(`/connections/mcp/${encodeURIComponent(s.name)}/disable`))}>切る</button>)}
+                    {canOperate && <span className="dim"> 再起動で反映</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <h2>Node（機械）</h2>
+            {d.nodes.length === 0 ? <p>Node は登録されていません。</p> : (
+              <ul>
+                {d.nodes.map((n) => (
+                  <li key={n.host_id}>
+                    <strong>{n.host_id}</strong>{" "}
+                    {n.revoked_at ? "解除済み" : n.connected ? "接続中" : "切断"} <span className="dim">最終受信 <Time at={n.last_seen} /></span>{" "}
+                    {canOperate && !n.revoked_at && (
+                      <button type="button" onClick={() => { if (confirm(`${n.host_id} の接続を解除します。つなぎ直すにはトークンの再発行が要ります`)) void run(() => post(`/connections/nodes/${encodeURIComponent(n.host_id)}/revoke`)); }}>解除</button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {d.tokens && (
+              <>
+                <h2>API トークン</h2>
+                <ul>
+                  {d.tokens.map((t) => (
+                    <li key={t.name}>
+                      <strong>{t.name}</strong> <span className="dim">({t.role}・作成 <Time at={ts(t.created_at)} />)</span>{" "}
+                      <button type="button" disabled={t.name === me?.name}
+                        onClick={() => { if (confirm(`トークン ${t.name} を消します。使っている画面やアプリは入れなくなります`)) void run(() => del(`/connections/tokens/${encodeURIComponent(t.name)}`)); }}>消す</button>
+                      {t.name === me?.name && <span className="dim"> 今使っているトークンは消せません</span>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        )}
+      </Async>
+    </>
+  );
+}
+
+const NAV: [string, string][] = [["", "受信箱"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
@@ -949,6 +1062,8 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "rules") view = <RulesView me={me} onChanged={() => setRev((x) => x + 1)} />;
   else if (kind === "pages") view = id ? <PageView slug={id} me={me} onChanged={() => setRev((x) => x + 1)} /> : <PageList />;
   else if (kind === "memories") view = <Memories me={me} />;
+  else if (kind === "activity") view = <Activity />;
+  else if (kind === "connections") view = <ConnectionsView me={me} />;
   else if (kind === "homelab") view = <Overview />;
   else if (kind === "features") view = <Features />;
   else view = <Inbox me={me} onChanged={() => setRev((x) => x + 1)} />;

@@ -36,6 +36,8 @@ ancilla api token list
 | `GET /api/v1/drafts` | 承認待ちの下書き（role: read）。外部の内容を読んだ Run が書いた skill とルーチンは、利用者が承認するまで使われない。`{"skills": [{name, sha256, created_at, run_id, preview}], "routines": [ルーチン（draft=true）]}`。skill は今のファイルが下書きの内容と一致するものだけ載る |
 | `GET /api/v1/pages` | エージェントが書いたページの一覧（role: read）。更新が新しい順の `[{slug, title, format, path, created_by, run_id, created_at, updated_at}]`。`format` は `markdown` / `html`。本体は workspace の `pages/<slug>.md|html` |
 | `GET /api/v1/pages/{slug}` | ページ 1 件。一覧の行に本文 `content` を足したもの。行かファイルが無ければ 404。HTML は利用者の画面では `sandbox` 付きの iframe に入れ、アプリの DOM には入れない |
+| `GET /api/v1/activity?kind=&limit=` | 記録（role: read）。Ancilla が実際にしたことの時系列。`kind` は `tool`（`agent_run_steps` のツール呼び出し。`source` は Run の依頼元で `user` `job` `routine` `heartbeat` `idle_reflection` など。`summary` は引数を 200 文字に縮めたもの、`status` は `ok` `failed` `denied` `approval_pending` など保存された値）/ `approval`（承認の待ちと結果。`status`、`summary` は承認者 `resolved_by`）/ `change`（監査ログ。`name` は操作の種類、`summary` は引数の要約）/ `homelab`（`action_log`。`name` は action、`summary` は対象とエラー、`status` は decision）。省略はすべてを混ぜて新しい順。`limit` は既定 100、上限 500（超えたら 500）。各行は `{at, kind, source, name, summary, status}`。不正な `kind` / `limit` は 400 |
+| `GET /api/v1/connections` | 接続の一覧（role: read）。`{"mcp": [{name, transport: "stdio"\|"http", disabled}], "nodes": [list_nodes の列（`host_id` `issued_at` `revoked_at` `last_seen` `os` `version` `hostname` `connected`。トークン hash は返さない）], "tokens": [{name, role, created_at}]}`。`tokens` は operate のトークンで見たときだけ載る（read では キーごと無い）。失効済みのトークンは載らない。トークン本体とハッシュは返さない |
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |
 | `GET /api/v1/timers`, `/timers/{id}` | 秒精度タイマー一覧（`?all=1` で終了済み含む）と `server_now` |
 | `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得）。各行に `delivery`（`now` = すぐ届ける / `digest` = 朝のまとめに回す / `silent` = 黙る）と `reason`（その理由の短い文）、`digested_at` `feedback`（`less` / `more` / null）がある。`digest` と `silent` も記録されるので、UI は目立たない場所に出してよい |
@@ -86,11 +88,19 @@ ancilla api token list
 
 `POST /api/v1/routines/{id}/enable` / `.../disable`、`DELETE /api/v1/routines/{id}`（operate） — ルーチンの再開・停止・削除。下書きのルーチンは有効にできず 409（承認は `/drafts` から）。無い id は 404。
 
+`POST /api/v1/connections/mcp/{name}/disable` / `.../enable`（operate） — `mcp.json`（設定 `ANCILLA_MCP_CONFIG`）のそのサーバーに `"disabled": true` を付ける・外す（原子的に書き直し、ほかのサーバーと項目は変えない。ただし整形は 2 スペース字下げになる）。`disabled` のサーバーは `load_mcp_config` が読み飛ばす。MCP マネージャは起動時にだけ設定を読み、動いているサーバーを落とす・足す手段がないので、応答は常に `restart_required: true`（Core の再起動で効く）。無い名前は 404。→ `{"ok": true, "name", "disabled", "restart_required": true}`
+
+`POST /api/v1/connections/nodes/{host_id}/revoke`（operate） — Node のトークンを失効させる。つながっている接続があれば閉じる（すぐ切れる。取りこぼしても数十秒ごとの再確認で切れる）。再び使うには `ancilla` の Node 発行をやり直す。無い・失効済みの Host は 404。
+
+`DELETE /api/v1/connections/tokens/{name}`（operate） — API トークンを失効させる。リクエストに使っているトークン自身は締め出しになるので 409。無い・失効済みは 404。
+
+接続の操作は監査ログ（`connections`、`<disable|enable|revoke> <mcp|node|token> <名前>`）に残る。秘密は残さない。
+
 受信箱の操作（reply / cancel / enable / disable / delete）は監査ログ（`inbox`、`<操作> <task|todo|job|routine> <id>`）に残る。
 
 `POST /api/v1/drafts/skills/{name}/approve` / `.../reject`、`POST /api/v1/drafts/routines/{id}/approve` / `.../reject`（operate） — 下書きの承認と却下。skill の承認は今のファイルの sha256 を承認済みとして記録する（承認は内容の hash で持つので、承認後にエージェントが書き換えると、外部を読んだ Run なら再び下書きに戻る）。却下は skill のディレクトリを workspace の `.trash/` へ移し、ルーチンは削除する。承認待ちでなければ 404、下書きのあとファイルが書き換わっていれば 409。承認・却下は利用者だけができ（ツールからは不可）、監査ログ（`drafts`）に残る。CLI は `ancilla drafts` / `ancilla drafts approve|reject skill <name>` / `... routine <id>`。外部を読んでいない Run が書いた skill とルーチンは、これまでどおりすぐ有効になる。
 
-`POST /api/v1/approval-rules`（operate） — `{"target", "verdict", "note"?}` → 201 で行を返す。`target` が登録済みのツール名でも `effect:` + 既知の effect でもない、または `verdict` が不正なら 400。`DELETE /api/v1/approval-rules/{id}` / `DELETE /api/v1/approval-permits/{id}`（operate）は 200 / 404。ルールと許可を変えられるのは利用者だけで、ツール（LLM）からは触れない。作成・削除は監査ログ（`approval_rules`）に残る。deny は常に拒否、ask は毎回カード（自律の Run は拒否）、allow は会話・job などの Run で承認なしになる（heartbeat・アイドル・proactive・event の Run と、外のものを読んだ Run では効かない）。ツール名のルールは `effect:` より優先し、同じ段で重なれば厳しい方（deny > ask > allow）が勝つ。
+`POST /api/v1/approval-rules`（operate） — `{"target", "verdict", "note"?}` → 201 で行を返す。`target` が登録済みのツール名でも `effect:` + 既知の effect でもない、または `verdict` が不正なら 400。`DELETE /api/v1/approval-rules/{id}` / `DELETE /api/v1/approval-permits/{id}`（operate）は 200 / 404。ルールと許可を変えられるのは利用者だけで、ツール（LLM）からは触れない。作成・削除は監査ログ（`approval_rules`）に残る。deny は常に拒否、ask は毎回カード（自律の Run は拒否）、allow は会話・job などの Run で承認なしになる（heartbeat・アイドル・event の Run と、外のものを読んだ Run では効かない）。ツール名のルールは `effect:` より優先し、同じ段で重なれば厳しい方（deny > ask > allow）が勝つ。
 
 `POST /api/v1/approvals/{run_id}/approve` / `/reject` — `{"message": "..."}`。CLI（`ancilla approve`）・Discord・Slack と同じ `approve_run` / `reject_run` を呼ぶので、期限（TTL）と Policy の再検査も同一。承認は同期実行で、homelab の再起動は Node の応答待ち（最大 約 60 秒）でブロックする（接続ごとのスレッドなので他は塞がれない）。拒否・期限切れ・Policy DENY も 200 でメッセージに入る。承認待ちの確保は DB の `UPDATE ... WHERE status='pending'` で原子的に行うため、同時に承認しても実行は 1 回。承認の body に `{"remember": "always"}` を付けると、そのツールの allow ルールを作る。`{"remember": "task", "hours": N}`（1〜168）は、その Run のスコープ（job の Run なら `task:<id>`、それ以外は `conversation`）で N 時間の許可を作る（標準モードの external_write だけに効く）。承認が成功したときだけ残り、不正な値は承認せずに 400。ホストでの実行（privileged）のツールは `always` にできない（400）。allow ルールでも、ホストでの実行を通すのは会話だけ（仕事・ルーチン・自律では拒否）。承認者は `pending_approvals.resolved_by` と `action_log.approved_by` に `webui:<token名>` / `cli` / `discord` / `slack` で残る。
 
