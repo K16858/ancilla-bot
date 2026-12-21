@@ -116,7 +116,8 @@ class McpManager:
 
     def _stop_one(self, name: str, timeout: float = 5.0) -> None:
         """1つ止めて、プロセス（stdio）が閉じるまで待つ。つながりきっていなければタスクごと捨てる。"""
-        rt = self._runtime(name)
+        with self._lock:  # 閉じるのが遅くても、止めると決めた時点で道具の一覧から外す
+            rt = self._servers.pop(name, None)
         fut = self._tasks.pop(name, None)
         if rt is not None:
             self._loop.call_soon_threadsafe(rt.stop.set)
@@ -245,6 +246,7 @@ class McpManager:
             loop.close()
 
     async def _serve(self, config: ServerConfig, done: threading.Event) -> None:
+        runtime: ServerRuntime | None = None
         try:
             async with AsyncExitStack() as stack:
                 read, write = await self._open_transport(stack, config)
@@ -295,8 +297,9 @@ class McpManager:
             self._errors[config.name] = str(exc) or type(exc).__name__
             done.set()
         finally:
-            with self._lock:
-                self._servers.pop(config.name, None)
+            with self._lock:  # 同じ名前で入れ替わった新しいサーバーは外さない
+                if self._servers.get(config.name) is runtime:
+                    self._servers.pop(config.name, None)
             try:
                 from ancilla_bot.mcp.bridge import sync_registry_from_manager
 

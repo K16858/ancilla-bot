@@ -222,3 +222,30 @@ def test_connector_propose_needs_approval_and_adds_without_secrets(mgr, tmp_path
     assert "Added connector 'gh'" in out and "WebUI" in out
     assert _file(tmp_path)["mcpServers"]["gh"] == {"command": "npx", "args": [], "access": "write"}
     assert _audit() == ["add mcp gh access=write"]
+
+
+def test_slow_old_server_never_drops_its_replacement():
+    from ancilla_bot.mcp.config import StdioServerConfig
+
+    m = McpManager()
+    cfg = StdioServerConfig(name="gh", command="x")
+    newer = SimpleNamespace(name="gh", tools=[], stop=asyncio.Event())
+
+    async def opened_late(stack, config):  # 古い接続が終わる前に、同じ名前の新しいサーバーが入った
+        with m._lock:
+            m._servers["gh"] = newer
+        raise OSError("old one closed")
+
+    m._open_transport = opened_late
+    asyncio.run(m._serve(cfg, threading.Event()))
+    assert m._servers["gh"] is newer  # 古い方の後始末で新しい方を外さない
+
+    m._ensure_loop()
+    try:
+        never = asyncio.run_coroutine_threadsafe(asyncio.sleep(3600), m._loop)
+        m._tasks["gh"] = never
+        m._stop_one("gh", timeout=0.1)  # 閉じきらなくても
+        assert "gh" not in m._servers  # 止めると決めた時点で道具の一覧から外れる
+        never.cancel()
+    finally:
+        m.shutdown()
