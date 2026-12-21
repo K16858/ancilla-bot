@@ -951,24 +951,28 @@ function Activity() {
 const onCore = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
 
 function AddMcpForm({ run, setMsg }: { run: (fn: () => Promise<unknown>) => Promise<void>; setMsg: (m?: string) => void }) {
-  const [f, setF] = useState({ name: "", transport: "stdio", command: "", args: "", url: "", access: "read", secrets: "" });
+  const [f, setF] = useState({ name: "", transport: onCore ? "stdio" : "http", command: "", args: "", url: "", access: "read", secrets: "" });
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const submit = () => {
     // 秘密は「KEY=値」を1行ずつ（stdio は環境変数、http はヘッダー）
-    const kv = Object.fromEntries(f.secrets.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => [l.split("=")[0].trim(), l.slice(l.indexOf("=") + 1).trim()]));
+    const lines = f.secrets.split("\n").map((l) => l.trim()).filter(Boolean);
+    // KEY の無い行を送ると、値がキーの名前として一覧に出てしまう
+    if (lines.some((l) => l.indexOf("=") < 1)) { setMsg("資格情報は KEY=値 の形で1行ずつ書いてください（KEY の無い行があります）"); return; }
+    const kv = Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()]));
     const body: Record<string, unknown> = { name: f.name, transport: f.transport, access: f.access };
     if (f.transport === "stdio") { body.command = f.command; body.args = f.args.split(/\s+/).filter(Boolean); } else body.url = f.url;
     if (Object.keys(kv).length) body[f.transport === "stdio" ? "env" : "headers"] = kv;
     let res: { tools: string[]; error?: string } | undefined;
     void run(async () => (res = await post("/connections/mcp", body))).then(() => {
       if (res) setMsg(res.error ? `追加しましたが起動できませんでした: ${res.error}` : `追加しました。道具: ${res.tools.join(", ") || "なし"}`);
+      if (res) setF((x) => ({ ...x, secrets: "" })); // 追加した資格情報を画面に残さない
     });
   };
   return (
     <details>
       <summary>追加</summary>
       <p><label>名前 <input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="github" /></label>{" "}
-        <label><select value={f.transport} onChange={(e) => set("transport", e.target.value)}><option value="stdio">stdio（プログラムを起動）</option><option value="http">http（URL）</option></select></label>{" "}
+        <label><select value={f.transport} onChange={(e) => set("transport", e.target.value)}><option value="stdio" disabled={!onCore}>stdio（プログラムを起動{onCore ? "" : "。Core のマシンからだけ"}）</option><option value="http">http（URL）</option></select></label>{" "}
         <label><select value={f.access} onChange={(e) => set("access", e.target.value)}><option value="read">読むだけ</option><option value="write">書き込みも</option></select></label></p>
       {f.transport === "stdio"
         ? <p><label>コマンド <input value={f.command} onChange={(e) => set("command", e.target.value)} placeholder="npx" /></label>{" "}
@@ -1190,7 +1194,10 @@ function useSave() {
   const [st, setSt] = useState<{ bad: boolean; text: string }>();
   const run = async (fn: () => Promise<string>) => {
     setSt(undefined);
-    try { setSt({ bad: false, text: await fn() }); } catch (e) { setSt({ bad: true, text: String((e as Error).message) }); }
+    try { setSt({ bad: false, text: await fn() }); } catch (e) {
+      const f = (e as { field?: string | null }).field; // どの設定の誤りか（409 など）
+      setSt({ bad: true, text: (f ? `${f}: ` : "") + String((e as Error).message) });
+    }
   };
   return [st, run] as const;
 }
@@ -1209,10 +1216,15 @@ function WelcomeLlm({ ob, list, onSaved }: { ob: Onboarding; list: Setting[]; on
   const p = provider as "ollama" | "openai";
   const keySet = list.find((x) => x.name === "LLM_API_KEY")?.set;
   const save = () => run(async () => {
-    const values: Record<string, string> = { LLM_PROVIDER: p };
-    values[p === "openai" ? "LLM_BASE_URL" : "OLLAMA_BASE_URL"] = base[p];
-    values[p === "openai" ? "LLM_MODEL" : "OLLAMA_MODEL"] = model[p];
+    // 変えた値だけ送る（環境変数で決まっている設定を巻き込んで全体が 409 にならないように）
+    const want: Record<string, string> = {
+      LLM_PROVIDER: p,
+      [p === "openai" ? "LLM_BASE_URL" : "OLLAMA_BASE_URL"]: base[p],
+      [p === "openai" ? "LLM_MODEL" : "OLLAMA_MODEL"]: model[p],
+    };
+    const values = Object.fromEntries(Object.entries(want).filter(([n, v]) => v !== (n === "LLM_PROVIDER" ? ob.llm.provider : cur(n))));
     if (p === "openai" && key) values.LLM_API_KEY = key;
+    if (!Object.keys(values).length) return "変更はありません。";
     await patch("/settings", { values });
     setKey("");
     onSaved();

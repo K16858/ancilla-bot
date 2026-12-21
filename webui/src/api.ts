@@ -4,7 +4,9 @@ export const getToken = () => localStorage.getItem(KEY) ?? "";
 export const setToken = (t: string) => localStorage.setItem(KEY, t);
 export const clearToken = () => localStorage.removeItem(KEY);
 
-export class Unauthorized extends Error {}
+export class Unauthorized extends Error {
+  constructor() { super("トークンが無効です。サインインし直してください。"); }
+}
 
 export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   const r = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${getToken()}` }, signal });
