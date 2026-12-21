@@ -11,6 +11,7 @@ import time
 import psutil
 
 from ancilla_bot.cli.paths import ensure_runtime_dirs, get_root, log_path, pid_path
+from ancilla_bot.settings import DOTENV_KEYS
 
 MANAGED_NAMES = ("core", "discord", "slack")
 
@@ -130,7 +131,8 @@ def spawn_worker(name: str) -> int:
     log_file = log_path(name)
     cmd = [sys.executable, "-m", "ancilla_bot.cli", "--log-file", str(log_file), "_worker", name]
 
-    env = os.environ.copy()
+    # .env の値は worker が自分で読む。渡すと worker では実環境の値になり、設定の画面から変えられなくなる
+    env = {k: v for k, v in os.environ.items() if k not in DOTENV_KEYS}
     env.setdefault("ANCILLA_ROOT", str(root))
     env["ANCILLA_LOG_FILE"] = str(log_file)
 

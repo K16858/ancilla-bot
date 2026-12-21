@@ -12,7 +12,7 @@ from dotenv import dotenv_values
 from dotenv.parser import parse_stream
 
 from ancilla_bot.cli.paths import get_root
-from ancilla_bot.settings import SETTINGS
+from ancilla_bot.settings import DOTENV_KEYS, SETTINGS
 
 SECRET_KEYS = {s.name for s in SETTINGS if s.secret}
 
@@ -75,7 +75,8 @@ def get_value(key: str, *, path: Path | None = None) -> str | None:
 
 def value_source(key: str, *, path: Path | None = None) -> str:
     file_map = read_env_map(path)
-    env_val = os.environ.get(key)
+    # .env から載せた値は実環境ではない（動いている間に .env を直すと食い違うが、それでも .env の値）
+    env_val = None if key in DOTENV_KEYS else os.environ.get(key)
     file_val = file_map.get(key)
     # settings.load_env 後は .env も environ に載るので、ファイルと不一致のときだけ environment
     if env_val is not None and env_val != "" and env_val != file_val:

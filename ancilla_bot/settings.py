@@ -187,6 +187,7 @@ def get(name: str) -> Any:
 
 
 _env_loaded = False
+DOTENV_KEYS: set[str] = set()  # load_env が .env から os.environ に載せた名前（実環境の値ではない）
 
 
 def load_env(root: Path | None = None) -> Path | None:
@@ -207,4 +208,5 @@ def load_env(root: Path | None = None) -> Path | None:
     for k, v in dotenv_values(path, encoding="utf-8").items():
         if v is not None and not os.environ.get(k, "").strip():
             os.environ[k] = v
+            DOTENV_KEYS.add(k)
     return path
