@@ -77,6 +77,7 @@ SETTINGS: tuple[Setting, ...] = (
     _s("BRAVE_TIMEOUT", float, 10.0, "tools", "Brave 検索のタイムアウト（秒）", "live"),
     _s("TAVILY_TIMEOUT", float, 10.0, "tools", "Tavily 検索のタイムアウト（秒）", "live"),
     _s("SEARXNG_TIMEOUT", float, 10.0, "tools", "SearXNG 検索のタイムアウト（秒）", "live"),
+    _s("ANCILLA_NOTES_DIR", str, "", "tools", "ノート（Obsidian の vault）のフォルダ。空なら notes ツールは使わない。検索・読み取り・追記だけ行う", "live"),
     _s("ANCILLA_MCP_CONFIG", str, "mcp.json", "tools", "MCP 設定ファイルのパス", "locked"),
     _s("ANCILLA_MCP_TIMEOUT_SEC", float, 60.0, "tools", "外部 MCP サーバー呼び出しの読み取りタイムアウト（秒）", "live"),
     # paths

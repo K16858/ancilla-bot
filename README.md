@@ -103,6 +103,10 @@ Copy `homelab.yaml.example` to `data/homelab.yaml`, edit your hosts/services, an
 
 See [`docs/homelab.md`](docs/homelab.md) for the full setup, node installation, approval, and self-healing guide.
 
+### Notes (Obsidian vault)
+
+Set `ANCILLA_NOTES_DIR` to your vault folder (WebUI settings, or `ancilla setup set ANCILLA_NOTES_DIR=<path>`) and Ancilla can search, read, and append to your `*.md` notes (`notes_search` / `notes_read` / `notes_append`). Only appending is supported: existing note content is never edited or deleted, and tasks stay in Ancilla's own task store (note checkboxes are not tasks). Leave it empty to turn the feature off.
+
 ### MCP Integration
 
 - **As an MCP Client**: Copy `.mcp.json.example` to `mcp.json` (or set `ANCILLA_MCP_CONFIG`) to attach external stdio or Streamable HTTP MCP servers, or the bundled read-only plugins:

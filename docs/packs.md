@@ -4,6 +4,8 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 機能は `Pack`（`ancilla_bot/packs/__init__.py`）を1つ宣言し、`BUILTIN_PACKS` にモジュールパスを足すだけで登録される。
 汎用層が機能の名前を出してよいのは `BUILTIN_PACKS` だけ（`grep -rn "ancilla_bot.homelab" ancilla_bot --include=*.py` が、`homelab/` と `node/` 以外では `BUILTIN_PACKS` の1行だけになる）。
 
+2つ目は notes（`ancilla_bot/notes/pack.py`。`register_tools` と `tool_available` だけ使う最小の例）。
+
 最初の Pack は HomeLab（`ancilla_bot/homelab/pack.py` の `PACK`）。Node エージェント（`ancilla_bot/node/`）は HomeLab の一部なので、`ancilla_bot.homelab` を直接使ってよい。
 
 ## フック

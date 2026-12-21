@@ -1,6 +1,6 @@
 .env
 __pycache__/
-notes/
+/notes/
 .vscode/
 .DS_Store
 *.log
