@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
-from ancilla_bot.core.events import ROUTINE_EVENTS
+from ancilla_bot.core.events import routine_events
 
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 _WEEKDAY_JA = "月火水木金土日"
@@ -53,8 +53,8 @@ def validate(schedule: dict) -> dict:
         return {"kind": "interval", "every_min": n}
     if kind == "event":
         _check_keys(schedule, {"kind", "event", "match"})
-        if schedule.get("event") not in ROUTINE_EVENTS:
-            raise ValueError(f"event は {' / '.join(ROUTINE_EVENTS)} のいずれかにしてください")
+        if schedule.get("event") not in (known := routine_events()):
+            raise ValueError(f"event は {' / '.join(known)} のいずれかにしてください")
         match = schedule.get("match") or ""
         if not isinstance(match, str) or len(match) > 100:
             raise ValueError("match は100文字までの文字列で指定してください")

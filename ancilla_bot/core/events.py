@@ -11,11 +11,19 @@ from loguru import logger
 
 from ancilla_bot.heartbeat import db
 
-# ルーチンが引き金にできるイベントと、ツールの説明に出す短い説明。
-ROUTINE_EVENTS = {
-    "homelab.incident": "HomeLab で Incident が起きた・再発した（subject は Incident ID）",
+# ルーチンが引き金にできるイベントと、ツールの説明に出す短い説明。機能のイベントは Pack の routine_events から足される。
+_GENERIC_ROUTINE_EVENTS = {
     "timer.fired": "タイマーが鳴った（subject はタイマーID、payload に label）",
 }
+
+
+def routine_events() -> dict[str, str]:
+    from ancilla_bot import packs
+
+    out = dict(_GENERIC_ROUTINE_EVENTS)
+    for p in packs.load_packs():
+        out.update(p.routine_events)
+    return out
 
 _cv = threading.Condition()
 _gen = 0

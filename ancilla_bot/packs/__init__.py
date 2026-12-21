@@ -8,13 +8,13 @@ from __future__ import annotations
 
 import importlib
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from functools import lru_cache
 from typing import Any, Callable
 
 # 汎用層が機能の名前を出してよい唯一の場所（モジュールパスの文字列）。各モジュールは PACK を公開する。
-BUILTIN_PACKS = ("ancilla_bot.homelab.pack", "ancilla_bot.notes.pack", "ancilla_bot.calendar.pack")
+BUILTIN_PACKS = ("ancilla_bot.homelab.pack", "ancilla_bot.notes.pack", "ancilla_bot.calendar.pack", "ancilla_bot.homeassistant.pack")
 
 
 @dataclass(frozen=True)
@@ -31,6 +31,7 @@ class Pack:
     revoke_connection: Callable[[str, str], tuple[int, dict] | None] | None = None  # (種別, id) -> 応答。None = 自分の種別ではない
     bind_hosts: Callable[[], dict[str, str]] | None = None  # 待ち受けホストのガード対象 {名前: ホスト}
     start_services: Callable[[Any, threading.Event], list[threading.Thread]] | None = None  # (runtime, stop) 常駐スレッドを起動
+    routine_events: dict[str, str] = field(default_factory=dict)  # ルーチンが引き金にできるイベント {kind: 短い説明}
     cli_command: str = ""  # 追加するサブコマンド名
     cli: Callable[[Any], None] | None = None  # subparsers にサブコマンドを足す
     run_cli: Callable[[Any], int] | None = None  # args.command == cli_command のとき呼ばれる

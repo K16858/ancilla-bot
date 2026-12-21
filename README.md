@@ -111,6 +111,12 @@ Set `ANCILLA_NOTES_DIR` to your vault folder (WebUI settings, or `ancilla setup 
 
 Set `ANCILLA_CALENDAR_URLS` to your calendar's secret iCalendar address (WebUI settings, or `ancilla setup set ANCILLA_CALENDAR_URLS=<url>`) and today's events show up in the morning brief (`calendar_events`). Most calendars (Google, iCloud, Outlook, Nextcloud, ...) offer a "secret address in iCal format" / ICS subscription link; separate several with spaces, `webcal://` is accepted. The URL contains a secret token, so Ancilla stores it as a secret and never prints it. Events are only read, never changed. Leave it empty to turn the feature off.
 
+### Home Assistant (smart home)
+
+In Home Assistant, open your profile and create a long-lived access token. Set `HA_URL` (e.g. `http://homeassistant.local:8123`) and `HA_TOKEN` in the WebUI settings (or `ancilla setup set HA_URL=<url>`, `ancilla setup set HA_TOKEN=<token>`). Ancilla can then read device states (`ha_states`) and control devices (`ha_call_service`, e.g. `light.turn_on`). Reading is free; control follows your approval mode (in the default `standard` mode it asks first in conversations). The token is stored as a secret and never printed.
+
+To use state changes as routine triggers, list the entities in `HA_EVENT_ENTITIES` (entity IDs or globs such as `binary_sensor.*_door`, separated by spaces or commas). Ancilla listens to Home Assistant's WebSocket API and emits `homeassistant.state_changed` (subject = entity ID, payload `from` / `to`) only when the state itself changes, which an event routine can use (for example "when the front door opens, notify me"). Setting `HA_EVENT_ENTITIES` for the first time needs an Ancilla restart; leave it empty for no events. Home Assistant's own MCP server can also be attached as a connector, but this pack is the supported path (approval, routine events and the bundled skill work with it).
+
 ### MCP Integration
 
 - **As an MCP Client**: Copy `.mcp.json.example` to `mcp.json` (or set `ANCILLA_MCP_CONFIG`) to attach external stdio or Streamable HTTP MCP servers, or the bundled read-only plugins:

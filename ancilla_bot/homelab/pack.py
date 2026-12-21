@@ -243,6 +243,7 @@ PACK = Pack(
     revoke_connection=_revoke_connection,
     bind_hosts=_bind_hosts,
     start_services=_start_services,
+    routine_events={"homelab.incident": "HomeLab で Incident が起きた・再発した（subject は Incident ID）"},
     cli_command="homelab",
     cli=_cli,
     run_cli=_run_cli,

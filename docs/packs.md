@@ -7,6 +7,8 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 2つ目は notes（`ancilla_bot/notes/pack.py`。`register_tools` と `tool_available` だけ使う最小の例）。
 3つ目は calendar（`ancilla_bot/calendar/pack.py`。ICS の共有 URL から予定を読む `calendar_events`。`ANCILLA_CALENDAR_URLS` が空なら隠れる）。
 
+4つ目は homeassistant（`ancilla_bot/homeassistant/pack.py`。`ha_states` / `ha_call_service` と、WebSocket の `state_changed` をイベント `homeassistant.state_changed` にする `start_services`。`HA_URL` と `HA_TOKEN` が空なら隠れる）。
+
 最初の Pack は HomeLab（`ancilla_bot/homelab/pack.py` の `PACK`）。Node エージェント（`ancilla_bot/node/`）は HomeLab の一部なので、`ancilla_bot.homelab` を直接使ってよい。
 
 ## フック
@@ -24,6 +26,7 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 | `connections()` / `revoke_connection(kind, id)` | `/api/v1/connections` に足す一覧（例 `{"nodes": [...]}`）と、その失効 | `api/connections_api.py` |
 | `bind_hosts()` | 待ち受けホストのループバック外ガードの対象 | `core/daemon.py` |
 | `start_services(runtime, stop)` | 常駐スレッドの起動（起動したスレッドを返す）とイベントの購読 | `core/daemon.py` |
+| `routine_events` | ルーチンが引き金にできるイベント `{kind: 説明}`。`core.events.routine_events()` が汎用の `timer.fired` と全 Pack の分を合わせる | `autonomy/schedule.py`, `tools/defs/time_timer_routine.py` |
 | `cli_command` / `cli(subparsers)` / `run_cli(args)` | サブコマンドの追加と実行 | `cli/main.py` |
 
 ## 足すとき

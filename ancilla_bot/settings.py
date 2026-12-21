@@ -79,6 +79,9 @@ SETTINGS: tuple[Setting, ...] = (
     _s("SEARXNG_TIMEOUT", float, 10.0, "tools", "SearXNG 検索のタイムアウト（秒）", "live"),
     _s("ANCILLA_NOTES_DIR", str, "", "tools", "ノート（Obsidian の vault）のフォルダ。空なら notes ツールは使わない。検索・読み取り・追記だけ行う", "live"),
     _s("ANCILLA_CALENDAR_URLS", str, "", "tools", "カレンダーの秘密の共有 URL（iCal / ICS 形式）。複数はスペースか改行で区切る。webcal:// も可。空なら calendar ツールは使わない。読むだけ", "secret", "live"),
+    _s("HA_URL", str, "", "tools", "Home Assistant の URL（例: http://homeassistant.local:8123）。空なら ha ツールは使わない", "live"),
+    _s("HA_TOKEN", str, "", "tools", "Home Assistant の長期アクセストークン（プロフィール画面で作る）", "secret", "live"),
+    _s("HA_EVENT_ENTITIES", str, "", "tools", "状態の変化をルーチンの引き金にする機器。entity_id か binary_sensor.*_door のような * 付きの指定を、スペースかカンマで区切る。空なら引き金にしない。常駐の受信は起動時に決まるので、空から設定したときは再起動が要る（接続先やトークンの変更は再接続で反映）", "live"),
     _s("ANCILLA_MCP_CONFIG", str, "mcp.json", "tools", "MCP 設定ファイルのパス", "locked"),
     _s("ANCILLA_MCP_TIMEOUT_SEC", float, 60.0, "tools", "外部 MCP サーバー呼び出しの読み取りタイムアウト（秒）", "live"),
     # paths
