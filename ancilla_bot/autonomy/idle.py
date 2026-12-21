@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import time
+from datetime import datetime, timedelta
 from typing import Final
 
 from loguru import logger
@@ -12,7 +14,12 @@ from ancilla_bot import settings
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
-from ancilla_bot.heartbeat.db import get_due_reminders, manage_state as db_manage_state
+from ancilla_bot.heartbeat.db import (
+    get_due_reminders,
+    list_agent_run_steps,
+    list_agent_runs,
+    manage_state as db_manage_state,
+)
 from ancilla_bot.memory.conversation_store import load_active_history
 
 # Idle Reflection 設定（環境変数で上書き可）
@@ -65,54 +72,159 @@ def _load_idle_working_memory() -> str:
         return ""
 
 
+_SECTION_CAP = 10
+_DEADLINE_DAYS = 14
+_THREAD_DAYS = 7
+
+
+def _cap(lines: list[str]) -> str:
+    extra = f"\n  (+{len(lines) - _SECTION_CAP} more)" if len(lines) > _SECTION_CAP else ""
+    return "\n".join(lines[:_SECTION_CAP]) + extra
+
+
+def _routine_lines() -> list[str]:
+    from ancilla_bot.autonomy.routines import list_routines
+
+    lines: list[str] = []
+    for r in list_routines():
+        if r["draft"]:
+            lines.append(
+                f"  [draft {r['id']}] {r['title']} ({r['schedule_text']}): waiting for the USER's approval; "
+                "you cannot approve it. Remind the user via notify_user if it has been waiting."
+            )
+        elif r["enabled"] and r.get("last_status") in ("failed", "late"):
+            lines.append(
+                f"  [routine {r['id']}] {r['title']} ({r['schedule_text']}): last run {r['last_status']}"
+                f" at {r.get('last_run_at') or '?'}"
+            )
+    return lines
+
+
+def _thread_lines() -> list[str]:
+    # threads テーブルは kind/title/updated_at だけで、未解決の項目は持たない。
+    # いちばん正直な信号は「最近動いたトピック」なので、直近7日に動いたものをタイトルで出す。
+    from ancilla_bot.heartbeat.db import list_threads
+
+    cutoff = (datetime.now() - timedelta(days=_THREAD_DAYS)).strftime("%Y-%m-%d %H:%M:%S")
+    return [
+        f"  [thread {t['id']}] {t['title']} (last active {t['updated_at']})"
+        for t in list_threads()
+        if t["kind"] == "topic" and t["updated_at"] >= cutoff
+    ]
+
+
+def _goal_lines() -> list[str]:
+    # 目標は memories(kind='goal') に入り、期限は expires_at。list_memories は期限切れを隠すので直接読む。
+    from ancilla_bot.heartbeat import db
+
+    db.ensure_schema()
+    with db._conn() as c:
+        rows = c.execute(
+            "SELECT id, content, expires_at FROM memories WHERE kind = 'goal' AND lifecycle = 'active' "
+            "AND status IN ('user', 'observed') AND expires_at IS NOT NULL AND expires_at != '' ORDER BY expires_at"
+        ).fetchall()
+    today = datetime.now().date()
+    lines: list[str] = []
+    for mid, content, expires in rows:
+        try:
+            days = (datetime.fromisoformat(str(expires).replace("Z", "+00:00")).date() - today).days
+        except ValueError:
+            continue
+        if days <= _DEADLINE_DAYS:
+            when = f"overdue by {-days} days" if days < 0 else f"due in {days} days"
+            lines.append(f"  [goal {mid}] {content} ({when})")
+    return lines
+
+
+def _safe(fn) -> list[str]:
+    try:
+        return fn()
+    except Exception as e:
+        logger.warning("idle commitments: {} failed: {}", fn.__name__, e)
+        return []
+
+
+def _build_commitments_block() -> str:
+    """コードが組む「いま抱えていること」。モデルの申告ではなく DB の中身だけを並べる。"""
+    sections: list[tuple[str, str]] = [
+        ("Your pending self-tasks (source=self, completed=0)", _load_pending_self_tasks()),
+        ("Idle working memory (open) and due agent_wakeups", _load_idle_working_memory()),
+        ("Routines needing attention (last run failed/late, or drafts awaiting user approval)", _cap(_safe(_routine_lines))),
+        (f"Topic threads active in the last {_THREAD_DAYS} days", _cap(_safe(_thread_lines))),
+        (f"Goals due within {_DEADLINE_DAYS} days or overdue", _cap(_safe(_goal_lines))),
+    ]
+    return "\n\n".join(f"[{title}]:\n{body}" for title, body in sections if body.strip())
+
+
 def _build_idle_reflection_message(idle_min: int = 0) -> str:
     """
     Idle Reflection メッセージを組み立てる。
     idle_min: ユーザーからの最終入力からの経過分数。
     """
     idle_str = f"{idle_min} minutes" if idle_min > 0 else "a while"
-
-    pending_tasks_str = _load_pending_self_tasks()
-    idle_mem_str = _load_idle_working_memory()
-    if pending_tasks_str:
-        pending_block = (
-            "\n\n[Your pending self-tasks (source=self, completed=0) — loaded automatically]:\n"
-            + pending_tasks_str
-            + "\nResume or complete these before starting new work."
-        )
-    else:
-        pending_block = ""
-    if idle_mem_str:
-        pending_block += (
-            "\n\n[Idle working memory (open) and due agent_wakeups]:\n"
-            + idle_mem_str
-        )
+    commitments = _build_commitments_block()
+    commit_block = (
+        "[YOUR COMMITMENTS — loaded automatically from the database]\n" + commitments
+        if commitments
+        else "[YOUR COMMITMENTS] Nothing is open right now."
+    )
 
     return (
         f"[SYSTEM_EVENT: IDLE_REFLECTION] No user input for {idle_str}.\n\n"
-        "Use this idle time proactively and freely.\n\n"
-        "Style:\n"
-        "  - You may act autonomously and creatively.\n"
-        "  - Casual chat, small updates, and mood-based check-ins are welcome.\n"
-        "  - You do not need to be overly formal or task-only.\n\n"
-        "Guidance:\n"
-        "1) Avoid repetitive behavior.\n"
-        "  - Do not keep repeating the same topic in consecutive idle cycles.\n"
-        "  - If your current idea is too similar to what you recently did, switch topics or angle.\n\n"
-        "2) Preserve freedom.\n"
-        "  - You can choose any useful action: research, note updates, cleanup, reminders, brainstorming, or light conversation.\n"
-        "  - If there are pending tasks, you may handle them first, but side exploration is allowed.\n\n"
-        "3) Keep notifications pleasant.\n"
-        "  - You may notify the user casually.\n"
-        "  - Avoid notifications with essentially the same content as recent ones.\n\n"
-        "4) Prefer novelty when possible.\n"
-        "  - If new information is weak, pivot to another interest, unfinished item, or a small improvement.\n\n"
-        "Operational hints:\n"
-        "  - Check your pending self-tasks and relevant state as needed.\n"
-        "  - Update your task status when you make progress.\n"
-        "  - If nothing meaningful is found, finish with a brief final answer."
-        f"{pending_block}"
+        f"{commit_block}\n\n"
+        "Step 1 — commitments first.\n"
+        "  - Go through the commitments above. For each, either do the next step yourself or propose it to the user via notify_user.\n"
+        "  - Routine drafts need the user's approval; you cannot approve them, only remind.\n"
+        "  - Update your self-task status as you make progress.\n\n"
+        "Step 2 — explore freely, only once nothing is left to do in step 1.\n"
+        "  - Any topic or action is fine: research, note updates, cleanup, brainstorming, a casual check-in.\n"
+        "  - Do not repeat what you did in recent idle cycles; switch topic or angle. "
+        "Avoid notifications with essentially the same content as recent ones.\n\n"
+        "If nothing meaningful is found, finish with a brief final answer."
     )
+
+
+def _arg_summary(raw: str) -> str:
+    try:
+        args = json.loads(raw or "{}")
+    except ValueError:
+        args = raw
+    text = json.dumps(args, ensure_ascii=False) if not isinstance(args, str) else args
+    text = " ".join(text.split())
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+def _build_activity_record(run_ids: list[str]) -> str:
+    """実際のツール呼び出し（agent_run_steps）だけから、1行1件の記録を作る。モデルの最終回答は入れない。"""
+    steps = [s for rid in run_ids for s in list_agent_run_steps(rid) if s.get("action")]
+    lines = [
+        f"{'✗ ' if s['status'] in ('failed', 'denied', 'error') or s.get('error') else ''}"
+        f"{s['action']}: {_arg_summary(s.get('action_input_json') or '')}"
+        for s in steps
+    ]
+    if len(lines) > 15:
+        lines = lines[:15] + [f"ほか {len(lines) - 15} 件"]
+    return "\n".join(lines)
+
+
+def _record_activity(before_ids: set[str]) -> None:
+    from ancilla_bot.notifications.store import append_notification
+
+    # ponytail: Run の id はループの中で作られ返らないので、前後の差分で取る（idle は自律の枠で1本だけなので混ざらない）。
+    # ループが run_id を返すようになったら、それを使う
+    run_ids = [
+        r["id"] for r in reversed(list_agent_runs(limit=20))
+        if r["source"] == "idle_reflection" and r["id"] not in before_ids
+    ]
+    message = _build_activity_record(run_ids)
+    if message:
+        append_notification(
+            message,
+            source="report",
+            category="activity",
+            title="空き時間にしたこと",
+            reason="空き時間に自分で動いた記録（実際のツール呼び出しから）",
+        )
 
 
 def idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
@@ -139,15 +251,23 @@ def idle_reflection_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                 idle_min = int(idle_sec / 60)
                 msg = _build_idle_reflection_message(idle_min)
                 history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
-                run_agent_loop_with_tools(
-                    msg,
-                    history,
-                    on_turn=None,
-                    max_turns=settings.get("ANCILLA_IDLE_MAX_TOOL_TURNS"),
-                    nag_interval=3,
-                    nag_message="Check and update your agent_tasks (source=self) to track progress.",
-                    source="idle_reflection",
-                )
+                # ループは run id を返さないので、前後の差で今回の Run を特定する（idle は排他実行）
+                before_ids = {r["id"] for r in list_agent_runs(limit=20)}
+                try:
+                    run_agent_loop_with_tools(
+                        msg,
+                        history,
+                        on_turn=None,
+                        max_turns=settings.get("ANCILLA_IDLE_MAX_TOOL_TURNS"),
+                        nag_interval=3,
+                        nag_message="Check and update your agent_tasks (source=self) to track progress.",
+                        source="idle_reflection",
+                    )
+                finally:  # 成功でも失敗でも、実際にやったことを記録する
+                    try:
+                        _record_activity(before_ids)
+                    except Exception as e:
+                        logger.warning("idle activity record failed: {}", e)
                 # SYSTEM_EVENT 往復は共有履歴/overflow に残さない（要約肥大化を防ぐ）
                 STATE.last_idle_reflection_time = time.time()
                 logger.info("idle reflection triggered after {} min idle", idle_min)
