@@ -14,6 +14,7 @@ from ancilla_bot.cli.paths import ensure_runtime_dirs, get_root, log_path, pid_p
 from ancilla_bot.settings import DOTENV_KEYS
 
 MANAGED_NAMES = ("core", "discord", "slack")
+LOG_ROTATE_BYTES = 10 * 1024 * 1024
 
 
 def _is_ancilla_process(proc: psutil.Process) -> bool:
@@ -129,13 +130,17 @@ def spawn_worker(name: str) -> int:
     ensure_runtime_dirs()
     root = get_root()
     log_file = log_path(name)
-    cmd = [sys.executable, "-m", "ancilla_bot.cli", "--log-file", str(log_file), "_worker", name]
+    # worker のログは stderr（= log_file）だけに書く。loguru にも同じファイルを開かせると、書き手が2つになり、
+    # Windows では行が上書きされて壊れ、Linux では全部の行が2回出る。
+    cmd = [sys.executable, "-m", "ancilla_bot.cli", "_worker", name]
 
     # .env の値は worker が自分で読む。渡すと worker では実環境の値になり、設定の画面から変えられなくなる
     env = {k: v for k, v in os.environ.items() if k not in DOTENV_KEYS}
     env.setdefault("ANCILLA_ROOT", str(root))
-    env["ANCILLA_LOG_FILE"] = str(log_file)
 
+    # ponytail: 回すのは起動のときだけ（動いている間は伸びる）。長く動かすなら logrotate の copytruncate など
+    if log_file.is_file() and log_file.stat().st_size > LOG_ROTATE_BYTES:
+        os.replace(log_file, log_file.with_name(log_file.name + ".1"))
     stdout = open(log_file, "a", encoding="utf-8")
     stderr = subprocess.STDOUT
 

@@ -21,6 +21,7 @@ def test_worker_does_not_inherit_values_loaded_from_dotenv(tmp_path, monkeypatch
     monkeypatch.setenv("ANCILLA_ROOT", str(tmp_path))
     monkeypatch.setenv("TTS_PROVIDER", "irodori")
     monkeypatch.setenv("LLM_TIMEOUT", "30")
+    monkeypatch.delenv("ANCILLA_LOG_FILE", raising=False)
     settings.DOTENV_KEYS.add("TTS_PROVIDER")
     seen = {}
 
@@ -29,6 +30,7 @@ def test_worker_does_not_inherit_values_loaded_from_dotenv(tmp_path, monkeypatch
 
         def __init__(self, cmd, **kw):
             seen.update(kw["env"])
+            seen["_cmd"] = cmd
 
     monkeypatch.setattr(process.subprocess, "Popen", FakePopen)
     monkeypatch.setattr(process, "write_pid", lambda *a: None)
@@ -38,3 +40,20 @@ def test_worker_does_not_inherit_values_loaded_from_dotenv(tmp_path, monkeypatch
         settings.DOTENV_KEYS.discard("TTS_PROVIDER")
     assert "TTS_PROVIDER" not in seen  # worker が .env を自分で読む
     assert seen["LLM_TIMEOUT"] == "30"  # 実環境の値は渡す
+    # ログの書き手は stderr の1つだけ（loguru に同じファイルを開かせない）
+    assert "--log-file" not in seen["_cmd"]
+    assert "ANCILLA_LOG_FILE" not in seen
+
+
+def test_worker_log_is_rotated_at_start_when_large(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANCILLA_ROOT", str(tmp_path))
+    monkeypatch.delenv("ANCILLA_LOG_FILE", raising=False)
+    monkeypatch.setattr(process, "LOG_ROTATE_BYTES", 10)
+    monkeypatch.setattr(process.subprocess, "Popen", lambda cmd, **kw: type("P", (), {"pid": 1})())
+    monkeypatch.setattr(process, "write_pid", lambda *a: None)
+    log = process.log_path("core")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text("x" * 20, encoding="utf-8")
+    process.spawn_worker("core")
+    assert (log.parent / "core.log.1").read_text(encoding="utf-8") == "x" * 20
+    assert log.read_text(encoding="utf-8") == ""
