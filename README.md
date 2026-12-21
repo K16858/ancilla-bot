@@ -15,7 +15,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
   - Built-in React/Vite WebUI (`/ui/`), PWA Companion Mode (`/companion/`), and REST/SSE Client API (`/api/v1`)
   - Companion Voice APIs (`/api/v1/voice/stt`, `/api/v1/voice/tts`) using any OpenAI-compatible transcription server (STT) and a TTS server of your choice (`TTS_PROVIDER`: `coeiroink`, `irodori`, or `openai` for OpenAI-compatible `/v1/audio/speech`)
   - Second-precision timers (`ancilla timer` / `/api/v1/timers`) with real-time SSE alerts and notification event broadcast
-  - Routines: recurring background jobs (daily / weekly / interval) created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template
+  - Routines: background jobs on a schedule (daily / weekly / interval) or triggered by events (timers, HomeLab incidents, Home Assistant state changes), created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template; fixed-step routines run without the LLM, and host scripts need approval (`ancilla drafts`)
   - MCP support as both client (`mcp.json`, including bundled `prometheus` and `wazuh` plugins) and server (`ancilla mcp` stdio & `/mcp` Streamable HTTP)
 - **Persistent Memory & Customization**: SQLite-backed tasks, reminders, scoped memories, procedures, and artifacts; rolling history compression; customizable prompts (`CHARACTER.md`, `AGENT.native.md`, `USER.md`), runtime personas (`general`, `researcher`, `developer`, `operator`), and `skills/`.
 - **Autonomous Loops & Policy Gate**: Scheduled task/reminder execution (Fast Heartbeat), Idle Reflection, fail-closed capability policies, approval workflows (via CLI, WebUI, Discord, or Slack), and an isolated `sandbox_run` tool (needs Docker; `bash` always runs on the host and asks for approval).
@@ -121,7 +121,7 @@ To use state changes as routine triggers, list the entities in `HA_EVENT_ENTITIE
 
 ### MCP Integration
 
-- **As an MCP Client**: Copy `.mcp.json.example` to `mcp.json` (or set `ANCILLA_MCP_CONFIG`) to attach external stdio or Streamable HTTP MCP servers, or the bundled read-only plugins:
+- **As an MCP Client**: Add connectors from the WebUI's 接続 page (read-only or read-write; credentials and stdio connectors only from the Core machine), or ask in chat (`connector_propose`, approval required). They load live without a restart. You can also copy `.mcp.json.example` to `mcp.json` (or set `ANCILLA_MCP_CONFIG`) to attach external stdio or Streamable HTTP MCP servers, or the bundled read-only plugins:
   - `ancilla plugin prometheus`
   - `ancilla plugin wazuh`
 - **As an MCP Server**: Ancilla exposes `ask_ancilla` over stdio (`ancilla mcp`) and Streamable HTTP (`http://127.0.0.1:8767/mcp`) while Core is running.
@@ -144,6 +144,7 @@ ancilla routine add-template morning-brief --time 07:30  # Daily morning brief
 ancilla routine add "Weekly" --prompt "..." --weekly 18:00 --days fri
 ancilla routine stop <id>             # Stop a routine (start / delete also available)
 ancilla task list [--all]             # Open to-dos and background jobs (show <id> for details)
+ancilla drafts list                   # Drafts waiting for approval (skills, routines, host scripts; approve / reject)
 ```
 
 ## Docker Compose (Optional)
@@ -190,3 +191,4 @@ cd ../companion && npm ci && npm run build
 - [`docs/routines.md`](docs/routines.md) — Routines and the morning brief _(Japanese)_
 - [`docs/models.md`](docs/models.md) — Reference model, tool-calling requirement, and measuring a model on your machine _(Japanese)_
 - [`docs/client_api.md`](docs/client_api.md) — Client HTTP/SSE API (`/api/v1`) and WebUI reference _(Japanese)_
+- [`docs/packs.md`](docs/packs.md) — Packs (HomeLab, notes, calendar, Home Assistant) and how to add one _(Japanese)_
