@@ -174,6 +174,25 @@ def _v10_drop_skill_evolution(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS skill_promotions")
 
 
+def _v11_pages(conn: sqlite3.Connection) -> None:
+    """エージェントが書くページ（本体は workspace/pages/ のファイル）。"""
+    conn.execute(
+        """
+        CREATE TABLE pages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            slug TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            format TEXT NOT NULL,
+            path TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            run_id TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        )
+        """
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -184,6 +203,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v8_notification_attention,
     _v9_drafts,
     _v10_drop_skill_evolution,
+    _v11_pages,
 ]
 BASELINE = 1
 

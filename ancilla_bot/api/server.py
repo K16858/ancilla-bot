@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from loguru import logger
 
+from ancilla_bot import pages
 from ancilla_bot.api import settings_api, stt_client, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
@@ -157,6 +158,14 @@ def make_server(
                     from ancilla_bot.skills import drafts
 
                     self._json(200, drafts.list_drafts())
+                return
+            if u.path == "/api/v1/pages":
+                self._json(200, pages.list_pages())
+                return
+            m = re.fullmatch(r"/api/v1/pages/([^/]+)", u.path)
+            if m:
+                page = pages.get_page(unquote(m[1]))
+                self._json(200 if page else 404, page or {"error": "not found"})
                 return
             if u.path == "/api/v1/threads":
                 self._json(200, {"threads": db.list_threads()})
@@ -564,6 +573,11 @@ def make_server(
             m = re.fullmatch(r"/api/v1/approval-(rule|permit)s/(\d+)", u.path)
             if m:
                 ok = (rules.delete_rule if m[1] == "rule" else rules.delete_permit)(int(m[2]))
+                self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
+                return
+            m = re.fullmatch(r"/api/v1/pages/([^/]+)", u.path)
+            if m:
+                ok = pages.delete_page(unquote(m[1]))
                 self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
                 return
             m = re.fullmatch(r"/api/v1/timers/([^/]+)", u.path)

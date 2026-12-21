@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Unauthorized, clearToken, del, get, getToken, post, setToken, stream,
-  type Approval, type ApprovalMode, type Conn, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Permit, type Rule, type Service, type Summary,
+  type Approval, type ApprovalMode, type Conn, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Summary,
 } from "./api";
 
 type Ctx = { rev: number; now: number; logout: () => void };
@@ -564,6 +564,61 @@ function RulesView({ me, onChanged }: { me?: Me; onChanged: () => void }) {
   );
 }
 
+function PageList() {
+  const r = useGet<Page[]>("/pages");
+  return (
+    <Async r={r}>
+      {(d) => d.length === 0 ? <p>ページはありません。</p> : (
+        <table>
+          <thead><tr><th>タイトル</th><th>更新</th><th>作成者</th></tr></thead>
+          <tbody>
+            {d.map((x) => (
+              <tr key={x.slug}>
+                <td><a href={`#/pages/${encodeURIComponent(x.slug)}`}>{x.title}</a></td>
+                <td><Time at={x.updated_at.replace(" ", "T")} /></td><td>{x.created_by}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Async>
+  );
+}
+
+function PageView({ slug, me, onChanged }: { slug: string; me?: Me; onChanged: () => void }) {
+  const r = useGet<Page & { content: string }>(`/pages/${encodeURIComponent(slug)}`);
+  const [msg, setMsg] = useState<string>();
+  const remove = async (title: string) => {
+    if (!confirm(`ページ「${title}」を削除しますか？`)) return;
+    try {
+      await del(`/pages/${encodeURIComponent(slug)}`);
+      onChanged();
+      location.hash = "#/pages";
+    } catch (e) {
+      setMsg(String((e as Error).message));
+    }
+  };
+  return (
+    <>
+      <p><a href="#/pages">← ページ一覧</a></p>
+      {msg && <p role="alert" className="err">{msg}</p>}
+      <Async r={r}>
+        {(d) => (
+          <>
+            <h2>{d.title}</h2>
+            <p className="dim">更新 <Time at={d.updated_at.replace(" ", "T")} />・作成者 {d.created_by}
+              {me?.role === "operate" && <> <button type="button" onClick={() => void remove(d.title)}>削除</button></>}
+            </p>
+            {d.format === "html"
+              ? <iframe className="page-frame" title={d.title} sandbox="" srcDoc={d.content} />
+              : /* ponytail: plain text for now; add a markdown renderer later if wanted */ <pre className="wrap">{d.content}</pre>}
+          </>
+        )}
+      </Async>
+    </>
+  );
+}
+
 // ---- 枠 ----
 
 function Login({ onLogin }: { onLogin: () => void }) {
@@ -594,7 +649,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-const NAV: [string, string][] = [["", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"]];
+const NAV: [string, string][] = [["", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
@@ -646,6 +701,7 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "nodes") view = <Nodes />;
   else if (kind === "approvals") view = <Approvals me={me} onResult={() => setRev((x) => x + 1)} />;
   else if (kind === "rules") view = <RulesView me={me} onChanged={() => setRev((x) => x + 1)} />;
+  else if (kind === "pages") view = id ? <PageView slug={id} me={me} onChanged={() => setRev((x) => x + 1)} /> : <PageList />;
   else if (kind === "homelab") view = <Overview />;
   else view = <Features />;
   const title = NAV.find(([k]) => k === kind)?.[1] ?? "機能";

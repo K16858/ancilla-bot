@@ -32,6 +32,8 @@ ancilla api token list
 | `GET /api/v1/approvals` | 承認待ち。`run_id` `tool` `args` `description`（操作・対象・引数・期限）`created_at` `expires_at`（TTL=`ANCILLA_APPROVAL_TTL_HOURS`）`source`（依頼元）`effect`（ツールの影響の種類）`remember_options`（承認時に選べる記憶。`task` = 「この仕事（会話）の間は許可」は external_write かつ標準モードのときだけ、`always` = 「今後このツールは許可」は privileged と `homelab_run_action` 以外。承認の POST に `{"remember": ...}` で渡す） |
 | `GET /api/v1/approval-rules` | 承認の常設ルールとスコープ付き許可（role: read。作成・削除は operate）。`{"rules": [{id, target, verdict, note, created_by, created_at}], "permits": [{id, target, scope, expires_at, created_at}]}`。`target` はツール名（完全一致）か `effect:<effect>`、`verdict` は `allow` / `ask` / `deny`。permits は期限内のものだけ。同梱ルール（`created_by: bundled`）も消せる |
 | `GET /api/v1/drafts` | 承認待ちの下書き（role: read）。外部の内容を読んだ Run が書いた skill とルーチンは、利用者が承認するまで使われない。`{"skills": [{name, sha256, created_at, run_id, preview}], "routines": [ルーチン（draft=true）]}`。skill は今のファイルが下書きの内容と一致するものだけ載る |
+| `GET /api/v1/pages` | エージェントが書いたページの一覧（role: read）。更新が新しい順の `[{slug, title, format, path, created_by, run_id, created_at, updated_at}]`。`format` は `markdown` / `html`。本体は workspace の `pages/<slug>.md|html` |
+| `GET /api/v1/pages/{slug}` | ページ 1 件。一覧の行に本文 `content` を足したもの。行かファイルが無ければ 404。HTML は利用者の画面では `sandbox` 付きの iframe に入れ、アプリの DOM には入れない |
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |
 | `GET /api/v1/timers`, `/timers/{id}` | 秒精度タイマー一覧（`?all=1` で終了済み含む）と `server_now` |
 | `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得）。各行に `delivery`（`now` = すぐ届ける / `digest` = 朝のまとめに回す / `silent` = 黙る）と `reason`（その理由の短い文）、`digested_at` `feedback`（`less` / `more` / null）がある。`digest` と `silent` も記録されるので、UI は目立たない場所に出してよい |
@@ -66,6 +68,8 @@ ancilla api token list
 `POST /api/v1/voice/tts` — `{"text": "..."}` → `audio/wav` バイナリ（`TTS_BASE_URL` 未設定時は 503、上流エラー時 502）。
 
 `POST /api/v1/notifications/{id}/feedback`（operate） — `{"value": "less" | "more"}` → 200 `{"ok": true}`。`value` が不正なら 400、存在しない通知 ID は 404。`less` を付けると、同じ種類（`source` と `category` の組）の通知は以後 90 日間まとめ（`digest`）に回る（急ぎ・タイマー・リマインダーを除く）。`more` は、その種類の `less` を取り消す。同じ種類の反応は最新の 1 件だけが有効。監査ログ（`notifications`）に残る。
+
+`DELETE /api/v1/pages/{slug}`（operate） — ページを消す。ファイルは workspace の `.trash/` へ移し、行を削除する。無ければ 404。監査ログ（`pages`）に残る。ページはエージェント（ルーチン含む）が `page_publish` で書く（同じ slug は上書き更新）。
 
 `POST /api/v1/drafts/skills/{name}/approve` / `.../reject`、`POST /api/v1/drafts/routines/{id}/approve` / `.../reject`（operate） — 下書きの承認と却下。skill の承認は今のファイルの sha256 を承認済みとして記録する（承認は内容の hash で持つので、承認後にエージェントが書き換えると、外部を読んだ Run なら再び下書きに戻る）。却下は skill のディレクトリを workspace の `.trash/` へ移し、ルーチンは削除する。承認待ちでなければ 404、下書きのあとファイルが書き換わっていれば 409。承認・却下は利用者だけができ（ツールからは不可）、監査ログ（`drafts`）に残る。CLI は `ancilla drafts` / `ancilla drafts approve|reject skill <name>` / `... routine <id>`。外部を読んでいない Run が書いた skill とルーチンは、これまでどおりすぐ有効になる。
 

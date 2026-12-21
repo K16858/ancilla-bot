@@ -267,3 +267,44 @@ register(ToolSpec(
     "local_read", "memory",
     set_persona,
 ))
+
+
+def page_publish(slug: str, title: str, content: str, format: str = "markdown", **kwargs: Any) -> str:
+    from ancilla_bot import pages  # 循環 import を避けて遅延
+
+    return pages.publish(slug=slug, title=title, content=content, format=format)
+
+
+def page_list(**kwargs: Any) -> str:
+    from ancilla_bot import pages
+
+    return pages.tool_page_list()
+
+
+register(ToolSpec(
+    "page_publish",
+    "Publish or update a page the user will come back to (trackers, plans, comparison tables). "
+    "It is shown read-only in the WebUI. Same slug = update in place; routines must update their existing slug "
+    "instead of making new pages. format: markdown (default, shown as plain text) or html (sandboxed, no scripts). "
+    "Max 200 KB.",
+    _schema(
+        {
+            "slug": {"type": "string", "description": "a-z, 0-9, hyphen; up to 64 chars"},
+            "title": {"type": "string", "description": "Page title"},
+            "content": {"type": "string", "description": "Full page content"},
+            "format": {"type": "string", "enum": ["markdown", "html"], "description": "Default markdown"},
+        },
+        required=["slug", "title", "content"],
+    ),
+    "local_write", "workspace",
+    page_publish,
+))
+
+
+register(ToolSpec(
+    "page_list",
+    "List published pages (slug, title, updated_at).",
+    _schema({}),
+    "local_read", "workspace",
+    page_list,
+))
