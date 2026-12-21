@@ -15,6 +15,7 @@ dependencies = [
     "mcp>=2",
     "psutil",
     "pydantic",
+    "python-dateutil",
     "python-dotenv",
     "pyyaml",
     "slack-bolt",
