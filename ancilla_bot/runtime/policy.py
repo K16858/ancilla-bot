@@ -76,7 +76,7 @@ def _persona_switch_loosens(args: dict[str, Any] | None) -> bool:
 
 # ponytail: agent 発の Run では allow ルールを無視する。routine / job は agent 所有のものも含めて
 # 適格扱い（run_source では持ち主を区別できない）。持ち主が分かれたら agent 所有を外す。
-_AGENT_INITIATED = frozenset({"heartbeat", "idle_reflection", "proactive", "event"})
+_AGENT_INITIATED = frozenset({"heartbeat", "idle_reflection", "event"})
 
 
 def _allow_rule_eligible(effect: str) -> bool:

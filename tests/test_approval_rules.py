@@ -85,7 +85,7 @@ def test_allow_rule_eligibility(monkeypatch):
         assert decide("demo__x").verdict == ALLOW
     with run("job", task=1):
         assert decide("demo__x").verdict == ALLOW
-    for src in ("heartbeat", "idle_reflection", "proactive", "event"):
+    for src in ("heartbeat", "idle_reflection", "event"):
         with run(src):
             assert decide("demo__x").verdict == DENY
     with run(external=True):

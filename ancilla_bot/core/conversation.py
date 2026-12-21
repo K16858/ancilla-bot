@@ -204,8 +204,6 @@ def handle_chat(
     max_chars = _max_history_chars()
 
     STATE.last_user_input_time = time.time()
-    if (message or "").strip():
-        STATE.user_has_interacted = True
 
     if not (message or "").strip() and not images:
         return ChatReply("メッセージが空です。")

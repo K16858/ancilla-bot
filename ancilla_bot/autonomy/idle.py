@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from datetime import datetime, timedelta
@@ -24,6 +25,9 @@ from ancilla_bot.memory.conversation_store import load_active_history
 
 # Idle Reflection 設定（環境変数で上書き可）
 IDLE_POLL_SEC: Final[int] = 60  # アイドル監視のポーリング間隔（秒）
+_STARTED = time.time()  # 最初の idle では「前回」がないので起動時刻を基準にする（再起動で全ファイルが並ばない）
+_SKIP_DIRS = frozenset({"sandbox", "pages", "skills"})
+_SCAN_LIMIT = 2000
 
 
 def idle_threshold_sec() -> int:
@@ -136,6 +140,31 @@ def _goal_lines() -> list[str]:
     return lines
 
 
+def _new_file_lines() -> list[str]:
+    from ancilla_bot.cli.paths import get_workspace
+
+    since = STATE.last_idle_reflection_time or _STARTED
+    root = get_workspace()
+    found: list[str] = []
+    seen = 0
+    # ponytail: 走査は2000エントリで打ち切る。巨大な作業場では新しいファイルを見落とすことがある。上限を上げるか差分監視にする
+    for dirpath, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and not (dirpath == str(root) and d in _SKIP_DIRS)]
+        for name in files:
+            seen += 1
+            if seen > _SCAN_LIMIT:
+                return found
+            if name.startswith("."):
+                continue
+            p = os.path.join(dirpath, name)
+            try:
+                if os.path.getmtime(p) > since:
+                    found.append("  " + os.path.relpath(p, root).replace("\\", "/"))
+            except OSError:
+                continue
+    return found
+
+
 def _safe(fn) -> list[str]:
     try:
         return fn()
@@ -152,6 +181,7 @@ def _build_commitments_block() -> str:
         ("Routines needing attention (last run failed/late, or drafts awaiting user approval)", _cap(_safe(_routine_lines))),
         (f"Topic threads active in the last {_THREAD_DAYS} days", _cap(_safe(_thread_lines))),
         (f"Goals due within {_DEADLINE_DAYS} days or overdue", _cap(_safe(_goal_lines))),
+        ("New files in the workspace since the last idle reflection", _cap(_safe(_new_file_lines))),
     ]
     return "\n\n".join(f"[{title}]:\n{body}" for title, body in sections if body.strip())
 

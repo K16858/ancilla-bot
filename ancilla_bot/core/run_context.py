@@ -27,7 +27,7 @@ def has_read_external() -> bool:
     return read_external.get()
 
 
-_AUTONOMOUS = frozenset({"idle_reflection", "heartbeat", "proactive", "event", "routine", "job"})
+_AUTONOMOUS = frozenset({"idle_reflection", "heartbeat", "event", "routine", "job"})
 
 
 def is_autonomous() -> bool:
@@ -36,7 +36,7 @@ def is_autonomous() -> bool:
 
 def current_source() -> str:
     src = run_source.get()
-    if src in ("idle_reflection", "proactive"):
+    if src == "idle_reflection":
         return "idle"
     if src in ("heartbeat", "event", "routine", "job"):
         return "scheduler"

@@ -58,7 +58,6 @@ SETTINGS: tuple[Setting, ...] = (
     _s("ANCILLA_IDLE_THRESHOLD_MIN", int, 30, "agent", "最終入力からこの分数で idle reflection を発動", "live"),
     _s("ANCILLA_IDLE_COOLDOWN_MIN", int, 60, "agent", "idle reflection の最小間隔（分）", "live"),
     _s("ANCILLA_IDLE_MAX_TOOL_TURNS", int, 8, "agent", "idle reflection 1 回あたりの最大ツール呼び出しターン数", "live"),
-    _s("ANCILLA_PROACTIVE_MAX_PER_HOUR", int, 2, "agent", "Proactive Engine の 1 時間あたりの介入上限", "live"),
     _s("ANCILLA_APPROVAL_MODE", str, "standard", "agent", "承認モード: careful（慎重）| standard（標準）| auto（おまかせ）", "live"),
     _s("ANCILLA_APPROVAL_TTL_HOURS", float, 24.0, "agent", "承認待ちの有効期限（時間）", "live"),
     _s("ANCILLA_FIRST_REPLY_SEC", float, 50.0, "agent", "最初の返答を待つ秒数（下限 5）。超えても処理は続く", "live"),
@@ -92,7 +91,6 @@ SETTINGS: tuple[Setting, ...] = (
     _s("ANCILLA_SKILLS_DIR", str, "skills", "paths", "同梱スキルを置くディレクトリ", "locked"),
     _s("ANCILLA_PERSONAS_DIR", str, "personas", "paths", "ペルソナを置くディレクトリ", "locked"),
     _s("ANCILLA_ACTIVE_PERSONA_PATH", str, None, "paths", "有効なペルソナ名の保存先（省略時は <ROOT>/data/active_persona.txt）", "locked"),
-    _s("ANCILLA_PROACTIVE_RULES_PATH", str, "data/proactive_rules.yaml", "paths", "Proactive ルールファイルのパス", "locked"),
     _s("ANCILLA_WEBUI_DIR", str, None, "paths", "WebUI のビルド成果物（省略時は <ROOT>/webui/dist）", "locked"),
     _s("ANCILLA_COMPANION_DIR", str, None, "paths", "Companion のビルド成果物（省略時は <ROOT>/companion/dist）", "locked"),
     # server

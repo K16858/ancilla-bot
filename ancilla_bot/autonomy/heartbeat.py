@@ -1,16 +1,13 @@
-"""Fast ハートビートと proactive 実行。"""
+"""Fast ハートビート。"""
 
 from __future__ import annotations
 
 import threading
 from datetime import datetime
-from pathlib import Path
 from typing import Any, Final
 
 from loguru import logger
 
-from ancilla_bot import settings
-from ancilla_bot.ambient.aggregator import collect_context_snapshot
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
 from ancilla_bot.core import events
 from ancilla_bot.core.execution import AgentRuntime
@@ -138,57 +135,6 @@ def _build_agent_wakeup_message(wakeups: list) -> str:
     return "\n".join(parts)
 
 
-def _load_proactive_rules() -> list[dict[str, Any]]:
-    import yaml
-
-    path = Path(settings.get("ANCILLA_PROACTIVE_RULES_PATH"))
-    if not path.exists():
-        return []
-    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    rules = data.get("rules") or []
-    return [r for r in rules if isinstance(r, dict)]
-
-
-def _maybe_run_proactive(snapshot: dict[str, Any], runtime: AgentRuntime) -> None:
-    from ancilla_bot.personal_model import load as load_personal_model
-    from ancilla_bot.proactive import can_interrupt, evaluate, note_interrupt
-
-    rules = _load_proactive_rules()
-    if not rules or not STATE.user_has_interacted:
-        return
-    last_interaction = (
-        datetime.fromtimestamp(STATE.last_user_input_time)
-        if STATE.last_user_input_time > 0
-        else datetime.now()
-    )
-    action = evaluate(snapshot, load_personal_model(), rules, last_interaction)
-    if action is None or not can_interrupt(action, STATE.last_proactive_dt):
-        return
-    if not runtime.try_begin("autonomous"):
-        return
-    note_interrupt()
-    try:
-        pseudo = f"[SYSTEM_EVENT:PROACTIVE:{action.trigger}] {action.content}"
-        history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
-        response, _emotion = run_agent_loop_with_tools(
-            pseudo, history, on_turn=None, source="proactive"
-        )
-        if response.strip():
-            append_notification(
-                response.strip(),
-                source="system",
-                level="info",
-                detail=f"proactive={action.trigger}",
-            )
-        # SYSTEM_EVENT 往復は共有履歴/overflow に残さない
-        STATE.last_proactive_dt = datetime.now()
-        logger.info("proactive action triggered: {}", action.trigger)
-    except Exception as e:
-        logger.warning("proactive run failed: {}", e)
-    finally:
-        runtime.end()
-
-
 def _idle_wait(stop: threading.Event, since: int) -> None:
     """次の予定（未来のもの）が近ければ、それに合わせて早く起きる。"""
     events.wait_next(stop, lambda: next_future_due(datetime.now()), HEARTBEAT_INTERVAL_SEC, since=since, label="heartbeat")
@@ -205,15 +151,6 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
             STATE.last_heartbeat_date = today
 
             if not date_changed and not has_due_work(at=now):
-                snapshot = collect_context_snapshot(STATE.last_user_input_time)
-                if snapshot:
-                    logger.debug("ambient snapshot keys={}", list(snapshot.keys()))
-                    threading.Thread(
-                        target=_maybe_run_proactive,
-                        args=(snapshot, runtime),
-                        daemon=True,
-                        name="proactive",
-                    ).start()
                 _idle_wait(stop, gen)
                 continue
             tasks = heartbeat_retry.actionable(get_due_tasks(at=now))
