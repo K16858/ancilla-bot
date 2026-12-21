@@ -8,7 +8,7 @@ from ancilla_bot import pages
 from ancilla_bot.api import server
 from ancilla_bot.core.run_context import run_source, run_task_id
 from ancilla_bot.heartbeat import db
-from ancilla_bot.homelab import store
+from ancilla_bot.api import tokens
 from ancilla_bot.runtime.capability import effect_for
 from ancilla_bot.runtime.policy import ALLOW, decide
 from ancilla_bot.tools.defs.workspace import page_publish
@@ -30,7 +30,7 @@ def api():
 
 
 def H(role):
-    return {"Authorization": "Bearer " + store.create_api_token(f"t-{role}", role)}
+    return {"Authorization": "Bearer " + tokens.create_api_token(f"t-{role}", role)}
 
 
 def test_slug_validation_and_traversal(ws):

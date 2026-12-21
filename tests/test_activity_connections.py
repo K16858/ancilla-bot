@@ -7,6 +7,7 @@ import pytest
 from ancilla_bot import settings
 from ancilla_bot.api import server
 from ancilla_bot.heartbeat import db
+from ancilla_bot.api import tokens
 from ancilla_bot.homelab import store
 from ancilla_bot.mcp.config import load_mcp_config
 
@@ -16,7 +17,7 @@ def api():
     srv = server.make_server("127.0.0.1", 0, lambda m, i, **kw: "x")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
-    h = lambda n, role: {"Authorization": f"Bearer {store.create_api_token(n, role)}"}  # noqa: E731
+    h = lambda n, role: {"Authorization": f"Bearer {tokens.create_api_token(n, role)}"}  # noqa: E731
     yield base, h("reader", "read"), h("op", "operate")
     srv.shutdown()
     srv.server_close()
@@ -105,7 +106,7 @@ def test_connections_list_hides_secrets(api, mcp_file):
 
 def test_token_revoke(api):
     base, _, o = api
-    store.create_api_token("other", "read")
+    tokens.create_api_token("other", "read")
     assert httpx.delete(base + "/api/v1/connections/tokens/op", headers=o).status_code == 409
     assert httpx.delete(base + "/api/v1/connections/tokens/other", headers=o).status_code == 200
     assert httpx.delete(base + "/api/v1/connections/tokens/other", headers=o).status_code == 404

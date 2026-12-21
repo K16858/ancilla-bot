@@ -7,7 +7,7 @@ import pytest
 from ancilla_bot.api import server
 from ancilla_bot.core.run_context import mark_read_external, read_external, run_source, run_task_id
 from ancilla_bot.heartbeat import db
-from ancilla_bot.homelab import store
+from ancilla_bot.api import tokens
 from ancilla_bot.runtime import rules
 from ancilla_bot.runtime.policy import ALLOW, DENY, REQUIRE_APPROVAL, decide
 
@@ -171,7 +171,7 @@ def api():
 
 
 def H(role="operate"):
-    return {"Authorization": "Bearer " + store.create_api_token(f"t-{role}", role)}
+    return {"Authorization": "Bearer " + tokens.create_api_token(f"t-{role}", role)}
 
 
 def _audit():

@@ -11,7 +11,7 @@ from ancilla_bot.api import server
 from ancilla_bot.autonomy import idle
 from ancilla_bot.cli.paths import get_workspace
 from ancilla_bot.heartbeat import db
-from ancilla_bot.homelab import store
+from ancilla_bot.api import tokens
 from ancilla_bot.memory.core import build_core_memory
 from ancilla_bot.memory.router import MemoryContext, retrieve_context
 from ancilla_bot.personal_model import load as load_personal_model
@@ -93,7 +93,7 @@ def api():
     srv = server.make_server("127.0.0.1", 0, lambda m, i, **kw: "x")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
-    h = lambda role: {"Authorization": f"Bearer {store.create_api_token(role, role)}"}  # noqa: E731
+    h = lambda role: {"Authorization": f"Bearer {tokens.create_api_token(role, role)}"}  # noqa: E731
     yield base, h("read"), h("operate")
     srv.shutdown()
     srv.server_close()

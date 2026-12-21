@@ -7,7 +7,7 @@ import pytest
 from ancilla_bot.api import server
 from ancilla_bot.autonomy import routines
 from ancilla_bot.heartbeat import db
-from ancilla_bot.homelab import store
+from ancilla_bot.api import tokens
 
 DAILY = {"kind": "daily", "time": "08:00"}
 
@@ -17,7 +17,7 @@ def api():
     srv = server.make_server("127.0.0.1", 0, lambda m, i, **kw: "x")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_address[1]}"
-    h = lambda role: {"Authorization": f"Bearer {store.create_api_token(role, role)}"}  # noqa: E731
+    h = lambda role: {"Authorization": f"Bearer {tokens.create_api_token(role, role)}"}  # noqa: E731
     yield base, h("read"), h("operate")
     srv.shutdown()
     srv.server_close()

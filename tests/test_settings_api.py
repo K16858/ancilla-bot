@@ -6,7 +6,7 @@ import pytest
 
 from ancilla_bot.api import server, settings_api
 from ancilla_bot.cli import envfile
-from ancilla_bot.homelab import store
+from ancilla_bot.api import tokens
 
 LIVE = "OLLAMA_MODEL"
 LIVE_INT = "LLM_MAX_TOKENS"
@@ -107,8 +107,8 @@ def api():
 
 
 def test_http_roles_and_round_trip(api):
-    r = {"Authorization": "Bearer " + store.create_api_token("r", "read")}
-    o = {"Authorization": "Bearer " + store.create_api_token("o", "operate")}
+    r = {"Authorization": "Bearer " + tokens.create_api_token("r", "read")}
+    o = {"Authorization": "Bearer " + tokens.create_api_token("o", "operate")}
     url = f"{api}/api/v1/settings"
     assert httpx.get(url).status_code == 401
     assert httpx.get(url, headers=r).status_code == 403

@@ -11,6 +11,7 @@ from typing import Any
 from ancilla_bot import settings
 from ancilla_bot.cli import envfile
 from ancilla_bot.heartbeat.db import append_audit_log
+from ancilla_bot.api import tokens
 from ancilla_bot.homelab import channel, store
 
 _lock = threading.Lock()
@@ -41,7 +42,7 @@ def list_connections(operate: bool) -> tuple[int, dict]:
         "nodes": [{k: v for k, v in n.items() if k != "token_hash"} for n in store.list_nodes()],
     }
     if operate:
-        out["tokens"] = [t for t in store.list_api_tokens() if not t["revoked_at"]]  # ハッシュ列は元々返さない
+        out["tokens"] = [t for t in tokens.list_api_tokens() if not t["revoked_at"]]  # ハッシュ列は元々返さない
     return 200, out
 
 
@@ -77,7 +78,7 @@ def revoke_node(host_id: str) -> tuple[int, dict]:
 def revoke_token(name: str, current: str) -> tuple[int, dict]:
     if name == current:
         return 409, {"error": "今使っているトークンは消せません（締め出されます）"}
-    if not store.revoke_api_token(name):
+    if not tokens.revoke_api_token(name):
         return 404, {"error": "token not found"}
     append_audit_log("connections", f"revoke token {name}")
     return 200, {"ok": True}

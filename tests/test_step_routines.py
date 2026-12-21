@@ -14,7 +14,7 @@ from ancilla_bot.cli.main import main
 from ancilla_bot.core import events
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.heartbeat import db
-from ancilla_bot.homelab import store
+from ancilla_bot.api import tokens
 from ancilla_bot.notifications.store import list_notifications
 from ancilla_bot.skills import drafts
 
@@ -214,7 +214,7 @@ def api():
 
 
 def H(role):
-    return {"Authorization": "Bearer " + store.create_api_token(f"t-{role}", role)}
+    return {"Authorization": "Bearer " + tokens.create_api_token(f"t-{role}", role)}
 
 
 def test_drafts_api(api, env):

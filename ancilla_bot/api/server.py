@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from loguru import logger
 
 from ancilla_bot import pages
-from ancilla_bot.api import activity_api, connections_api, inbox_api, settings_api, stt_client, tts_client, v1, webui
+from ancilla_bot.api import activity_api, connections_api, inbox_api, settings_api, stt_client, tokens, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
@@ -20,7 +20,7 @@ from ancilla_bot.core.conversation import TEXT_CHANNELS
 from ancilla_bot.core.conversation import UnknownThread
 from ancilla_bot.core.execution import ConversationBusy, get_runtime
 from ancilla_bot.heartbeat import db
-from ancilla_bot.homelab import events, incidents, store
+from ancilla_bot.homelab import events, incidents
 from ancilla_bot.notifications import store as notif_store
 from ancilla_bot.runtime import approval, rules
 from ancilla_bot.runtime.capability import effect_for
@@ -78,7 +78,7 @@ def make_server(
         def _authorized(self, need: str) -> bool:
             """Bearer トークンを検証し、足りなければ 401 / 403 を返して False。"""
             auth = self.headers.get("Authorization", "")
-            info = store.verify_api_token_info(auth[7:].strip()) if auth[:7].lower() == "bearer " else None
+            info = tokens.verify_api_token_info(auth[7:].strip()) if auth[:7].lower() == "bearer " else None
             role = info[1] if info else None
             self._token_name = info[0] if info else ""
             self._role = role
@@ -146,7 +146,7 @@ def make_server(
             q = dict(parse_qsl(u.query))
             if u.path == "/api/v1/me":
                 auth = self.headers.get("Authorization", "")
-                self._json(200, {"name": self._token_name, "role": store.verify_api_token(auth[7:].strip()), "approval_mode": approval_mode()})
+                self._json(200, {"name": self._token_name, "role": tokens.verify_api_token(auth[7:].strip()), "approval_mode": approval_mode()})
                 return
             if u.path == "/api/v1/stream":
                 self._stream(q)

@@ -13,7 +13,7 @@ from loguru import logger
 from ancilla_bot import discord_bot, settings
 from ancilla_bot.api import server
 from ancilla_bot.heartbeat import db, migrations
-from ancilla_bot.homelab import store as hstore
+from ancilla_bot.api import tokens
 from ancilla_bot.notifications import attention, store
 from ancilla_bot.notifications.store import append_notification, append_report
 from ancilla_bot.runtime.approval import approval_request_message
@@ -350,7 +350,7 @@ def H(t):
 
 
 def test_feedback_api(api):
-    op, rd = hstore.create_api_token("op", "operate"), hstore.create_api_token("rd", "read")
+    op, rd = tokens.create_api_token("op", "operate"), tokens.create_api_token("rd", "read")
     nid = append_notification("a", source="job", category="task")
     url = f"{api}/api/v1/notifications/{nid}/feedback"
     assert httpx.post(url, json={"value": "less"}).status_code == 401

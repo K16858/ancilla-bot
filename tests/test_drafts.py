@@ -10,7 +10,7 @@ from ancilla_bot.autonomy import routines
 from ancilla_bot.cli.main import main
 from ancilla_bot.core.run_context import current_run_id, read_external
 from ancilla_bot.heartbeat import db
-from ancilla_bot.homelab import store
+from ancilla_bot.api import tokens
 from ancilla_bot.notifications import store as notif
 from ancilla_bot.skills import drafts
 from ancilla_bot.skills.loader import format_skills_catalog, list_skills, read_skill
@@ -143,7 +143,7 @@ def api():
 
 
 def H(role):
-    return {"Authorization": "Bearer " + store.create_api_token(f"t-{role}", role)}
+    return {"Authorization": "Bearer " + tokens.create_api_token(f"t-{role}", role)}
 
 
 def test_api(api, tainted):
