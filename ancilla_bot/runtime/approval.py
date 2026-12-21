@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import quote
 
-from ancilla_bot import settings
+from ancilla_bot import packs, settings
 from ancilla_bot.heartbeat.db import (
     create_pending_approval,
     get_agent_run,
@@ -25,25 +25,8 @@ _APPROVE_RE = re.compile(r"^\s*(?:/)?approve\s+(\S+)\s*$", re.IGNORECASE)
 _REJECT_RE = re.compile(r"^\s*(?:/)?reject\s+(\S+)\s*$", re.IGNORECASE)
 
 
-def _homelab_detail(args: dict[str, Any], created: datetime | None = None) -> str:
-    """homelab_run_action の承認文: 操作・対象・引数・期限を明示する。"""
-    from ancilla_bot.homelab import actions, operations
-
-    ttl = settings.get("ANCILLA_APPROVAL_TTL_HOURS")
-    until = ((created or datetime.now()) + timedelta(hours=ttl)).strftime("%Y-%m-%d %H:%M")
-    try:
-        r = actions.resolve(args.get("action"), args.get("target"), {"lines": args.get("lines")})
-        where, extra = f"{r.target} ({r.kind}: {r.unit} @ {r.host_id})", r.args
-    except actions.ActionError as e:
-        where, extra = f"{args.get('target')} (宣言を確認できません: {e})", {}
-    return (
-        f"操作: {args.get('action')}\n対象: {where}\n引数: {extra or '(なし)'}\n"
-        f"承認の期限: {until} まで（承認後に Node へ送る命令は {operations.COMMAND_TTL_SEC} 秒で失効）\n"
-    )
-
-
 def approval_request_message(run_id: str, tool_name: str, args: dict[str, Any]) -> str:
-    detail = _homelab_detail(args) if tool_name == "homelab_run_action" else ""
+    detail = packs.approval_detail(tool_name, args)
     return (
         f"承認が必要です (run_id={run_id})\n"
         f"tool: {tool_name}\n"
@@ -127,12 +110,12 @@ def list_pending() -> list[dict[str, Any]]:
     for p in list_pending_approvals():
         args = json.loads(p.pop("args_json") or "{}")
         created = datetime.strptime(str(p["created_at"]), "%Y-%m-%d %H:%M:%S")
-        detail = _homelab_detail(args, created) if p["tool_name"] == "homelab_run_action" else ""
+        detail = packs.approval_detail(p["tool_name"], args, created)
         effect = effect_for(p["tool_name"])
         remember = []
         if effect == "external_write" and approval_mode() == "standard":  # 許可（permit）が効くのはここだけ
             remember.append("task")
-        if effect != "privileged" and p["tool_name"] != "homelab_run_action":  # homelab は allow ルールが効かない
+        if effect != "privileged" and p["tool_name"] not in packs.args_tools():  # 引数判定ツールは allow ルールが効かない
             remember.append("always")
         out.append({
             "run_id": p["run_id"], "tool": p["tool_name"], "args": args, "description": detail,

@@ -10,7 +10,7 @@ from typing import Any
 
 from loguru import logger
 
-from ancilla_bot import settings
+from ancilla_bot import packs, settings
 from ancilla_bot.api.server import run_server
 from ancilla_bot.autonomy.heartbeat import fast_heartbeat_loop
 from ancilla_bot.autonomy.idle import idle_cooldown_sec, idle_reflection_loop, idle_threshold_sec
@@ -29,10 +29,6 @@ from ancilla_bot.memory.conversation_store import load_active_history, save_acti
 # 再開しない出所。routine/heartbeat は期限のまま残り次の周期でやり直す。job は実行役が続きから再開する。
 # event（homelab の診断）は中断されると自分で待ち行列に戻る。
 _NO_RESUME_SOURCES = frozenset({"routine", "job", "heartbeat", "event"})
-
-
-def record_incident_event(incident_id: str, reopened: bool) -> None:
-    events.emit("homelab.incident", source="homelab", subject=incident_id, payload={"reopened": reopened})
 
 
 def _resumable(run: dict[str, Any] | None) -> bool:
@@ -76,16 +72,11 @@ def run_core(args: argparse.Namespace) -> None:
             runtime.end()
 
     runtime.set_resume_handler(_resume_suspended)
-    from ancilla_bot.homelab.channel import node_bind, run_node_server
-
     api_host = api_bind_host()
     api_port = api_bind_port()
-    node_host, node_port, node_ssl = node_bind()
     bind_hosts = {  # API は /api/v1 のトークン認証があるのでガード対象外
         "MCP_HTTP": settings.get("ANCILLA_MCP_HTTP_HOST"),
-    }
-    if node_ssl is None:  # TLS なしの平文 ws はループバック外なら ANCILLA_INSECURE_BIND=1 が必要
-        bind_hosts["NODE"] = node_host
+    } | packs.bind_hosts()
     check_bind_hosts(bind_hosts)
     if api_host.strip().strip("[]").lower() not in ("localhost", "127.0.0.1", "::1"):
         logger.info("API をループバック外 ({}) で待ち受けます。/api/v1 と非ループバックからの操作にはトークンが必要です", api_host)
@@ -121,24 +112,7 @@ def run_core(args: argparse.Namespace) -> None:
         name="api",
     )
     api_thread.start()
-    from ancilla_bot.homelab import channel as node_channel
-    from ancilla_bot.homelab import status as homelab_status
-
-    from ancilla_bot.homelab import events as homelab_events
-    from ancilla_bot.homelab import incidents as homelab_incidents
-
-    node_channel.set_telemetry_handler(homelab_status.on_telemetry)
-    homelab_events.subscribe(homelab_incidents.handle)
-    from ancilla_bot.homelab import diagnose as homelab_diagnose
-
-    homelab_incidents.subscribe_created(record_incident_event)
-    homelab_incidents.subscribe_created(homelab_diagnose.enqueue)
-    homelab_diagnose.start_worker()
-    from ancilla_bot.homelab import autoheal as homelab_autoheal
-
-    homelab_incidents.subscribe_created(homelab_autoheal.enqueue)
-    homelab_autoheal.start_worker()
-    threading.Thread(target=homelab_status.run_health_loop, daemon=True, name="homelab-health").start()
+    packs.start_services(runtime, stop)  # HomeLab の Node サーバ・ヘルスループ・診断など
     from ancilla_bot.assistant import timers as assistant_timers
 
     assistant_timers.start_timer_watcher()
@@ -159,10 +133,6 @@ def run_core(args: argparse.Namespace) -> None:
         name="mcp-http",
     )
     mcp_http_thread.start()
-
-    threading.Thread(
-        target=run_node_server, args=(node_host, node_port, node_ssl), daemon=True, name="node"
-    ).start()
 
     fast_thread = threading.Thread(
         target=fast_heartbeat_loop,

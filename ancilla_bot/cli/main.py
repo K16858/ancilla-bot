@@ -10,7 +10,7 @@ import sys
 
 import httpx
 
-from ancilla_bot import settings
+from ancilla_bot import packs, settings
 from ancilla_bot.core.agent_loop import is_exit_command
 from ancilla_bot.core.daemon import run_core
 from ancilla_bot.core.resume_prompt import _clip
@@ -232,31 +232,7 @@ def main() -> int:
     use_p = persona_sub.add_parser("use", help="活性 Persona を切替")
     use_p.add_argument("name", help="Persona 名")
 
-    homelab_parser = subparsers.add_parser("homelab", help="HomeLab Inventory の照会・検証")
-    homelab_sub = homelab_parser.add_subparsers(dest="homelab_command", required=True)
-    homelab_sub.add_parser("hosts", help="Host 一覧")
-    hs_p = homelab_sub.add_parser("services", help="Service 一覧")
-    hs_p.add_argument("--host", default="", help="Host ID で絞り込み")
-    hi_p = homelab_sub.add_parser("inspect", help="Host / Service の詳細と影響範囲")
-    hi_p.add_argument("id", help="Host ID または Service ID")
-    homelab_sub.add_parser("check", help="homelab.yaml の検証のみ")
-    nt_p = homelab_sub.add_parser("node-token", help="Node 用トークンを発行（1 回だけ表示）")
-    nt_p.add_argument("host", help="Host ID（node: true のもの）")
-    nr_p = homelab_sub.add_parser("node-revoke", help="Node のトークンを失効（接続中なら切断）")
-    nr_p.add_argument("host", help="Host ID")
-    homelab_sub.add_parser("nodes", help="登録済み Node と接続状態")
-    st_p = homelab_sub.add_parser("status", help="Host / Service の観測状態")
-    st_p.add_argument("id", nargs="?", default="", help="Host ID または Service ID（省略で全体）")
-    ev_p = homelab_sub.add_parser("events", help="確定した状態変化 Event")
-    ev_p.add_argument("--subject", default="", help="Host ID または Service ID")
-    in_p = homelab_sub.add_parser("incidents", help="Incident 一覧（既定は未解決）")
-    in_p.add_argument("--all", action="store_true", help="解決済みも含める")
-    homelab_sub.add_parser("diagnose", help="Incident を再診断する（同期実行）").add_argument("id", help="例: INC-000001")
-    homelab_sub.add_parser("autoheal", help="自動再起動の停止スイッチ").add_argument(
-        "switch", choices=["on", "off", "status"], help="off で auto 宣言のサービスも含め、すべての自動再起動を止める")
-    for name, h in (("incident", "Incident の詳細"), ("ack", "Incident を確認済みにする"),
-                    ("resolve", "Incident を手動で解決する")):
-        homelab_sub.add_parser(name, help=h).add_argument("id", help="例: INC-000001")
+    packs.add_cli(subparsers)  # HomeLab など Pack のサブコマンド
 
     api_parser = subparsers.add_parser("api", help="クライアント API（WebUI / Companion）のトークン管理")
     api_tok = api_parser.add_subparsers(dest="api_command", required=True).add_parser("token", help="トークン操作")
@@ -364,10 +340,8 @@ def main() -> int:
         if not getattr(args, "persona_command", None):
             args.persona_command = "list"
         return persona_cmd.cmd_persona(args)
-    if args.command == "homelab":
-        from ancilla_bot.cli.commands.homelab import cmd_homelab
-
-        return cmd_homelab(args)
+    if (rc := packs.run_cli(args.command, args)) is not None:
+        return rc
     if args.command == "api":
         from ancilla_bot.cli.commands.api import cmd_api
 

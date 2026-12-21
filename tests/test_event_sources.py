@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 
 from ancilla_bot.assistant import timers
 from ancilla_bot.autonomy import routines
-from ancilla_bot.core import daemon, events
+from ancilla_bot.core import events
+from ancilla_bot.homelab import pack
 from ancilla_bot.heartbeat import db
 
 NOW = datetime(2030, 1, 1, 12, 0, 0)
@@ -117,7 +118,7 @@ def test_firing_timer_records_event():
 
 
 def test_homelab_hook_records_event():
-    daemon.record_incident_event("INC-0001", True)
+    pack.record_incident_event("INC-0001", True)
     (e,) = [e for e in events.pending("homelab.incident") if e["subject"] == "INC-0001"]
     assert e["source"] == "homelab" and json.loads(e["payload"]) == {"reopened": True}
 

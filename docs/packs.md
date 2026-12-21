@@ -1,0 +1,35 @@
+# Pack（機能のまとまり）
+
+HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI・ポリシー・daemon）に手を入れずに足すための仕組み。
+機能は `Pack`（`ancilla_bot/packs/__init__.py`）を1つ宣言し、`BUILTIN_PACKS` にモジュールパスを足すだけで登録される。
+汎用層が機能の名前を出してよいのは `BUILTIN_PACKS` だけ（`grep -rn "ancilla_bot.homelab" ancilla_bot --include=*.py` が、`homelab/` と `node/` 以外では `BUILTIN_PACKS` の1行だけになる）。
+
+最初の Pack は HomeLab（`ancilla_bot/homelab/pack.py` の `PACK`）。Node エージェント（`ancilla_bot/node/`）は HomeLab の一部なので、`ancilla_bot.homelab` を直接使ってよい。
+
+## フック
+
+全部省略できる。使うものだけ埋める。
+
+| フック | 役割 | 呼ぶ側 |
+|---|---|---|
+| `register_tools()` | `ToolSpec` を `register()` する | `tools/defs/__init__.py` |
+| `tool_available(name)` | 今使えるか。`None` は自分のツールではない | `runtime/capability.py` |
+| `args_tools` / `policy_hook(name, args, autonomous)` | 引数を見て判定するツール名の集合と、その判定 `(verdict, message)`。集合のツールには effect ルールを効かせず、名前の deny / ask ルールだけ効く | `runtime/policy.py`, `runtime/approval.py` |
+| `approval_detail(name, args, created)` | 承認カード・承認依頼文の説明。`None` は自分のツールではない | `runtime/approval.py` |
+| `api_get(parts, query)` | `/api/v1` の GET。`(status, body)` か、`None`（自分の経路ではない） | `api/v1.py` |
+| `stream_open(after)` | SSE の源。開始位置の文字列から、「新着の SSE チャンクを返す関数」を作る。位置が不正なら `ValueError` | `api/server.py` |
+| `connections()` / `revoke_connection(kind, id)` | `/api/v1/connections` に足す一覧（例 `{"nodes": [...]}`）と、その失効 | `api/connections_api.py` |
+| `bind_hosts()` | 待ち受けホストのループバック外ガードの対象 | `core/daemon.py` |
+| `start_services(runtime, stop)` | 常駐スレッドの起動（起動したスレッドを返す）とイベントの購読 | `core/daemon.py` |
+| `cli_command` / `cli(subparsers)` / `run_cli(args)` | サブコマンドの追加と実行 | `cli/main.py` |
+
+## 足すとき
+
+1. `ancilla_bot/<feature>/pack.py` に `PACK = Pack(name=..., ...)` を置く。重い import は各フックの中で遅らせる。
+2. `BUILTIN_PACKS` にモジュールパスを足す。
+3. 既存の挙動（API のルートと応答、SSE のイベント名、CLI の出力、ツール名とスキーマ、ポリシーの判定）は変えない。
+
+## 今は Pack にしていないもの
+
+- 同梱スキル（`skills/homelab-*`）は `skills/` に置いたまま。パッケージ同梱の経路を変えるリスクがあるので、`skills_dir` フックは必要になるまで作らない。
+- `cli/commands/install.py` の `UNIT_RE`（systemd ユニット名の正規表現）は、汎用層から機能を import しないために `homelab/actions.py` のものを1行複製している。変えるときは両方そろえる。

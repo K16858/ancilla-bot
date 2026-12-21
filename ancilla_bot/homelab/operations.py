@@ -91,9 +91,10 @@ def run_action(
 
     # 2) 主体ごとの判定
     if requested_by == "llm":
-        from ancilla_bot.runtime.policy import DENY, HOMELAB_ACTION_TOOL, decide
+        from ancilla_bot.homelab.pack import ACTION_TOOL
+        from ancilla_bot.runtime.policy import DENY, decide
 
-        d = decide(HOMELAB_ACTION_TOOL, {"action": r.action, "target": r.target, **r.args})
+        d = decide(ACTION_TOOL, {"action": r.action, "target": r.target, **r.args})
         if d.verdict == DENY:  # REQUIRE_APPROVAL は agent loop で承認済み（承認時にも decide を再実行している）
             return _denied(requested_by, run_id, action, target, d.message)
         decision = "approved" if d.verdict != "allow" else "auto"

@@ -59,9 +59,6 @@ class Decision:
     message: str = ""
 
 
-HOMELAB_ACTION_TOOL = "homelab_run_action"
-
-
 def _persona_switch_loosens(args: dict[str, Any] | None) -> bool:
     """ツールでペルソナを替えると、今のペルソナの拒否・承認の規則が外れるか（規則を変えるのは利用者だけ）。"""
     from ancilla_bot.runtime.persona import get_active_persona, load_persona
@@ -116,19 +113,15 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
         )
     from ancilla_bot.runtime.rules import match_rule
 
-    # homelab_run_action の effect は privileged のままだが、判定は宣言ベースのフックが担う。
+    # Pack の「引数を見て判定するツール」（homelab_run_action など）は effect が privileged のままだが、判定は Pack のフックが担う。
     # effect: ルール（同梱の privileged = ask 含む）はここでは効かせず、ツール名のルールだけ見る。
-    rule = match_rule(tool_name, "" if tool_name == HOMELAB_ACTION_TOOL else cap.effect)
-    hook: Decision | None = None
-    if tool_name == HOMELAB_ACTION_TOOL:
-        # 主体 × Action × 対象 の細粒度判定（宣言は homelab.yaml）。effect は privileged のまま
-        # = このフックを通らない経路は effect で承認必須/自律 DENY になる
-        from ancilla_bot.homelab.actions import llm_verdict
+    from ancilla_bot import packs
 
-        a = args if isinstance(args, dict) else {}
-        verdict, msg = llm_verdict(
-            a.get("action"), a.get("target"), {"lines": a.get("lines")}, is_autonomous()
-        )
+    rule = match_rule(tool_name, "" if tool_name in packs.args_tools() else cap.effect)
+    hook: Decision | None = None
+    if tool_name in packs.args_tools():
+        # effect は privileged のまま = このフックを通らない経路は effect で承認必須/自律 DENY になる
+        verdict, msg = packs.policy_verdict(tool_name, args, is_autonomous())
         hook = Decision(verdict, msg)
         if hook.verdict == DENY:
             return hook
@@ -165,7 +158,7 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
         if is_autonomous():
             return Decision(DENY, f"Error: capability '{tool_name}' ({cap.effect}) is denied for {run_source.get()}.")
         return Decision(REQUIRE_APPROVAL, f"Error: capability '{tool_name}' requires approval by your approval rule.")
-    if hook is not None:  # homelab_run_action は deny / ask ルールだけ効く（allow は効かない）
+    if hook is not None:  # 引数判定ツールは deny / ask ルールだけ効く（allow は効かない）
         return hook
     if rule is not None and rule["verdict"] == "allow" and _allow_rule_eligible(cap.effect):
         return Decision(ALLOW)

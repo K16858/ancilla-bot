@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import threading
 from pathlib import Path
 from typing import Any
 
-from ancilla_bot import settings
+from ancilla_bot import packs, settings
 from ancilla_bot.cli import envfile
 from ancilla_bot.heartbeat.db import append_audit_log
 from ancilla_bot.api import tokens
-from ancilla_bot.homelab import channel, store
 
 _lock = threading.Lock()
 
@@ -39,8 +37,7 @@ def list_connections(operate: bool) -> tuple[int, dict]:
              "disabled": isinstance(s, dict) and s.get("disabled") is True}
             for n, s in servers.items()
         ],
-        "nodes": [{k: v for k, v in n.items() if k != "token_hash"} for n in store.list_nodes()],
-    }
+    } | packs.connections()  # nodes など
     if operate:
         out["tokens"] = [t for t in tokens.list_api_tokens() if not t["revoked_at"]]  # ハッシュ列は元々返さない
     return 200, out
@@ -63,16 +60,7 @@ def set_mcp_disabled(name: str, disabled: bool) -> tuple[int, dict]:
 
 
 def revoke_node(host_id: str) -> tuple[int, dict]:
-    if not store.revoke(host_id):
-        return 404, {"error": "node not found"}
-    ws, loop = channel._connections.get(host_id), channel._loop
-    if ws is not None and loop is not None:  # 生きている接続も落とす（残りの確認は RECHECK_SEC ごとの _watch）
-        try:
-            asyncio.run_coroutine_threadsafe(ws.close(1008, "token revoked"), loop)
-        except RuntimeError:
-            pass
-    append_audit_log("connections", f"revoke node {host_id}")
-    return 200, {"ok": True}
+    return packs.revoke_connection("nodes", host_id)
 
 
 def revoke_token(name: str, current: str) -> tuple[int, dict]:

@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from loguru import logger
 
 from ancilla_bot import pages
+from ancilla_bot import packs
 from ancilla_bot.api import activity_api, connections_api, inbox_api, settings_api, stt_client, tokens, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
@@ -20,7 +21,6 @@ from ancilla_bot.core.conversation import TEXT_CHANNELS
 from ancilla_bot.core.conversation import UnknownThread
 from ancilla_bot.core.execution import ConversationBusy, get_runtime
 from ancilla_bot.heartbeat import db
-from ancilla_bot.homelab import events, incidents
 from ancilla_bot.notifications import store as notif_store
 from ancilla_bot.runtime import approval, rules
 from ancilla_bot.runtime.capability import effect_for
@@ -202,9 +202,9 @@ def make_server(
         def _stream(self, q: dict[str, str]) -> None:
             raw = self.headers.get("Last-Event-ID") or q.get("after") or ""
             try:
-                cursor = int(raw) if raw else events.last_event_id()
-            except ValueError:
-                self._json(400, {"error": "Last-Event-ID / after は整数で指定してください"})
+                pack_polls = packs.stream_open(raw)  # Pack（HomeLab など）の SSE 源
+            except ValueError as e:
+                self._json(400, {"error": str(e)})
                 return
             raw_notif = q.get("after_notification") or ""
             try:
@@ -212,7 +212,6 @@ def make_server(
             except ValueError:
                 self._json(400, {"error": "after_notification は整数で指定してください"})
                 return
-            sig = incidents.signature()
             asig = approval.signature()
             tsig = timers.signature()
             seen_firing = {t["id"] for t in timers.list_timers() if t["status"] == "firing"}
@@ -234,13 +233,9 @@ def make_server(
                 while True:
                     with _stream_cond:
                         gen = _stream_gen
-                    for e in events.events_after(cursor):
-                        cursor = e["id"]
-                        send(f"id: {cursor}\nevent: homelab_event\ndata: {json.dumps(e, ensure_ascii=False)}\n\n")
-                    new_sig = incidents.signature()
-                    if new_sig != sig:
-                        sig = new_sig
-                        send("event: incidents_changed\ndata: {}\n\n")
+                    for poll in pack_polls:
+                        for chunk in poll():
+                            send(chunk)
                     new_asig = approval.signature()
                     if new_asig != asig:
                         asig = new_asig

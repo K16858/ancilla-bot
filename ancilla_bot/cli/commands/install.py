@@ -15,7 +15,7 @@ from xml.sax.saxutils import escape as xml_escape
 
 from ancilla_bot.cli import envfile, ux
 from ancilla_bot.cli.paths import ensure_runtime_dirs, ensure_workspace, get_root
-from ancilla_bot.homelab.actions import UNIT_RE
+UNIT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.@-]{0,99}$")  # homelab/actions.py の UNIT_RE と同じ（汎用層から機能を import しないため複製）
 
 
 def cmd_install(args: argparse.Namespace) -> int:
