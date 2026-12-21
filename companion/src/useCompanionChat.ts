@@ -251,6 +251,11 @@ export function useCompanionChat({
           } catch (ttsErr) {
             if (ctrl.signal.aborted || sessionEpochRef.current !== epoch) return;
             if (ttsErr instanceof Unauthorized) throw ttsErr;
+            if (!(ttsErr instanceof ServiceUnavailableError)) {
+              setStatusNote(
+                `音声合成に失敗しました: ${ttsErr instanceof Error ? ttsErr.message : "不明なエラー"}`,
+              );
+            }
             await speakFallback(
               res.reply,
               (lvl, bands) => audioBus.setOutput(lvl, bands),
@@ -384,7 +389,7 @@ export function useCompanionChat({
           setMicAvailable(false);
           setStatusNote("音声認識 (STT) が未設定のため、テキスト入力で会話できます。");
         } else {
-          const msg = err instanceof Error ? err.message : "音声認識に失敗しました";
+          const msg = `音声認識に失敗しました: ${err instanceof Error ? err.message : "不明なエラー"}`;
           setStatusNote(msg);
           setChatError(msg);
         }

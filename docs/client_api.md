@@ -67,9 +67,9 @@ ancilla api token list
 
 `DELETE /api/v1/timers/{id}` — タイマー取消。
 
-`POST /api/v1/voice/stt?prompt=...` — 音声バイナリ（`Content-Type: audio/webm` / `audio/mp4` / `audio/wav` 等）→ `{"text": "..."}`（`STT_BASE_URL` 未設定時は 503）。
+`POST /api/v1/voice/stt?prompt=...` — 音声バイナリ（`Content-Type: audio/webm` / `audio/mp4` / `audio/wav` 等）→ `{"text": "..."}`（`STT_BASE_URL` 未設定時は 503。OpenAI 互換の `/v1/audio/transcriptions` を呼ぶ。`STT_MODEL` / `STT_API_KEY` / `STT_LANGUAGE`（既定 `ja`、`auto` で送らない）で調整。上流の失敗は 502 `{"error": "理由"}`。成功して空の文字起こしは 200 の空文字）。
 
-`POST /api/v1/voice/tts` — `{"text": "..."}` → `audio/wav` バイナリ（`TTS_BASE_URL` 未設定時は 503、上流エラー時 502）。
+`POST /api/v1/voice/tts` — `{"text": "..."}` → `audio/wav` バイナリ（`TTS_BASE_URL` 未設定時は 503、上流の失敗時は 502 `{"error": "理由"}`）。`TTS_PROVIDER` で上流を選ぶ: `coeiroink`（既定。`TTS_SPEAKER_UUID` / `TTS_STYLE_ID`）、`irodori`（`POST /synthesize`。`TTS_IRODORI_VOICE_CAPTION` / `TTS_IRODORI_STYLE_CAPTION` / `TTS_IRODORI_SEED`、設定したものだけ送る）、`openai`（OpenAI 互換の `POST /v1/audio/speech`。`TTS_MODEL` / `TTS_VOICE` / `TTS_API_KEY`）。
 
 `POST /api/v1/notifications/{id}/feedback`（operate） — `{"value": "less" | "more"}` → 200 `{"ok": true}`。`value` が不正なら 400、存在しない通知 ID は 404。`less` を付けると、同じ種類（`source` と `category` の組）の通知は以後 90 日間まとめ（`digest`）に回る（急ぎ・タイマー・リマインダーを除く）。`more` は、その種類の `less` を取り消す。同じ種類の反応は最新の 1 件だけが有効。監査ログ（`notifications`）に残る。
 

@@ -13,7 +13,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
   - Interactive CLI (`ancilla`) attached to the background Core daemon
   - Owner-restricted Discord and Slack (Socket Mode) bots
   - Built-in React/Vite WebUI (`/ui/`), PWA Companion Mode (`/companion/`), and REST/SSE Client API (`/api/v1`)
-  - Companion Voice APIs (`/api/v1/voice/stt`, `/api/v1/voice/tts`) using optional `faster-whisper-server` (STT) and `Coeiroink` (TTS)
+  - Companion Voice APIs (`/api/v1/voice/stt`, `/api/v1/voice/tts`) using any OpenAI-compatible transcription server (STT) and a TTS server of your choice (`TTS_PROVIDER`: `coeiroink`, `irodori`, or `openai` for OpenAI-compatible `/v1/audio/speech`)
   - Second-precision timers (`ancilla timer` / `/api/v1/timers`) with real-time SSE alerts and notification event broadcast
   - Routines: recurring background jobs (daily / weekly / interval) created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template
   - MCP support as both client (`mcp.json`, including bundled `prometheus` and `wazuh` plugins) and server (`ancilla mcp` stdio & `/mcp` Streamable HTTP)

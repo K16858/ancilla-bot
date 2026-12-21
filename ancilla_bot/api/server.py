@@ -13,6 +13,7 @@ from loguru import logger
 
 from ancilla_bot import pages
 from ancilla_bot import packs
+from ancilla_bot.api.voice_common import VoiceError
 from ancilla_bot.api import activity_api, connections_api, inbox_api, settings_api, stt_client, tokens, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
@@ -539,7 +540,11 @@ def make_server(
             q = dict(parse_qsl(u.query))
             prompt = q.get("prompt", "")
             ctype = (self.headers.get("Content-Type") or "audio/wav").split(";")[0].strip().lower() or "audio/wav"
-            text = stt_client.transcribe(raw, content_type=ctype, prompt=prompt)
+            try:
+                text = stt_client.transcribe(raw, content_type=ctype, prompt=prompt)
+            except VoiceError as e:
+                self._json(502, {"error": str(e)})
+                return
             self._json(200, {"text": text})
 
         def _handle_voice_tts(self, raw: bytes) -> None:
@@ -557,9 +562,10 @@ def make_server(
             if not tts_client.is_configured():
                 self._json(503, {"error": "TTS_BASE_URL が未設定です"})
                 return
-            wav = tts_client.synthesize(text)
-            if not wav:
-                self._json(502, {"error": "TTS 合成に失敗しました"})
+            try:
+                wav = tts_client.synthesize(text)
+            except VoiceError as e:
+                self._json(502, {"error": str(e)})
                 return
             self._serve_static((200, "audio/wav", wav, "no-store"))
 

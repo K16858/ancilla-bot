@@ -516,7 +516,10 @@ def test_companion_chat_session_end_and_cancel_endpoints(api, monkeypatch, tmp_p
 
 def test_voice_stt_and_tts_endpoints(api, monkeypatch):
     from types import SimpleNamespace
-    from ancilla_bot.api import stt_client, tts_client
+    from ancilla_bot.api import tts_client, voice_common
+
+    def fake_httpx(post):
+        return SimpleNamespace(post=post, **{n: getattr(httpx, n) for n in ("HTTPError", "HTTPStatusError", "TimeoutException", "ConnectError", "InvalidURL")})
 
     r = tokens.create_api_token("reader", "read")
     o = tokens.create_api_token("op", "operate")
@@ -548,15 +551,11 @@ def test_voice_stt_and_tts_endpoints(api, monkeypatch):
         def json(self):
             return self._json
 
-    def fake_stt_post(url, *, files=None, data=None, timeout=None):
+    def fake_stt_post(url, *, files=None, data=None, headers=None, timeout=None):
         stt_calls.append((url, files, data, timeout))
         return _FakeResp(json_data={"text": "タイマー3分"})
 
-    monkeypatch.setattr(
-        stt_client,
-        "httpx",
-        SimpleNamespace(post=fake_stt_post, HTTPError=httpx.HTTPError),
-    )
+    monkeypatch.setattr(voice_common, "httpx", fake_httpx(fake_stt_post))
     stt_ok = httpx.post(
         f"{api}/api/v1/voice/stt?prompt=%E3%82%A2%E3%83%B3%E3%82%B7%E3%83%A9",
         content=b"webm-bytes",
@@ -584,14 +583,7 @@ def test_voice_stt_and_tts_endpoints(api, monkeypatch):
     assert httpx.post(f"{api}/api/v1/voice/tts", json={"text": "こんにちは"}, headers=auth(o)).status_code == 503
 
     monkeypatch.setenv("TTS_BASE_URL", "http://127.0.0.1:19998")
-    monkeypatch.setattr(
-        tts_client,
-        "httpx",
-        SimpleNamespace(
-            post=lambda *a, **kw: _FakeResp(content=b"RIFFdemo"),
-            HTTPError=httpx.HTTPError,
-        ),
-    )
+    monkeypatch.setattr(voice_common, "httpx", fake_httpx(lambda *a, **kw: _FakeResp(content=b"RIFFdemo")))
     tts_ok = httpx.post(f"{api}/api/v1/voice/tts", json={"text": "こんにちは"}, headers=auth(o))
     assert tts_ok.status_code == 200
     assert tts_ok.headers["content-type"] == "audio/wav"
@@ -601,12 +593,20 @@ def test_voice_stt_and_tts_endpoints(api, monkeypatch):
     def fail_tts(*_a, **_kw):
         raise httpx.HTTPError("down")
 
-    monkeypatch.setattr(
-        tts_client,
-        "httpx",
-        SimpleNamespace(post=fail_tts, HTTPError=httpx.HTTPError),
-    )
-    assert httpx.post(f"{api}/api/v1/voice/tts", json={"text": "こんにちは"}, headers=auth(o)).status_code == 502
+    monkeypatch.setattr(voice_common, "httpx", fake_httpx(fail_tts))
+    bad = httpx.post(f"{api}/api/v1/voice/tts", json={"text": "こんにちは"}, headers=auth(o))
+    assert bad.status_code == 502 and bad.json() == {"error": "通信に失敗しました"}
+
+    def fail_stt(*_a, **_kw):
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(voice_common, "httpx", fake_httpx(fail_stt))
+    bad = httpx.post(f"{api}/api/v1/voice/stt", content=b"x", headers=auth(o))
+    assert bad.status_code == 502 and bad.json() == {"error": "接続できません"}
+
+    monkeypatch.setattr(voice_common, "httpx", fake_httpx(lambda *a, **kw: _FakeResp(json_data={"text": ""})))
+    empty = httpx.post(f"{api}/api/v1/voice/stt", content=b"x", headers=auth(o))
+    assert empty.status_code == 200 and empty.json() == {"text": ""}
 
 
 # ---- Static SPA (/companion & /ui) ----
