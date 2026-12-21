@@ -10,6 +10,7 @@ from loguru import logger
 from ancilla_bot.autonomy.heartbeat import is_agent_success
 from ancilla_bot.autonomy.routines import _parse, due_routines, record_run
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
+from ancilla_bot.core import events
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.memory.conversation_store import load_active_history
@@ -99,4 +100,4 @@ def routine_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
             run_due_routines(runtime)
         except Exception as e:
             logger.warning("routine loop error: {}", e)
-        stop.wait(ROUTINE_POLL_SEC)
+        events.wait(stop, ROUTINE_POLL_SEC)

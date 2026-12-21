@@ -19,6 +19,7 @@ from ancilla_bot.autonomy.routine_runner import routine_loop
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
 from ancilla_bot.core.cancel import request_cancel
 from ancilla_bot.core.resume_prompt import build_resume_prompt
+from ancilla_bot.core import events
 from ancilla_bot.core.conversation import companion_chat, end_session, handle_chat
 from ancilla_bot.core.execution import get_runtime
 from ancilla_bot.core.state import STATE
@@ -193,6 +194,7 @@ def run_core(args: argparse.Namespace) -> None:
     def _request_resident_stop(signum: int, frame: Any) -> None:
         _ = signum, frame
         stop.set()
+        events.wake()
         request_cancel()
 
     signal.signal(signal.SIGTERM, _request_resident_stop)
@@ -204,6 +206,7 @@ def run_core(args: argparse.Namespace) -> None:
         signal.signal(signal.SIGTERM, previous_sigterm)
         save_active_history(conversation_history)
         stop.set()
+        events.wake()
         request_cancel()
         from ancilla_bot.mcp.manager import get_manager
 

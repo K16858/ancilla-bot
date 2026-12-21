@@ -12,6 +12,7 @@ from loguru import logger
 from ancilla_bot import settings
 from ancilla_bot.ambient.aggregator import collect_context_snapshot
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
+from ancilla_bot.core import events
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import retry as heartbeat_retry
@@ -206,16 +207,16 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                         daemon=True,
                         name="proactive",
                     ).start()
-                stop.wait(HEARTBEAT_INTERVAL_SEC)
+                events.wait(stop, HEARTBEAT_INTERVAL_SEC)
                 continue
             tasks = heartbeat_retry.actionable(get_due_tasks(at=now))
             reminders = heartbeat_retry.actionable(get_due_reminders(at=now, kind="user_reminder"))
             wakeups = heartbeat_retry.actionable(get_due_reminders(at=now, kind="agent_wakeup"))
             if not date_changed and not tasks and not reminders and not wakeups:
-                stop.wait(HEARTBEAT_INTERVAL_SEC)
+                events.wait(stop, HEARTBEAT_INTERVAL_SEC)
                 continue
             if not runtime.try_begin("autonomous"):
-                stop.wait(HEARTBEAT_INTERVAL_SEC)
+                events.wait(stop, HEARTBEAT_INTERVAL_SEC)
                 continue
             try:
                 history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
@@ -318,5 +319,5 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                 runtime.end()
         except Exception as e:
             logger.warning("fast heartbeat loop error: {}", e)
-        stop.wait(HEARTBEAT_INTERVAL_SEC)
+        events.wait(stop, HEARTBEAT_INTERVAL_SEC)
 

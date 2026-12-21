@@ -81,6 +81,9 @@ class AgentRuntime:
             self._cv.notify_all()
             if was == "interactive" and self._resume_ids:
                 resume_id = self._resume_ids.pop(0)
+        from ancilla_bot.core import events  # 関数内 import（循環を避ける）
+
+        events.wake()  # 会話の Run が終わったら、背景ループがすぐ再試行できるように
         if resume_id and self._resume_handler is not None:
             rid = resume_id
             threading.Thread(

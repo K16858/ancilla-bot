@@ -10,6 +10,7 @@ from loguru import logger
 
 from ancilla_bot.autonomy.heartbeat import is_agent_success
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
+from ancilla_bot.core import events
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.resume_prompt import step_line
 from ancilla_bot.core.run_context import run_task_id
@@ -114,4 +115,4 @@ def job_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
             run_next_job(runtime)
         except Exception as e:
             logger.warning("job loop error: {}", e)
-        stop.wait(JOB_POLL_SEC)
+        events.wait(stop, JOB_POLL_SEC)

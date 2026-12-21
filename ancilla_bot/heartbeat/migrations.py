@@ -69,7 +69,25 @@ def _v4_threads(conn: sqlite3.Connection) -> None:
     )
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v2_routines, _v3_task_kind, _v4_threads]
+def _v5_core_events(conn: sqlite3.Connection) -> None:
+    """プロセス内イベントバスの記録（core/events.py）。handled_at が空のものが未処理。"""
+    conn.execute(
+        """
+        CREATE TABLE core_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL,
+            source TEXT NOT NULL,
+            subject TEXT NOT NULL DEFAULT '',
+            payload TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            handled_at TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_core_events_handled ON core_events (handled_at, kind)")
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v2_routines, _v3_task_kind, _v4_threads, _v5_core_events]
 BASELINE = 1
 
 

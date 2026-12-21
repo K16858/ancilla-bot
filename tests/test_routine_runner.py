@@ -4,6 +4,7 @@ from datetime import datetime
 import pytest
 
 from ancilla_bot.autonomy import routine_runner, routines
+from ancilla_bot.core import events
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.run_context import is_autonomous, run_source
@@ -141,6 +142,6 @@ def test_not_due_and_disabled_untouched(calls):
 def test_routine_loop_one_tick(calls, monkeypatch):
     routines.create_routine("朝の報告", "天気を教えて", DAILY, now=datetime(2020, 1, 1))  # 実時刻でもう期限切れ
     stop = threading.Event()
-    monkeypatch.setattr(stop, "wait", lambda t: stop.set())
+    monkeypatch.setattr(events, "wait", lambda s, t: s.set())
     routine_runner.routine_loop(AgentRuntime(), stop)
     assert len(calls) == 1
