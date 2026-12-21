@@ -107,6 +107,10 @@ See [`docs/homelab.md`](docs/homelab.md) for the full setup, node installation, 
 
 Set `ANCILLA_NOTES_DIR` to your vault folder (WebUI settings, or `ancilla setup set ANCILLA_NOTES_DIR=<path>`) and Ancilla can search, read, and append to your `*.md` notes (`notes_search` / `notes_read` / `notes_append`). Only appending is supported: existing note content is never edited or deleted, and tasks stay in Ancilla's own task store (note checkboxes are not tasks). Leave it empty to turn the feature off.
 
+### Calendar (read-only)
+
+Set `ANCILLA_CALENDAR_URLS` to your calendar's secret iCalendar address (WebUI settings, or `ancilla setup set ANCILLA_CALENDAR_URLS=<url>`) and today's events show up in the morning brief (`calendar_events`). Most calendars (Google, iCloud, Outlook, Nextcloud, ...) offer a "secret address in iCal format" / ICS subscription link; separate several with spaces, `webcal://` is accepted. The URL contains a secret token, so Ancilla stores it as a secret and never prints it. Events are only read, never changed. Leave it empty to turn the feature off.
+
 ### MCP Integration
 
 - **As an MCP Client**: Copy `.mcp.json.example` to `mcp.json` (or set `ANCILLA_MCP_CONFIG`) to attach external stdio or Streamable HTTP MCP servers, or the bundled read-only plugins:

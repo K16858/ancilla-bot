@@ -232,13 +232,14 @@ TEMPLATES: dict[str, dict] = {
         "title": "朝のまとめ",
         "schedule": {"kind": "daily", "time": "08:00"},
         "prompt": (
-            "利用者への朝のまとめを作る。次の5つのツールを、この順に1回ずつ呼んで確かめる。\n"
+            "利用者への朝のまとめを作る。次の順に、使えるツールを1回ずつ呼んで確かめる。\n"
             "1. manage_state で reminders を select する（今日までが期限で、completed が 0 のもの）。\n"
             "2. manage_state で user_tasks を select する（completed が 0 の行。kind=job は頼まれた仕事で status と progress も添え、"
             "kind=todo はユーザー自身のToDo）。\n"
             "3. timer_list で、動いているタイマーを見る。\n"
-            "4. homelab_list_incidents で、未解決の Incident を見る。未解決のものがあるときだけ書く。\n"
-            "5. notification_digest で、まとめに回した通知を受け取る。あるときだけ、1件ずつ短く書く。\n"
+            "4. calendar_events がツールの一覧にあるときだけ、今日の予定を見る（時刻順に、時刻とタイトルを短く書く）。\n"
+            "5. homelab_list_incidents がツールの一覧にあるときだけ、未解決の Incident を見る。未解決のものがあるときだけ書く。\n"
+            "6. notification_digest で、まとめに回した通知を受け取る。あるときだけ、1件ずつ短く書く。\n"
             "期限を過ぎたものは、過ぎていると書く。最後に、見出しと箇条書きで、全体を10行くらいにまとめて答える。"
             "何も無い項目は書かない。どれも無ければ「今日の予定や気になる点はありません」と一言で答える。"
         ),
