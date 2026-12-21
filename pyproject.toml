@@ -29,6 +29,8 @@ ancilla = "ancilla_bot.cli.main:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
+include = ["ancilla_bot*"]  # tests / scripts / docs をトップレベルのパッケージとして入れない
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # テストどうしの `from tests.… import`（インストールに頼らない）
