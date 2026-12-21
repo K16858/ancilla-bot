@@ -12,6 +12,7 @@ import httpx
 
 from ancilla_bot import settings
 from ancilla_bot.notifications.pending_take import requeue_pending_jsonl_lines, take_pending_jsonl_lines
+from ancilla_bot.notifications.attention import request_core_feedback, with_reason
 from ancilla_bot.runtime.approval import parse_approval_command, request_core_approval
 
 MAX_RESPONSE_CHARS = 1900
@@ -81,6 +82,40 @@ class ApprovalView(discord.ui.View):
             await interaction.followup.send((result or "完了しました")[:MAX_RESPONSE_CHARS])
 
         return callback
+
+    async def on_timeout(self) -> None:
+        for item in self.children:
+            item.disabled = True
+        if self.message is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await self.message.edit(view=self)
+
+
+class FeedbackView(discord.ui.View):
+    """通知に付ける「この種類は減らす」ボタン。オーナーだけ押せる。"""
+
+    def __init__(self, notification_id: int, owner_id: str, timeout: float | None = 24 * 3600) -> None:
+        super().__init__(timeout=timeout)
+        self.notification_id = notification_id
+        self.owner_id = owner_id
+        self.message: discord.Message | None = None
+        button = discord.ui.Button(label="この種類は減らす", style=discord.ButtonStyle.secondary)
+        button.callback = self._callback
+        self.add_item(button)
+
+    async def _callback(self, interaction: discord.Interaction) -> None:
+        if str(interaction.user.id) != self.owner_id:
+            await interaction.response.send_message("この操作はできません", ephemeral=True)
+            return
+        for item in self.children:
+            item.disabled = True
+        await interaction.response.edit_message(view=self)
+        self.stop()
+        try:
+            result = await asyncio.to_thread(request_core_feedback, self.notification_id, "less")
+        except Exception as e:
+            result = f"反応の記録に失敗しました: {e}"
+        await interaction.followup.send(result[:MAX_RESPONSE_CHARS])
 
     async def on_timeout(self) -> None:
         for item in self.children:
@@ -239,9 +274,11 @@ async def _notify_loop(client: discord.Client) -> None:
                 msg = f"{prefix}**[{title}]**\n{msg}"
             elif prefix:
                 msg = prefix + msg
-            if len(msg) > NOTIFY_MAX_MESSAGE_CHARS:
-                msg = msg[:NOTIFY_MAX_MESSAGE_CHARS] + "..."
-            view = approval_view_for(msg, settings.get("DISCORD_OWNER_ID").strip())
+            owner = settings.get("DISCORD_OWNER_ID").strip()
+            view = approval_view_for(msg, owner)  # 承認依頼は理由を足す前の文面から探す
+            msg = with_reason(msg, rec.get("reason"), NOTIFY_MAX_MESSAGE_CHARS)
+            if view is None and isinstance(rec.get("id"), int):
+                view = FeedbackView(rec["id"], owner)
             try:
                 if destination[1]:
                     sent = await destination[1].send(msg, view=view) if view else await destination[1].send(msg)

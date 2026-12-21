@@ -50,8 +50,11 @@ def _build_message(job: dict) -> str:
     return "\n".join(parts)
 
 
-def _notify(message: str, level: str, detail: str) -> None:
-    append_notification(message, source="job", level=level, category="task", detail=detail)
+def _notify(message: str, level: str, detail: str, head: str) -> None:
+    append_notification(
+        message, source="job", level=level, category="task", detail=detail,
+        reason=f"頼まれた仕事「{head[:40]}」の結果のため",
+    )
 
 
 def settle_job(task_id: int, response: str) -> None:
@@ -63,11 +66,11 @@ def settle_job(task_id: int, response: str) -> None:
     head = job["content"][:80]
     if job["status"] == "completed":
         arts = ", ".join(json.loads(job.get("artifacts") or "[]"))
-        _notify(response or job["progress"] or "完了しました", "info", head + (f"\n成果物: {arts}" if arts else ""))
+        _notify(response or job["progress"] or "完了しました", "info", head + (f"\n成果物: {arts}" if arts else ""), head)
     elif job["status"] == "failed":
-        _notify(f"頼まれた仕事が実行できませんでした: {head}", "warning", (job["progress"] or response)[:200])
+        _notify(f"頼まれた仕事が実行できませんでした: {head}", "warning", (job["progress"] or response)[:200], head)
     elif job["status"] == "waiting_input":
-        _notify(job["progress"] or "入力が必要です", "notice", head)
+        _notify(job["progress"] or "入力が必要です", "notice", head, head)
     elif job["status"] == "in_progress":
         if response == SUSPENDED_REPLY or response.startswith("処理をキャンセル"):  # 会話に譲った・止められた。静かにやり直す
             db.settle_running_job(task_id, "pending")
@@ -77,7 +80,7 @@ def settle_job(task_id: int, response: str) -> None:
         if db.settle_running_job(task_id, "waiting_input", progress):
             # ターンの上限などで完了の記録が無いまま答えた。答えがあれば、それを利用者に届ける
             msg = response if is_agent_success(response) else f"頼まれた仕事が報告なしで止まりました: {head}"
-            _notify(msg, "warning", f"{head}\n完了の記録が無いまま終わりました。続けるなら、そう伝えてください。")
+            _notify(msg, "warning", f"{head}\n完了の記録が無いまま終わりました。続けるなら、そう伝えてください。", head)
 
 
 def run_next_job(runtime: AgentRuntime, now: datetime | None = None) -> bool:

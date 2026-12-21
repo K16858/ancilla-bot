@@ -155,7 +155,8 @@ def _verify(log_id: int, target: str, on_done: Callable[[bool, str], None] | Non
     _note(incident_id, f"[action #{log_id}] {result}")
     if not ok:
         try:
-            append_notification(message=result, source="system", level="warning", title=f"restart {target}")
+            append_notification(message=result, source="system", level="warning", title=f"restart {target}",
+                                category="incident", reason=f"{target} の再起動後の確認に失敗したため")
         except Exception as e:  # 通知の失敗で検証記録を失わない
             logger.warning("verify notify failed: {}", e)
     if on_done:

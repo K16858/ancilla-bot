@@ -355,6 +355,21 @@ def make_server(
                     return
                 self._json(201, item)
                 return
+            m = re.fullmatch(r"(?:/api/v1)?/notifications/(\d+)/feedback", u.path)
+            if m:  # 通知への反応（Discord のボタンは従来パスで来る）。最新の反応が勝つ
+                data = self._parse_json_dict(raw)
+                if data is None:
+                    return
+                value = data.get("value")
+                if value not in ("less", "more"):
+                    self._json(400, {"error": "value は less か more です"})
+                    return
+                if not notif_store.set_feedback(int(m[1]), value):
+                    self._json(404, {"error": "notification not found"})
+                    return
+                db.append_audit_log("notifications", f"feedback id={int(m[1])} value={value}")
+                self._json(200, {"ok": True})
+                return
             m = re.fullmatch(r"(?:/api/v1)?/approvals/([^/]+)/(approve|reject)", u.path)
             if m:  # 承認は常に Core 内で実行（TTL・policy の再検査もここ）。同期実行（最大 ~60s）
                 fn = approval.approve_run if m[2] == "approve" else approval.reject_run

@@ -238,6 +238,7 @@ def handle_chat(
                     source="system",
                     level="info",
                     detail="final",
+                    category="reply",
                 )
         finally:
             runtime.end()

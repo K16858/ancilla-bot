@@ -282,7 +282,8 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                                     source="system",
                                     level="info",
                                     detail=f"tasks={len(tasks)}, reminders={len(reminders)}",
-                                    category="reminder" if reminders else "system",
+                                    # 利用者が時刻を決めた ToDo・リマインダーは今すぐ。エージェントの予定だけならまとめ
+                                    category="reminder" if reminders or any(t.get("_table") == "user_tasks" for t in tasks) else "system",
                                 )
                             logger.info("fast heartbeat: processed {} tasks, {} reminders", len(tasks), len(reminders))
                         else:

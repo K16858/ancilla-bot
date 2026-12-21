@@ -8,7 +8,7 @@ from typing import Literal
 
 from ancilla_bot.core.run_context import run_source
 from ancilla_bot.heartbeat.db import try_record_notification_send, user_commitment_exists
-from ancilla_bot.notifications import append_notification, append_report
+from ancilla_bot.notifications import append_notification, append_report, store
 
 _INTENTS = frozenset({"inform", "suggest", "remind", "request_action", "warning"})
 _ACTION_INTENTS = frozenset({"remind", "request_action"})
@@ -23,6 +23,7 @@ def notify_user(
     title: str | None = None,
     commitment_id: int | None = None,
     subject: str | None = None,
+    urgent: bool = False,
     **kwargs: object,
 ) -> str:
     """
@@ -56,7 +57,7 @@ def notify_user(
         if cid is not None:
             detail += f" commitment_id={cid}"
         if source == "report":
-            append_report(title=title or "自律報告", message=message, detail=detail)
+            append_report(title=title or "自律報告", message=message, detail=detail, urgent=urgent is True)
         elif source in {"email", "system"}:
             append_notification(
                 message=message,
@@ -64,9 +65,25 @@ def notify_user(
                 level=level,
                 title=title,
                 detail=detail,
+                category="reminder" if cid is not None else None,
+                urgent=urgent is True,
             )
         else:
             return f"Error: unsupported source '{source}'."
     except Exception as e:
         return f"Error: notify_user failed: {e}"
     return "OK"
+
+
+def notification_digest(**kwargs: object) -> str:
+    """まとめに回した通知（まだ読んでいないもの）を古い順に最大50件返し、読んだ印を付ける。"""
+    _ = kwargs
+    # ponytail: 読んだ時点で印を付ける。このあとブリーフの実行が失敗すると、その分は次回のまとめに出ない。
+    rows = store.take_digest(50)
+    if not rows:
+        return "まとめに回した通知はありません。"
+    lines = []
+    for r in rows:
+        head = r["title"] or r["source"]
+        lines.append(f"- {r['created_at'][5:16].replace('T', ' ')} [{head}] {r['message'][:200]}（理由: {r['reason'] or '-'}）")
+    return "\n".join(lines)

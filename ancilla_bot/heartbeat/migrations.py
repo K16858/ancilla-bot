@@ -123,6 +123,33 @@ def _v7_approval_rules(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v8_notification_attention(conn: sqlite3.Connection) -> None:
+    """通知の届け方（now / digest / silent）・理由・まとめ済み・反応を notification_events に持つ。表が無ければ作る。"""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS notification_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            source TEXT NOT NULL,
+            category TEXT NOT NULL,
+            level TEXT NOT NULL,
+            title TEXT,
+            message TEXT NOT NULL,
+            detail TEXT
+        )
+        """
+    )
+    have = {r[1] for r in conn.execute("PRAGMA table_info(notification_events)")}
+    for name, decl in (
+        ("delivery", "TEXT NOT NULL DEFAULT 'now'"),
+        ("reason", "TEXT"),
+        ("digested_at", "TEXT"),
+        ("feedback", "TEXT"),
+    ):
+        if name not in have:
+            conn.execute(f"ALTER TABLE notification_events ADD COLUMN {name} {decl}")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -130,6 +157,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v5_core_events,
     _v6_run_read_external,
     _v7_approval_rules,
+    _v8_notification_attention,
 ]
 BASELINE = 1
 

@@ -64,6 +64,7 @@ def _run_one(r: dict, now: datetime) -> bool:
             level="info",
             category="routine",
             detail=r["title"] + ("（遅れて実行）" if late else ""),
+            reason=f"ルーチン「{r['title']}」の出力のため",
         )
         record_run(r["id"], ran_at=now, status="late" if late else "ok")
     else:
@@ -74,6 +75,7 @@ def _run_one(r: dict, now: datetime) -> bool:
             level="warning",
             category="routine",
             detail=(response or "")[:200],
+            reason=f"ルーチン「{r['title']}」の失敗のため",
         )
         record_run(r["id"], ran_at=now, status="failed")
     return True

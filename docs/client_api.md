@@ -33,7 +33,7 @@ ancilla api token list
 | `GET /api/v1/approval-rules` | 承認の常設ルールとスコープ付き許可（role: read。作成・削除は operate）。`{"rules": [{id, target, verdict, note, created_by, created_at}], "permits": [{id, target, scope, expires_at, created_at}]}`。`target` はツール名（完全一致）か `effect:<effect>`、`verdict` は `allow` / `ask` / `deny`。permits は期限内のものだけ。同梱ルール（`created_by: bundled`）も消せる |
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |
 | `GET /api/v1/timers`, `/timers/{id}` | 秒精度タイマー一覧（`?all=1` で終了済み含む）と `server_now` |
-| `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得） |
+| `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得）。各行に `delivery`（`now` = すぐ届ける / `digest` = 朝のまとめに回す / `silent` = 黙る）と `reason`（その理由の短い文）、`digested_at` `feedback`（`less` / `more` / null）がある。`digest` と `silent` も記録されるので、UI は目立たない場所に出してよい |
 | `GET /api/v1/settings` | 設定の一覧（登録順）。role は operate が必要（read は 403）。`name` `group` `type` `default` `help` `secret` `live` `locked` `source`（`environment` / `.env` / `default`） `set`（値があるか） `value` `restart_required`。秘密の設定は `value` を返さない（書き込み専用。`set` だけ分かる） |
 | `GET /api/v1/threads` | `{"threads": [...]}`。メインが先頭、あとは更新が新しい順。各要素は `id` `kind`（`main` / `topic`） `title` `created_at` `updated_at` |
 | `GET /api/v1/threads/{id}/messages` | `{"thread": {...}, "messages": [{role, content, ts}]}`。存在しない ID は 404 |
@@ -64,6 +64,8 @@ ancilla api token list
 
 `POST /api/v1/voice/tts` — `{"text": "..."}` → `audio/wav` バイナリ（`TTS_BASE_URL` 未設定時は 503、上流エラー時 502）。
 
+`POST /api/v1/notifications/{id}/feedback`（operate） — `{"value": "less" | "more"}` → 200 `{"ok": true}`。`value` が不正なら 400、存在しない通知 ID は 404。`less` を付けると、同じ種類（`source` と `category` の組）の通知は以後 90 日間まとめ（`digest`）に回る（急ぎ・タイマー・リマインダーを除く）。`more` は、その種類の `less` を取り消す。同じ種類の反応は最新の 1 件だけが有効。監査ログ（`notifications`）に残る。
+
 `POST /api/v1/approval-rules`（operate） — `{"target", "verdict", "note"?}` → 201 で行を返す。`target` が登録済みのツール名でも `effect:` + 既知の effect でもない、または `verdict` が不正なら 400。`DELETE /api/v1/approval-rules/{id}` / `DELETE /api/v1/approval-permits/{id}`（operate）は 200 / 404。ルールと許可を変えられるのは利用者だけで、ツール（LLM）からは触れない。作成・削除は監査ログ（`approval_rules`）に残る。deny は常に拒否、ask は毎回カード（自律の Run は拒否）、allow は会話・job などの Run で承認なしになる（heartbeat・アイドル・proactive・event の Run と、外のものを読んだ Run では効かない）。ツール名のルールは `effect:` より優先し、同じ段で重なれば厳しい方（deny > ask > allow）が勝つ。
 
 `POST /api/v1/approvals/{run_id}/approve` / `/reject` — `{"message": "..."}`。CLI（`ancilla approve`）・Discord・Slack と同じ `approve_run` / `reject_run` を呼ぶので、期限（TTL）と Policy の再検査も同一。承認は同期実行で、homelab の再起動は Node の応答待ち（最大 約 60 秒）でブロックする（接続ごとのスレッドなので他は塞がれない）。拒否・期限切れ・Policy DENY も 200 でメッセージに入る。承認待ちの確保は DB の `UPDATE ... WHERE status='pending'` で原子的に行うため、同時に承認しても実行は 1 回。承認の body に `{"remember": "always"}` を付けると、そのツールの allow ルールを作る。`{"remember": "task", "hours": N}`（1〜168）は、その Run のスコープ（job の Run なら `task:<id>`、それ以外は `conversation`）で N 時間の許可を作る（標準モードの external_write だけに効く）。承認が成功したときだけ残り、不正な値は承認せずに 400。ホストでの実行（privileged）のツールは `always` にできない（400）。allow ルールでも、ホストでの実行を通すのは会話だけ（仕事・ルーチン・自律では拒否）。承認者は `pending_approvals.resolved_by` と `action_log.approved_by` に `webui:<token名>` / `cli` / `discord` / `slack` で残る。
@@ -77,7 +79,7 @@ ancilla api token list
 - `event: approvals_changed` / `data: {}`（id なし）：承認待ちの増減・状態変化。`/approvals` を取り直す。
 - `event: timers_changed` / `data: <TimersPayload>`：タイマーの作成・更新・満了・停止・取消。
 - `event: timer_fired` / `data: <TimerItem>`：タイマーが満了して `firing` になった瞬間。
-- `event: notification` / `id: <notification_events.id>` / `data: <Notification JSON>`：`append_notification` で記録された通知（Discord / Slack の配送キューには干渉しない）。
+- `event: notification` / `id: <notification_events.id>` / `data: <Notification JSON>`：`append_notification` で記録された通知（Discord / Slack の配送キューには干渉しない）。すべての通知が流れ、`delivery`（`now` / `digest` / `silent`）と `reason` を持つ。Discord / Slack が即時に送るのは `now` だけで、WebUI は `digest` と `silent` を目立たせずに出せる。
 - `: heartbeat` コメントを約 15 秒ごと。
 - 追い付き：`Last-Event-ID` ヘッダー（または `?after=<id>`）で `homelab_event`、`?after_notification=<id>` で `notification` の再接続後追い付きができる。無指定なら接続後の新規のみ。
 - タイマー・通知変更時は `threading.Condition` で即時 wakeup しつつ、DB の変更は約 2 秒ごとにポーリングする。接続ごとにスレッドを使うため他のリクエストは塞がれない。

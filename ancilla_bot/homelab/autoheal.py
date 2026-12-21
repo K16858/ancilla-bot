@@ -63,7 +63,7 @@ def _note(n: int, text: str) -> None:
 
 def _notify(n: int, text: str, level: str = "warning") -> None:
     try:
-        append_notification(message=text, source="system", level=level, title=incidents.fmt_id(n))
+        append_notification(message=text, source="system", level=level, title=incidents.fmt_id(n), category="incident")
     except Exception as e:
         logger.warning("autoheal notify failed: {}", e)
 

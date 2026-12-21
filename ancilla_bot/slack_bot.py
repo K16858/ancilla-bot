@@ -23,6 +23,7 @@ from slack_bolt import App
 
 from ancilla_bot import settings
 from ancilla_bot.notifications.pending_take import requeue_pending_jsonl_lines, take_pending_jsonl_lines
+from ancilla_bot.notifications.attention import with_reason
 from ancilla_bot.runtime.approval import parse_approval_command, request_core_approval
 from slack_bolt.adapter.socket_mode import SocketModeHandler
 
@@ -130,8 +131,7 @@ def _notify_loop(app: App, channel_id: str) -> None:
                 msg = f"{prefix}*[{title}]*\n{msg}"
             elif prefix:
                 msg = prefix + msg
-            if len(msg) > NOTIFY_MAX_MESSAGE_CHARS:
-                msg = msg[:NOTIFY_MAX_MESSAGE_CHARS] + "..."
+            msg = with_reason(msg, rec.get("reason"), NOTIFY_MAX_MESSAGE_CHARS)
             try:
                 app.client.chat_postMessage(channel=channel_id, text=msg)
             except Exception:

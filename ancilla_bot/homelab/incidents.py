@@ -97,7 +97,7 @@ def _dur(a: str, b: str) -> str:
     return f"{m // 60}時間{m % 60}分" if m >= 60 else f"{m}分"
 
 
-def _notify(text: str, level: str, iid: int) -> None:
+def _notify(text: str, level: str, iid: int, subject: str | None = None) -> None:
     try:
         append_notification(
             message=text,
@@ -105,6 +105,7 @@ def _notify(text: str, level: str, iid: int) -> None:
             level=level,
             title=fmt_id(iid),
             category="incident",
+            reason=f"{subject} のインシデントのため" if subject else None,
         )
     except Exception as ex:  # 通知の失敗で Incident 処理を止めない
         logger.warning("incident notify failed: {}", ex)
@@ -152,7 +153,7 @@ def handle(e: dict) -> None:
                           (now, row["id"]))
                 _link(c, row["id"], e, "own")
                 msgs.append((f"{_name(i, row['subject'])} が回復し、解決しました（継続 {_dur(row['detected_at'], now)}）",
-                             "info", row["id"]))
+                             "info", row["id"], row["subject"]))
         else:
             sev = _severity(i, e)
             row, role = _route(c, i, e)
@@ -164,7 +165,7 @@ def handle(e: dict) -> None:
                     c.execute("UPDATE incidents SET severity=?, kind=? WHERE id=?",
                               (max(sev, row["severity"], key=_RANK.get), kind, row["id"]))
                     if up:
-                        msgs.append((_text(i, row["subject"], e["kind"], sev, "深刻度上昇"), sev, row["id"]))
+                        msgs.append((_text(i, row["subject"], e["kind"], sev, "深刻度上昇"), sev, row["id"], row["subject"]))
             else:
                 limit = (datetime.fromisoformat(now) - REOPEN_WITHIN).isoformat(timespec="seconds")
                 old = c.execute("SELECT * FROM incidents WHERE subject=? AND kind=? AND status='resolved' "
@@ -175,7 +176,7 @@ def handle(e: dict) -> None:
                               "resolved_at=NULL, resolved_by=NULL WHERE id=?", (sev, old["id"]))
                     _link(c, old["id"], e, "own")
                     msgs.append((_text(i, e["subject"], e["kind"], sev, "再オープン", _affected(i, e["subject"])),
-                                 sev, old["id"]))
+                                 sev, old["id"], e["subject"]))
                     created.append((old["id"], True))
                 else:
                     aff = _affected(i, e["subject"])
@@ -183,10 +184,10 @@ def handle(e: dict) -> None:
                         "INSERT INTO incidents (subject, kind, severity, detected_at, affected) VALUES (?,?,?,?,?)",
                         (e["subject"], e["kind"], sev, now, json.dumps(aff))).lastrowid
                     _link(c, iid, e, "own")
-                    msgs.append((_text(i, e["subject"], e["kind"], sev, "検知", aff), sev, iid))
+                    msgs.append((_text(i, e["subject"], e["kind"], sev, "検知", aff), sev, iid, e["subject"]))
                     created.append((iid, False))
-    for text, level, iid in msgs:  # commit 後に通知・hook
-        _notify(text, level, iid)
+    for text, level, iid, subject in msgs:  # commit 後に通知・hook
+        _notify(text, level, iid, subject)
     for iid, reopened in created:
         for fn in _created_hooks:
             try:

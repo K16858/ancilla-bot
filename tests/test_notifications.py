@@ -17,7 +17,7 @@ def _clean_hooks():
 
 def test_append_notification_writes_jsonl(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ANCILLA_NOTIFICATIONS_DIR", str(tmp_path))
-    append_notification("hello", source="system", title="t", detail="d")
+    append_notification("hello", source="system", level="warning", title="t", detail="d")
     line = (tmp_path / "pending.jsonl").read_text(encoding="utf-8").strip()
     rec = json.loads(line)
     assert rec["message"] == "hello"
@@ -28,7 +28,7 @@ def test_append_notification_writes_jsonl(tmp_path: Path, monkeypatch):
 
 def test_append_report_sets_source(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ANCILLA_NOTIFICATIONS_DIR", str(tmp_path))
-    append_report("title", "body")
+    append_report("title", "body", urgent=True)
     rec = json.loads((tmp_path / "pending.jsonl").read_text(encoding="utf-8"))
     assert rec["source"] == "report"
     assert rec["title"] == "title"
@@ -47,7 +47,7 @@ def test_notification_events_persisted_across_pending_take(tmp_path: Path, monke
         title="INC-000001",
         category="incident",
     )
-    id2 = append_report("daily", "summary body")
+    id2 = append_report("daily", "summary body", urgent=True)
     assert id2 > id1
     assert store.last_notification_id() == id2
 

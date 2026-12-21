@@ -15,6 +15,7 @@ from typing import Any, Callable, Iterator
 from loguru import logger
 
 from ancilla_bot import settings
+from ancilla_bot.notifications.attention import NOW, decide
 from ancilla_bot.heartbeat import db
 
 PENDING_FILE = "pending.jsonl"
@@ -28,7 +29,11 @@ CREATE TABLE IF NOT EXISTS notification_events (
     level TEXT NOT NULL,
     title TEXT,
     message TEXT NOT NULL,
-    detail TEXT
+    detail TEXT,
+    delivery TEXT NOT NULL DEFAULT 'now',
+    reason TEXT,
+    digested_at TEXT,
+    feedback TEXT
 )
 """
 
@@ -81,38 +86,46 @@ def append_notification(
     detail: str | None = None,
     title: str | None = None,
     category: str | None = None,
+    reason: str | None = None,
+    urgent: bool = False,
 ) -> int:
     """
-    送信待ちの能動通知を 1 件、pending.jsonl と SQLite の notification_events に記録する。
+    能動通知を 1 件記録する。今届けるか・まとめに回すか・黙るかは attention.decide が決める。
 
+    now のものだけ pending.jsonl（Discord / Slack が拾う）に積み、すべて SQLite の notification_events に残す。
+    reason を渡すと理由の文面だけが置き換わる（delivery は変わらない）。
     source は system / report / email などを想定する。
     """
-    path = _pending_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     now = datetime.now().astimezone()
-    ts = now.strftime("%Y-%m-%d %H:%M")
-    record = {
-        "ts": ts,
-        "source": source,
-        "level": level,
-        "message": message,
-    }
-    if title is not None:
-        record["title"] = title
-    if detail is not None:
-        record["detail"] = detail
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False) + "\n")
-
     cat = (category or "").strip() or ("report" if source == "report" else "system")
+    delivery, default_reason = decide(source, level, cat, title, message, urgent=urgent, now=now)
+    reason = (reason or "").strip() or default_reason
     created_at = now.isoformat(timespec="seconds")
     with _conn() as c:
         cur = c.execute(
-            "INSERT INTO notification_events (created_at, source, category, level, title, message, detail) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (created_at, source, cat, level, title, message, detail),
+            "INSERT INTO notification_events (created_at, source, category, level, title, message, detail, delivery, reason) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (created_at, source, cat, level, title, message, detail, delivery, reason),
         )
         eid = int(cur.lastrowid)
+
+    if delivery == NOW:
+        path = _pending_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        record = {
+            "id": eid,
+            "ts": now.strftime("%Y-%m-%d %H:%M"),
+            "source": source,
+            "level": level,
+            "message": message,
+            "reason": reason,
+        }
+        if title is not None:
+            record["title"] = title
+        if detail is not None:
+            record["detail"] = detail
+        with path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(record, ensure_ascii=False) + "\n")
 
     event = {
         "id": eid,
@@ -123,12 +136,45 @@ def append_notification(
         "title": title,
         "message": message,
         "detail": detail,
+        "delivery": delivery,
+        "reason": reason,
     }
     _emit(event)
     return eid
 
 
-def append_report(title: str, message: str, detail: str | None = None) -> int:
+def set_feedback(notification_id: int, value: str) -> bool:
+    """通知への反応（less / more）を付ける。同じ (source, category) の古い反応は消える（最新が勝つ）。無い id は False。"""
+    if value not in ("less", "more"):
+        raise ValueError("value は less か more です")
+    with _conn() as c:
+        row = c.execute("SELECT source, category FROM notification_events WHERE id=?", (notification_id,)).fetchone()
+        if row is None:
+            return False
+        c.execute(
+            "UPDATE notification_events SET feedback=NULL WHERE source=? AND category=? AND id<>?",
+            (row["source"], row["category"], notification_id),
+        )
+        c.execute("UPDATE notification_events SET feedback=? WHERE id=?", (value, notification_id))
+    return True
+
+
+def take_digest(limit: int = 50) -> list[dict[str, Any]]:
+    """まとめ待ちの通知を古い順に最大 limit 件返し、読んだ印（digested_at）を付ける。"""
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT * FROM notification_events WHERE delivery='digest' AND digested_at IS NULL ORDER BY id ASC LIMIT ?",
+            (limit,),
+        ).fetchall()
+        if rows:
+            c.execute(
+                f"UPDATE notification_events SET digested_at=? WHERE id IN ({','.join('?' * len(rows))})",
+                [datetime.now().astimezone().isoformat(timespec="seconds"), *[r["id"] for r in rows]],
+            )
+    return [dict(r) for r in rows]
+
+
+def append_report(title: str, message: str, detail: str | None = None, urgent: bool = False) -> int:
     """
     自律的な報告・共有（提案箱相当）をキューに追加するヘルパー
     """
@@ -139,6 +185,7 @@ def append_report(title: str, message: str, detail: str | None = None) -> int:
         detail=detail,
         title=title,
         category="report",
+        urgent=urgent,
     )
 
 

@@ -224,3 +224,11 @@ def test_poisoned_todo_stays_pending_but_stops_retrying(monkeypatch):
     assert list_notifications()[0]["level"] == "warning"
     _iterate(monkeypatch, agent)
     assert len(agent.calls) == heartbeat_retry.MAX_FAILS
+
+
+def test_due_user_todo_notifies_now(monkeypatch):
+    """利用者が時刻を決めた ToDo の結果はまとめに回さず、今すぐ知らせる。"""
+    db.create_user_task("todo", "書類を出す", "2000-01-01 00:00:00")
+    _iterate(monkeypatch, FakeAgent("書類の時間です。"))
+    [n] = list_notifications()
+    assert (n["category"], n["delivery"]) == ("reminder", "now")

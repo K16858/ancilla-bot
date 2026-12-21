@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ancilla_bot.heartbeat.db import manage_state as heartbeat_manage_state
-from ancilla_bot.tools.notify_user import notify_user
+from ancilla_bot.tools.notify_user import notification_digest, notify_user
 from ancilla_bot.tools.schemas import _schema
 from ancilla_bot.tools.spec import ToolSpec, register
 
@@ -206,6 +206,10 @@ register(ToolSpec(
                 "type": "string",
                 "description": "Dedupe key for inform/suggest/warning",
             },
+            "urgent": {
+                "type": "boolean",
+                "description": "Only when the user must see this now (bypasses digest and quiet hours)",
+            },
         },
         required=["message", "intent"],
     ),
@@ -223,4 +227,14 @@ register(ToolSpec(
     ),
     "local_read", "memory",
     finish,
+))
+
+
+register(ToolSpec(
+    "notification_digest",
+    "Return notifications held back for the digest (oldest first, max 50) and mark them as read. "
+    "Use in the morning brief.",
+    _schema({}),
+    "local_read", "os",
+    notification_digest,
 ))
