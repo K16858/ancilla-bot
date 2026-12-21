@@ -7,7 +7,7 @@ from typing import Any
 from loguru import logger
 
 from ancilla_bot import settings
-from ancilla_bot.core.run_context import is_autonomous, run_source
+from ancilla_bot.core.run_context import has_read_external, is_autonomous, run_source
 from ancilla_bot.runtime.capability import get_capability
 
 ALLOW = "allow"
@@ -36,7 +36,7 @@ def approval_mode() -> str:
 
 def _mode_verdict(effect: str) -> str:
     mode = approval_mode()
-    if is_autonomous() and mode == "auto":
+    if mode == "auto" and (is_autonomous() or has_read_external()):  # 外を読んだ Run は auto でも standard
         mode = "standard"
     return _MODE_TABLE[mode].get(effect, ALLOW)
 

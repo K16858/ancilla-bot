@@ -466,6 +466,31 @@ def update_agent_run_status(
         )
 
 
+def mark_run_read_external(run_id: str) -> None:
+    ensure_schema()
+    with _conn() as c:
+        c.execute("UPDATE agent_runs SET read_external = 1 WHERE id = ?", (run_id,))
+
+
+def run_read_external(run_id: str | None) -> bool:
+    if not run_id:
+        return False
+    ensure_schema()
+    with _conn() as c:
+        row = c.execute("SELECT read_external FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+    return bool(row and row[0])
+
+
+def task_read_external(task_id: int) -> bool:
+    """job に紐付いた Run のどれかが外のものを読んだか（前の Run の記録を渡す先の Run に印を引き継ぐ）。"""
+    ensure_schema()
+    with _conn() as c:
+        row = c.execute(
+            "SELECT 1 FROM agent_runs WHERE task_id = ? AND read_external = 1 LIMIT 1", (int(task_id),)
+        ).fetchone()
+    return row is not None
+
+
 def create_agent_run_step(
     run_id: str,
     *,
@@ -511,7 +536,7 @@ def list_agent_runs(limit: int = 20) -> list[dict[str, Any]]:
     with _conn() as c:
         cur = c.execute(
             "SELECT id, status, source, user_input, parent_run_id, last_error, "
-            "created_at, updated_at, completed_at "
+            "created_at, updated_at, completed_at, read_external "
             "FROM agent_runs ORDER BY created_at DESC LIMIT ?",
             (limit,),
         )
@@ -523,7 +548,7 @@ def get_agent_run(run_id: str) -> dict[str, Any] | None:
     with _conn() as c:
         cur = c.execute(
             "SELECT id, status, source, user_input, parent_run_id, last_error, "
-            "created_at, updated_at, completed_at "
+            "created_at, updated_at, completed_at, read_external "
             "FROM agent_runs WHERE id = ?",
             (run_id,),
         )

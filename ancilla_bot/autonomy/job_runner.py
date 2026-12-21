@@ -93,7 +93,12 @@ def run_next_job(runtime: AgentRuntime, now: datetime | None = None) -> bool:
         try:
             history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
             response, _emotion = run_agent_loop_with_tools(
-                _build_message(job), history, on_turn=None, source="job", max_turns=JOB_MAX_TOOL_TURNS
+                _build_message(job),
+                history,
+                on_turn=None,
+                source="job",
+                max_turns=JOB_MAX_TOOL_TURNS,
+                read_external=db.task_read_external(job["id"]),  # 前の Run の記録に外で読んだ内容が入る
             )
         except Exception as e:
             logger.warning("job {} failed: {}", job["id"], e)

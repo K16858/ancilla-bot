@@ -12,13 +12,23 @@ from loguru import logger
 from ancilla_bot import settings
 from ancilla_bot.core.cancel import is_cancelled, is_suspended
 from ancilla_bot.core.reflection import verify_answer
-from ancilla_bot.core.run_context import current_run_id, is_autonomous, run_source, run_task_id
+from ancilla_bot.core.run_context import (
+    current_run_id,
+    has_read_external,
+    is_autonomous,
+    mark_read_external,
+    run_source,
+    run_task_id,
+)
+from ancilla_bot.core.run_context import read_external as _read_external_var
 from ancilla_bot.heartbeat.db import (
     append_audit_log,
     complete_agent_run_step,
     create_agent_run,
     create_agent_run_step,
     link_run_to_task,
+    mark_run_read_external,
+    run_read_external,
     resolve_pending_approval,
     update_agent_run_status,
 )
@@ -58,6 +68,16 @@ def _finish_run(run_id: str, status: str, *, last_error: str = "", completed: bo
 
     update_agent_run_status(run_id, status, last_error=last_error)
     flush_skill_runs(run_id, completed=completed)
+
+
+def _note_external_read(run_id: str, tool_name: str, result: str) -> None:
+    """実行されて正常に返った外部系ツールの出力は外のもの。Run に印を付け、記録する。"""
+    from ancilla_bot.runtime.capability import effect_for
+
+    if result.startswith("Error") or effect_for(tool_name) not in ("external_read", "external_write", "send"):
+        return
+    mark_read_external()
+    mark_run_read_external(run_id)
 
 
 _REPEATED_CALL_WARNING: Final[str] = (
@@ -151,6 +171,7 @@ def run_agent_loop_with_tools(
     source: str = "unknown",
     parent_run_id: str | None = None,
     task_key: str = "",
+    read_external: bool = False,
 ) -> tuple[str, str | None]:
     """
     ツール呼び出しありの ReAct ループ。
@@ -163,6 +184,8 @@ def run_agent_loop_with_tools(
     """
     logger.info("user_input={!r}", user_input[:100] + "..." if len(user_input) > 100 else user_input)
     token = run_source.set(source)
+    # 親の Run（中断の再開）が外を読んでいたなら、記録を引き継ぐ新しい Run も印付きで始める
+    ext_token = _read_external_var.set(read_external or run_read_external(parent_run_id))
     from ancilla_bot.runtime.persona import _temporary_persona
     from ancilla_bot.skills.evolution import reset_skill_run_tracking, restore_skill_run_tracking
 
@@ -184,6 +207,7 @@ def run_agent_loop_with_tools(
     finally:
         restore_skill_run_tracking(skill_tokens)
         _temporary_persona.reset(persona_token)
+        _read_external_var.reset(ext_token)
         run_source.reset(token)
 
 
@@ -206,6 +230,8 @@ def _run_agent_loop_with_tools(
     create_agent_run(run_id, source=source, user_input=user_input, parent_run_id=parent_run_id)
     if run_task_id.get() is not None:  # 背景の job の Run
         link_run_to_task(run_id, run_task_id.get())
+    if has_read_external():  # 印付きで始まる Run
+        mark_run_read_external(run_id)
     history = list(conversation_history or [])
     messages: list[dict[str, Any]] = [
         {
@@ -254,6 +280,7 @@ def continue_after_approval(
 
     token = run_source.set(source)
     run_token = current_run_id.set(run_id)
+    ext_token = _read_external_var.set(run_read_external(run_id))  # 承認待ちまでに読んだ分を戻す
     from ancilla_bot.runtime.persona import _temporary_persona
     from ancilla_bot.skills.evolution import reset_skill_run_tracking, restore_skill_run_tracking
 
@@ -286,6 +313,7 @@ def continue_after_approval(
             else:
                 result = func(**args)
                 step_status = "tool_succeeded"
+                _note_external_read(run_id, tool_name, result)
         except Exception as e:
             result = f"Error: {e!s}"
             step_status = "tool_failed"
@@ -328,6 +356,7 @@ def continue_after_approval(
         restore_skill_run_tracking(skill_tokens)
         _temporary_persona.reset(persona_token)
         current_run_id.reset(run_token)
+        _read_external_var.reset(ext_token)
         run_source.reset(token)
 
 
@@ -499,6 +528,7 @@ def _agent_loop_turns(
                 logger.info("tool_result status={} summary={!r}", step_status, summary)
                 logger.debug("tool_result full observation={!r}", observation[:500])
                 if step_status == "tool_succeeded":
+                    _note_external_read(run_id, parsed_result.action, result)
                     complete_agent_run_step(step_id, step_status, observation=result)
                 else:
                     if step_status == "tool_failed":

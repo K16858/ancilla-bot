@@ -15,6 +15,18 @@ current_run_id: ContextVar[str] = ContextVar("current_run_id", default="")
 # いまの Run が担当している job の id（背景の実行者だけが入れる）
 run_task_id: ContextVar[int | None] = ContextVar("run_task_id", default=None)
 
+# この Run が外のもの（Web・検索・外部サービス）を読んだ印。外で読んだ内容に動かされうるので、方針が厳しくなる
+read_external: ContextVar[bool] = ContextVar("read_external", default=False)
+
+
+def mark_read_external() -> None:
+    read_external.set(True)
+
+
+def has_read_external() -> bool:
+    return read_external.get()
+
+
 _AUTONOMOUS = frozenset({"idle_reflection", "heartbeat", "proactive", "event", "routine", "job"})
 
 

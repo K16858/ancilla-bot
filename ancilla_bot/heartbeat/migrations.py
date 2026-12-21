@@ -87,7 +87,18 @@ def _v5_core_events(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX idx_core_events_handled ON core_events (handled_at, kind)")
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v2_routines, _v3_task_kind, _v4_threads, _v5_core_events]
+def _v6_run_read_external(conn: sqlite3.Connection) -> None:
+    """外のものを読んだ Run の印（core/run_context.py の read_external）。"""
+    conn.execute("ALTER TABLE agent_runs ADD COLUMN read_external INTEGER NOT NULL DEFAULT 0")
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
+    _v2_routines,
+    _v3_task_kind,
+    _v4_threads,
+    _v5_core_events,
+    _v6_run_read_external,
+]
 BASELINE = 1
 
 

@@ -104,7 +104,7 @@ def test_one_job_per_call_oldest_first(calls):
     _job("まだ先", "2026-12-21 09:00:00")
     rt = AgentRuntime()
     assert job_runner.run_next_job(rt, NOW) is True
-    assert len(calls) == 1 and "古い" in calls[0][0] and calls[0][1:] == ("job", {"max_turns": job_runner.JOB_MAX_TOOL_TURNS})
+    assert len(calls) == 1 and "古い" in calls[0][0] and calls[0][1:] == ("job", {"max_turns": job_runner.JOB_MAX_TOOL_TURNS, "read_external": False})
     assert db.get_user_task(a)["status"] == "waiting_input"  # 報告なしで終了（偽の Run は task_update しない）
     assert db.get_user_task(b)["status"] == "pending"
     assert job_runner.run_next_job(rt, NOW) is True and "新しい" in calls[1][0]
