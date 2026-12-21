@@ -105,3 +105,15 @@ def test_read_token_forbidden(api):
         assert httpx.request(method, base + "/api/v1" + path, headers=r, json={"text": "a"}).status_code == 403
     assert db.get_user_task(j)["status"] == "waiting_input" and routines.get_routine(rid) is not None
     assert audit() == []
+
+
+def test_cancel_running_job_stops_its_run():
+    """進行中の job をやめると、動いている Run にも取り消しを立てる（待っている job では立てない）。"""
+    from ancilla_bot.api import inbox_api
+
+    calls = []
+    j, p = job("in_progress"), job("pending")
+    assert inbox_api.cancel(p, stop_running=lambda: calls.append(1) or True)[0] == 200
+    assert calls == []
+    assert inbox_api.cancel(j, stop_running=lambda: calls.append(1) or True)[0] == 200
+    assert calls == [1]

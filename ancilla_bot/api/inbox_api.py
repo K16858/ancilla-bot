@@ -6,7 +6,7 @@ import json
 import sqlite3
 from contextlib import closing
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Callable
 
 from ancilla_bot.autonomy import routines
 from ancilla_bot.heartbeat import db
@@ -59,13 +59,15 @@ def reply(task_id: int, text: Any) -> tuple[int, dict]:
     return 200, {"ok": True}
 
 
-def cancel(task_id: int) -> tuple[int, dict]:
+def cancel(task_id: int, stop_running: Callable[[], bool] | None = None) -> tuple[int, dict]:
     t = db.get_user_task(task_id)
     if t is None:
         return 404, {"error": "task not found"}
     if t["completed"] or t["status"] in ("completed", "failed", "cancelled"):
         return 409, {"error": "すでに終わっています"}
     db.set_user_task_status([task_id], "cancelled")
+    if t["status"] == "in_progress" and stop_running is not None:
+        stop_running()  # 動いている job の Run も止める（in_progress の job は同時に1つだけ）
     db.append_audit_log("inbox", f"cancel {t['kind']} {task_id}")
     return 200, {"ok": True}
 

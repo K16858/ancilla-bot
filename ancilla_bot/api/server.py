@@ -60,6 +60,7 @@ def make_server(
     handler: Callable[..., str],
     *,
     cancel_handler: Callable[[], bool] | None = None,
+    job_cancel_handler: Callable[[], bool] | None = None,
     companion_handler: Callable[..., dict[str, Any]] | None = None,
     companion_end_handler: Callable[[str], bool] | None = None,
 ) -> ThreadingHTTPServer:
@@ -335,7 +336,7 @@ def make_server(
             m = re.fullmatch(r"/api/v1/tasks/(\d+)/(reply|cancel)", u.path)
             if m:
                 if m[2] == "cancel":
-                    self._json(*inbox_api.cancel(int(m[1])))
+                    self._json(*inbox_api.cancel(int(m[1]), stop_running=job_cancel_handler))
                 else:
                     data = self._parse_json_dict(raw)
                     if data is not None:
@@ -628,6 +629,7 @@ def run_server(
     handler: Callable[..., str],
     *,
     cancel_handler: Callable[[], bool] | None = None,
+    job_cancel_handler: Callable[[], bool] | None = None,
     companion_handler: Callable[..., dict[str, Any]] | None = None,
     companion_end_handler: Callable[[str], bool] | None = None,
 ) -> None:
@@ -636,6 +638,7 @@ def run_server(
         port,
         handler,
         cancel_handler=cancel_handler,
+        job_cancel_handler=job_cancel_handler,
         companion_handler=companion_handler,
         companion_end_handler=companion_end_handler,
     ).serve_forever()

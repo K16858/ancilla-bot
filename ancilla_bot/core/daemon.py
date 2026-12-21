@@ -113,6 +113,7 @@ def run_core(args: argparse.Namespace) -> None:
             api_port,
             chat_handler,
             cancel_handler=lambda: runtime.cancel("interactive"),
+            job_cancel_handler=lambda: runtime.cancel("autonomous"),
             companion_handler=companion_handler,
             companion_end_handler=lambda sid: end_session(),
         ),
