@@ -7,7 +7,7 @@ import threading
 
 from ancilla_bot.cli import envfile
 from ancilla_bot.heartbeat.db import append_audit_log
-from ancilla_bot.settings import BY_NAME, SETTINGS, _convert
+from ancilla_bot.settings import BY_NAME, DOTENV_KEYS, SETTINGS, _convert
 
 _lock = threading.Lock()
 # 再起動まで効かない（.env には書いたが os.environ は古いまま）設定名
@@ -75,8 +75,10 @@ def patch(body: dict) -> tuple[int, dict]:
             if BY_NAME[name].live:
                 if value:
                     os.environ[name] = value
+                    DOTENV_KEYS.add(name)  # .env から載せた値（あとで .env を直されても実環境と見なさない）
                 else:
                     os.environ.pop(name, None)
+                    DOTENV_KEYS.discard(name)
                 applied.append(name)
             else:
                 _pending.add(name)

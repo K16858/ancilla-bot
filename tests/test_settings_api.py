@@ -17,12 +17,17 @@ LOCKED = "ANCILLA_API_PORT"
 
 @pytest.fixture(autouse=True)
 def clean(monkeypatch):
+    from ancilla_bot.settings import DOTENV_KEYS
+
+    saved = set(DOTENV_KEYS)
     settings_api._pending.clear()
     for n in (LIVE, LIVE_INT, SECRET, NONLIVE):  # setenv→delenv で「元は未設定」を記録し、コード側の書き込みも戻す
         monkeypatch.setenv(n, "x")
         monkeypatch.delenv(n)
     yield
     settings_api._pending.clear()
+    DOTENV_KEYS.clear()
+    DOTENV_KEYS.update(saved)
 
 
 def file_text():
@@ -121,3 +126,10 @@ def test_http_roles_and_round_trip(api):
     assert bad.status_code == 400 and bad.json()["name"] == LIVE
     items = {i["name"]: i for i in httpx.get(url, headers=o).json()}
     assert items[LIVE]["value"] == "m" and items[NONLIVE]["restart_required"] is True
+
+
+def test_key_first_set_from_the_screen_stays_dotenv_after_the_file_changes():
+    assert settings_api.patch({"values": {LIVE: "m1"}})[0] == 200
+    envfile.set_values({LIVE: "m2"})  # 動いている間に setup set などで .env を直す
+    assert envfile.value_source(LIVE) == ".env"
+    assert settings_api.patch({"values": {LIVE: "m3"}})[0] == 200  # 409 にならない
