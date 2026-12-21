@@ -16,7 +16,6 @@ def test_bash_denied_when_autonomous():
 
 
 def test_bash_requires_approval_when_interactive(monkeypatch):
-    monkeypatch.delenv("ANCILLA_SANDBOX", raising=False)
     token = run_source.set("user")
     try:
         assert decide("bash").verdict == REQUIRE_APPROVAL
@@ -25,11 +24,11 @@ def test_bash_requires_approval_when_interactive(monkeypatch):
         run_source.reset(token)
 
 
-def test_bash_allowed_with_docker_sandbox(monkeypatch):
+def test_old_sandbox_env_is_ignored_bash_stays_privileged(monkeypatch):
     monkeypatch.setenv("ANCILLA_SANDBOX", "docker")
     token = run_source.set("user")
     try:
-        assert decide("bash").verdict == ALLOW
+        assert decide("bash").verdict == REQUIRE_APPROVAL
     finally:
         run_source.reset(token)
 
@@ -46,7 +45,6 @@ def test_persona_switch_does_not_lift_effect_gate(monkeypatch, tmp_path):
     root = Path(__file__).resolve().parents[1]
     monkeypatch.setenv("ANCILLA_PERSONAS_DIR", str(root / "personas"))
     monkeypatch.setenv("ANCILLA_ACTIVE_PERSONA_PATH", str(tmp_path / "active_persona.txt"))
-    monkeypatch.delenv("ANCILLA_SANDBOX", raising=False)
     persona_mod.end_temporary_persona()
     token = run_source.set("user")
     try:

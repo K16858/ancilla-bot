@@ -10,7 +10,6 @@ from ancilla_bot.tools import bash as bash_mod
 @pytest.fixture(autouse=True)
 def workspace(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path))
-    monkeypatch.setenv("ANCILLA_SANDBOX", "none")
     monkeypatch.delenv("ANCILLA_BASH_ALLOWLIST", raising=False)
     return tmp_path
 
@@ -65,19 +64,3 @@ def test_output_is_truncated():
     assert out.endswith("... (output truncated)")
     assert len(out) < bash_mod.MAX_OUTPUT_CHARS + 30
     assert bash_mod._format_output(subprocess.CompletedProcess("x", 0, stdout="", stderr="")) == "(no output)"
-
-
-def test_docker_sandbox_isolates_network_and_mounts_workspace(monkeypatch, workspace: Path):
-    seen = {}
-
-    def fake_run(cmd, **kwargs):
-        seen["cmd"] = cmd
-        return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
-
-    monkeypatch.setenv("ANCILLA_SANDBOX", "docker")
-    monkeypatch.setattr(bash_mod.subprocess, "run", fake_run)
-    assert bash_mod.bash("ls") == "ok"
-    cmd = seen["cmd"]
-    assert "--network=none" in cmd
-    assert f"{workspace.resolve()}:/workspace:rw" in cmd
-    assert cmd[-3:] == ["sh", "-c", "ls"]

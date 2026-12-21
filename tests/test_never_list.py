@@ -60,7 +60,6 @@ def test_bash_never_list(monkeypatch, mode, source):
 
 
 def test_bash_not_on_list_still_asks(monkeypatch):
-    monkeypatch.delenv("ANCILLA_SANDBOX", raising=False)
     token = run_source.set("user")
     try:
         assert decide("bash", {"command": "ls -la"}).verdict == "require_approval"

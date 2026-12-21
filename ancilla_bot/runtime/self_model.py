@@ -12,14 +12,13 @@ def format_runtime_self_model() -> str:
     caps = list_capabilities()
     names = [c.name for c in caps if "__" not in c.name]
     mcp_n = sum(1 for c in caps if "__" in c.name)
-    sandbox = settings.get("ANCILLA_SANDBOX").strip().lower() or "none"
     allow = settings.get("ANCILLA_BASH_ALLOWLIST").strip() or "(none)"
     persona = get_active_persona()
     lines = [
         "## Runtime self model",
         f"active_persona: {persona.name}",
         f"run_source: {run_source.get()}",
-        f"sandbox: {sandbox}",
+        f"sandbox_run: {'available' if any(c.name == 'sandbox_run' and c.available for c in caps) else 'unavailable (no Docker)'}",
         f"bash_allowlist: {allow}",
         f"approval_mode: {approval_mode()}",
         "permissions:",

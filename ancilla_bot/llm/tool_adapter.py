@@ -52,8 +52,12 @@ def _build_native_tool_message(
 
 
 def _build_ollama_tools() -> list[dict[str, Any]]:
+    from ancilla_bot.runtime.capability import tool_available
+
     tools: list[dict[str, Any]] = []
     for name, desc in TOOL_DESCRIPTIONS.items():
+        if not tool_available(name):
+            continue
         short = _short_tool_description(desc)
         tools.append(
             {

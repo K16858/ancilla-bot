@@ -18,7 +18,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
   - Routines: recurring background jobs (daily / weekly / interval) created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template
   - MCP support as both client (`mcp.json`, including bundled `prometheus` and `wazuh` plugins) and server (`ancilla mcp` stdio & `/mcp` Streamable HTTP)
 - **Persistent Memory & Customization**: SQLite-backed tasks, reminders, scoped memories, procedures, and artifacts; rolling history compression; customizable prompts (`CHARACTER.md`, `AGENT.native.md`, `USER.md`), runtime personas (`general`, `researcher`, `developer`, `operator`), and `skills/`.
-- **Autonomous Loops & Policy Gate**: Scheduled task/reminder execution (Fast Heartbeat), Idle Reflection, proactive rules, fail-closed capability policies, approval workflows (via CLI, WebUI, Discord, or Slack), and optional Docker `bash` sandboxing.
+- **Autonomous Loops & Policy Gate**: Scheduled task/reminder execution (Fast Heartbeat), Idle Reflection, proactive rules, fail-closed capability policies, approval workflows (via CLI, WebUI, Discord, or Slack), and an isolated `sandbox_run` tool (needs Docker; `bash` always runs on the host and asks for approval).
 - **HomeLab Monitoring & Self-Healing**: Inventory-driven (`data/homelab.yaml`) monitoring via `ancilla node` agents (Linux `systemd` / Windows Task Scheduler) and Core health checks, confirmed state-change events, incident deduplication with automated LLM diagnosis, and conditional self-healing with a global `autoheal` kill switch.
 
 ## Requirements
@@ -26,7 +26,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
 - Python 3.11+
 - `git`
 - LLM backend: [Ollama](https://ollama.com/) or an OpenAI-compatible API
-- Optional: Node.js 22+ and `npm` (to build the WebUI and Companion UI), Docker (for containerized Core or `ANCILLA_SANDBOX=docker`)
+- Optional: Node.js 22+ and `npm` (to build the WebUI and Companion UI), Docker (for containerized Core or the `sandbox_run` code sandbox)
 
 ## Installation
 

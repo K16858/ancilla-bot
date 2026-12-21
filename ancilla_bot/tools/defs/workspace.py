@@ -7,6 +7,7 @@ from typing import Any
 from ancilla_bot.runtime.persona import set_persona as set_persona_impl
 from ancilla_bot.skills.loader import read_skill as load_skill_impl
 from ancilla_bot.tools.bash import bash as bash_impl
+from ancilla_bot.tools.sandbox import sandbox_run as sandbox_run_impl
 from ancilla_bot.tools.schemas import _schema
 from ancilla_bot.tools.spec import ToolSpec, register
 from ancilla_bot.tools.workspace_io import edit_file_safe as workspace_edit_file_safe
@@ -81,6 +82,16 @@ def bash(
 ) -> str:
     """シェルコマンドを workspace をカレントディレクトリとして実行する。"""
     return bash_impl(command=command, timeout_sec=timeout_sec, stdin_text=stdin_text, **kwargs)
+
+
+def sandbox_run(
+    command: str,
+    timeout_sec: int = 60,
+    stdin_text: str | None = None,
+    **kwargs: Any,
+) -> str:
+    """Docker コンテナ内でコマンドを実行する（ホストでは実行しない）。"""
+    return sandbox_run_impl(command=command, timeout_sec=timeout_sec, stdin_text=stdin_text, **kwargs)
 
 
 def load_skill(name: str, **kwargs: Any) -> str:
@@ -214,6 +225,24 @@ register(ToolSpec(
     ),
     "privileged", "os",
     bash,
+))
+
+
+register(ToolSpec(
+    "sandbox_run",
+    "Run a shell command in an isolated container (no network). Can read the workspace but write only under sandbox/ "
+    "(relative paths start there). No confirmation needed; prefer it over bash for running code. "
+    "Python works (e.g. command \"python script.py\"). timeout_sec default 60, max 300.",
+    _schema(
+        {
+            "command": {"type": "string", "description": "Shell command to run"},
+            "timeout_sec": {"type": "integer", "description": "Timeout in seconds (default 60)"},
+            "stdin_text": {"type": "string", "description": "Optional stdin input"},
+        },
+        required=["command"],
+    ),
+    "local_write", "sandbox",
+    sandbox_run,
 ))
 
 

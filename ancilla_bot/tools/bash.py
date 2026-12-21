@@ -1,6 +1,6 @@
 """
 シェルコマンドを workspace をカレントディレクトリとして実行する。
-ANCILLA_SANDBOX=docker の場合はコンテナ内で実行する。
+常にホストで実行する（承認が要る）。コンテナ内の実行は sandbox_run。
 """
 
 from __future__ import annotations
@@ -64,39 +64,6 @@ def _run_subprocess(
     return _format_output(result)
 
 
-def _run_docker(
-    command: str,
-    *,
-    cwd: str,
-    timeout_sec: int,
-    stdin_text: str | None,
-) -> str:
-    docker_cmd = [
-        "docker",
-        "run",
-        "--rm",
-        "-v",
-        f"{cwd}:/workspace:rw",
-        "-w",
-        "/workspace",
-        "--memory=512m",
-        "--cpus=1.0",
-        "--network=none",
-        settings.get("ANCILLA_SANDBOX_IMAGE"),
-        "sh",
-        "-c",
-        command,
-    ]
-    result = subprocess.run(
-        docker_cmd,
-        capture_output=True,
-        text=True,
-        timeout=timeout_sec,
-        input=stdin_text,
-    )
-    return _format_output(result)
-
-
 def bash(
     command: str,
     timeout_sec: int = DEFAULT_TIMEOUT_SEC,
@@ -120,13 +87,6 @@ def bash(
     cwd = str(get_workspace_root().resolve())
 
     try:
-        if settings.get("ANCILLA_SANDBOX").strip().lower() == "docker":
-            return _run_docker(
-                command,
-                cwd=cwd,
-                timeout_sec=timeout_sec,
-                stdin_text=stdin_text,
-            )
         return _run_subprocess(
             command,
             cwd=cwd,

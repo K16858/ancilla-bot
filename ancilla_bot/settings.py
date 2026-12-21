@@ -64,8 +64,7 @@ SETTINGS: tuple[Setting, ...] = (
     _s("ANCILLA_FIRST_REPLY_SEC", float, 50.0, "agent", "最初の返答を待つ秒数（下限 5）。超えても処理は続く", "live"),
     # tools
     _s("ANCILLA_BASH_ALLOWLIST", str, "", "tools", "bash ツールの許可コマンド先頭トークン（カンマ区切り）。空なら全許可", "locked", "live"),
-    _s("ANCILLA_SANDBOX", str, "none", "tools", "bash サンドボックス: none | docker", "locked", "live"),
-    _s("ANCILLA_SANDBOX_IMAGE", str, "ancilla-sandbox", "tools", "bash サンドボックスの Docker イメージ", "locked", "live"),
+    _s("ANCILLA_SANDBOX_IMAGE", str, "python:3.12-alpine", "tools", "sandbox_run の Docker イメージ", "locked", "live"),
     _s("FETCH_PAGE_TIMEOUT", float, 15.0, "tools", "fetch_page のタイムアウト（秒）", "live"),
     _s("FETCH_PAGE_MAX_BYTES", int, 1000000, "tools", "fetch_page が取得する最大バイト数", "live"),
     _s("FETCH_PAGE_MAX_CHARS", int, 8000, "tools", "fetch_page が返す最大文字数", "live"),

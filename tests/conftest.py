@@ -40,3 +40,8 @@ def _isolate_data_session(tmp_path_factory):
 def _isolate_data(tmp_path_factory, monkeypatch):
     """テストごとに空のデータ置き場へ向ける（個別テストの monkeypatch は後勝ち）。"""
     _redirect(monkeypatch, tmp_path_factory.mktemp("data"))
+    # Docker の有無でツールの一覧が変わらないよう、既定は「Docker 無し」にする（CI の機械には Docker がある）。
+    # 時刻を無限大にして、覚えた結果が切れないようにする。sandbox のテストは _cache を戻して確かめる
+    from ancilla_bot.tools import sandbox
+
+    monkeypatch.setattr(sandbox, "_cache", (float("inf"), False))

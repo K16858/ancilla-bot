@@ -15,7 +15,6 @@ services:
       ANCILLA_NOTIFICATIONS_DIR: /app/data/notifications
       ANCILLA_PROACTIVE_RULES_PATH: /app/data/proactive_rules.yaml
       ANCILLA_LOG_FILE: /app/data/logs/ancilla.log
-      ANCILLA_SANDBOX: none
       # ここから下はこのフォルダの .env から渡す。空のものは渡さないのと同じで、
       # 設定の API（data/.env に保存）で変えられる。ここで値を決めたものは API からは変えられない（409）
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}

@@ -99,6 +99,16 @@ def collect_checks(*, include_core: bool = True) -> list[dict]:
     check("discord", "Discord configured", discord_tok, "token set" if discord_tok else "not configured", next_cmd="ancilla setup keys", optional=True)
     check("slack", "Slack configured", slack_ok, "tokens set" if slack_ok else "not configured", next_cmd="ancilla setup keys", optional=True)
 
+    from ancilla_bot.tools.sandbox import docker_available
+
+    sandbox_ok = docker_available()
+    check(
+        "sandbox", "Code sandbox", sandbox_ok,
+        "Docker で隔離して実行します（sandbox_run）" if sandbox_ok
+        else "Docker が見つかりません。コードの実行は bash（ホストでの実行、承認が要る）になります",
+        optional=True,
+    )
+
     return out
 
 
