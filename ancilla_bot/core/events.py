@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from datetime import datetime
-from typing import Any
+from typing import Any, Callable
 
 from loguru import logger
 
@@ -23,16 +23,40 @@ def wake() -> None:
         _cv.notify_all()
 
 
-def wait(stop: threading.Event, timeout: float) -> None:
-    """timeout 経過・wake()/emit()（待ち始めより後）・stop のどれかで戻る。
+def wait_timeout(next_due: datetime | None, poll: float, now: datetime | None = None) -> float:
+    """次の（未来の）期限まで待つ秒数。poll を上限、0.5 秒を下限にする。期限が無ければ poll。"""
+    if next_due is None:
+        return poll
+    return min(poll, max(0.5, (next_due - (now or datetime.now())).total_seconds()))
+
+
+def generation() -> int:
+    """今の wake の回数。ループは1回の始めに取り、wait(since=) に渡す。"""
+    with _cv:
+        return _gen
+
+
+def wait(stop: threading.Event, timeout: float, since: int | None = None) -> None:
+    """timeout 経過・wake()/emit()（since、無ければ待ち始めより後）・stop のどれかで戻る。
 
     stop.set() 自体は待機側を起こさないので、止めるときは続けて wake() を呼ぶ。
     """
     if stop.is_set():
         return
     with _cv:
-        start = _gen
+        start = _gen if since is None else since
         _cv.wait_for(lambda: stop.is_set() or _gen != start, timeout)
+
+
+def wait_next(stop: threading.Event, next_due: Callable[[], datetime | None], poll: float, *, since: int, label: str) -> None:
+    """次の（未来の）期限か poll まで待つ。since（ループの1回の始め）より後の wake で早く戻るので、
+    処理や期限の問い合わせの間に足された仕事も取りこぼさない。"""
+    try:
+        timeout = wait_timeout(next_due(), poll)
+    except Exception as e:
+        logger.warning("{} next-due lookup failed: {}", label, e)
+        timeout = poll
+    wait(stop, timeout, since=since)
 
 
 def emit(kind: str, *, source: str, subject: str = "", payload: dict | None = None) -> int:

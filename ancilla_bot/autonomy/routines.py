@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Iterator
 
 from ancilla_bot.autonomy.schedule import describe, next_run, validate
+from ancilla_bot.core import events
 from ancilla_bot.core.run_context import is_autonomous
 from ancilla_bot.heartbeat import db
 
@@ -84,7 +85,9 @@ def create_routine(
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (title, prompt, json.dumps(schedule), owner, source, _ts(next_run(schedule, now)), _ts(now)),
         )
-        return _get(c, cur.lastrowid)  # type: ignore[arg-type]
+        r = _get(c, cur.lastrowid)  # type: ignore[arg-type]
+    events.wake()
+    return r  # type: ignore[return-value]
 
 
 def list_routines(*, include_disabled: bool = True) -> list[dict]:
@@ -110,12 +113,16 @@ def set_enabled(routine_id: int, enabled: bool, *, now: datetime | None = None) 
             )
         else:
             c.execute("UPDATE routines SET enabled = 0 WHERE id = ?", (routine_id,))
-        return _get(c, routine_id)
+        r = _get(c, routine_id)
+    events.wake()
+    return r
 
 
 def delete_routine(routine_id: int) -> bool:
     with _conn() as c:
-        return c.execute("DELETE FROM routines WHERE id = ?", (routine_id,)).rowcount > 0
+        deleted = c.execute("DELETE FROM routines WHERE id = ?", (routine_id,)).rowcount > 0
+    events.wake()
+    return deleted
 
 
 def due_routines(now: datetime) -> list[dict]:
@@ -125,6 +132,15 @@ def due_routines(now: datetime) -> list[dict]:
             (_ts(now),),
         )
         return [_row(r) for r in rows]
+
+
+def next_future_run(now: datetime) -> datetime | None:
+    """有効なルーチンのうち、now より後でいちばん早い next_run_at。"""
+    with _conn() as c:
+        row = c.execute(
+            "SELECT MIN(next_run_at) FROM routines WHERE enabled = 1 AND next_run_at > ?", (_ts(now),)
+        ).fetchone()
+    return _parse(row[0]) if row and row[0] else None
 
 
 def record_run(routine_id: int, *, ran_at: datetime, status: str) -> dict | None:

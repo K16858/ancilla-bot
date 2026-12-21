@@ -31,6 +31,10 @@ from ancilla_bot.memory.conversation_store import load_active_history, save_acti
 _NO_RESUME_SOURCES = frozenset({"routine", "job", "heartbeat", "event"})
 
 
+def record_incident_event(incident_id: str, reopened: bool) -> None:
+    events.emit("homelab.incident", source="homelab", subject=incident_id, payload={"reopened": reopened})
+
+
 def _resumable(run: dict[str, Any] | None) -> bool:
     return run is not None and run.get("source") not in _NO_RESUME_SOURCES
 
@@ -126,6 +130,7 @@ def run_core(args: argparse.Namespace) -> None:
     homelab_events.subscribe(homelab_incidents.handle)
     from ancilla_bot.homelab import diagnose as homelab_diagnose
 
+    homelab_incidents.subscribe_created(record_incident_event)
     homelab_incidents.subscribe_created(homelab_diagnose.enqueue)
     homelab_diagnose.start_worker()
     from ancilla_bot.homelab import autoheal as homelab_autoheal

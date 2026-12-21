@@ -21,6 +21,7 @@ from ancilla_bot.heartbeat.db import (
     get_due_reminders,
     get_due_tasks,
     has_due_work,
+    next_future_due,
     mark_agent_tasks_completed,
     mark_reminders_completed,
     mark_user_tasks_notified,
@@ -188,9 +189,15 @@ def _maybe_run_proactive(snapshot: dict[str, Any], runtime: AgentRuntime) -> Non
         runtime.end()
 
 
+def _idle_wait(stop: threading.Event, since: int) -> None:
+    """次の予定（未来のもの）が近ければ、それに合わせて早く起きる。"""
+    events.wait_next(stop, lambda: next_future_due(datetime.now()), HEARTBEAT_INTERVAL_SEC, since=since, label="heartbeat")
+
+
 def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
     """該当タスク・リマインダーがあれば擬似メッセージを ReAct に投入"""
     while not stop.is_set():
+        gen = events.generation()  # この回の処理中に足された仕事も、終わったらすぐ拾う
         try:
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
@@ -207,16 +214,16 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                         daemon=True,
                         name="proactive",
                     ).start()
-                events.wait(stop, HEARTBEAT_INTERVAL_SEC)
+                _idle_wait(stop, gen)
                 continue
             tasks = heartbeat_retry.actionable(get_due_tasks(at=now))
             reminders = heartbeat_retry.actionable(get_due_reminders(at=now, kind="user_reminder"))
             wakeups = heartbeat_retry.actionable(get_due_reminders(at=now, kind="agent_wakeup"))
             if not date_changed and not tasks and not reminders and not wakeups:
-                events.wait(stop, HEARTBEAT_INTERVAL_SEC)
+                _idle_wait(stop, gen)
                 continue
             if not runtime.try_begin("autonomous"):
-                events.wait(stop, HEARTBEAT_INTERVAL_SEC)
+                _idle_wait(stop, gen)
                 continue
             try:
                 history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
@@ -319,5 +326,5 @@ def fast_heartbeat_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
                 runtime.end()
         except Exception as e:
             logger.warning("fast heartbeat loop error: {}", e)
-        events.wait(stop, HEARTBEAT_INTERVAL_SEC)
+        _idle_wait(stop, gen)
 

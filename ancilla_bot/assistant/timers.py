@@ -11,6 +11,7 @@ from typing import Any, Callable, Iterator
 
 from loguru import logger
 
+from ancilla_bot.core import events
 from ancilla_bot.core.run_context import run_source
 from ancilla_bot.heartbeat import db
 from ancilla_bot.notifications import append_notification
@@ -378,6 +379,7 @@ def process_due_timers(*, now: datetime | None = None) -> list[dict[str, Any]]:
 
     for item in fired_items:
         _emit("fired", item)
+        events.emit("timer.fired", source="timer", subject=str(parse_id(item["id"])), payload={"label": item["label"]})
         label_part = f"（{item['label']}）" if item["label"] else ""
         msg = f"タイマー {item['id']}{label_part} の時間になりました。"
         try:

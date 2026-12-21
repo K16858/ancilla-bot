@@ -111,8 +111,9 @@ def job_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
     if n:
         logger.info("jobs: requeued {} interrupted job(s)", n)
     while not stop.is_set():
+        gen = events.generation()
         try:
             run_next_job(runtime)
         except Exception as e:
             logger.warning("job loop error: {}", e)
-        events.wait(stop, JOB_POLL_SEC)
+        events.wait_next(stop, lambda: db.next_future_job(datetime.now()), JOB_POLL_SEC, since=gen, label="job")

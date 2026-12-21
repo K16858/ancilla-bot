@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from loguru import logger
 
 from ancilla_bot.autonomy.heartbeat import is_agent_success
-from ancilla_bot.autonomy.routines import _parse, due_routines, record_run
+from ancilla_bot.autonomy.routines import _parse, due_routines, next_future_run, record_run
 from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_tools
 from ancilla_bot.core import events
 from ancilla_bot.core.execution import AgentRuntime
@@ -96,8 +96,9 @@ def run_due_routines(runtime: AgentRuntime, now: datetime | None = None) -> int:
 
 def routine_loop(runtime: AgentRuntime, stop: threading.Event) -> None:
     while not stop.is_set():
+        gen = events.generation()
         try:
             run_due_routines(runtime)
         except Exception as e:
             logger.warning("routine loop error: {}", e)
-        events.wait(stop, ROUTINE_POLL_SEC)
+        events.wait_next(stop, lambda: next_future_run(datetime.now()), ROUTINE_POLL_SEC, since=gen, label="routine")

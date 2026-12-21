@@ -748,6 +748,43 @@ def _get_due_from_table(table: str, *, at: datetime | None = None) -> list[dict[
         return results
 
 
+def _wake() -> None:
+    """予定の作成・時刻・状態が変わったので、待機中のループを起こす（記録はしない）。"""
+    from ancilla_bot.core import events
+
+    events.wake()
+
+
+def next_future_due(at: datetime) -> datetime | None:
+    """fast ハートビートが拾う行（get_due_* と同じ条件）のうち、at より後でいちばん早い予定時刻。"""
+    ensure_schema()
+    ts = at.strftime("%Y-%m-%d %H:%M:%S")
+    with _conn() as c:
+        row = c.execute(
+            "SELECT MIN(t) FROM ("
+            "SELECT datetime(scheduled_at) AS t FROM user_tasks WHERE completed = 0 AND kind = 'todo' "
+            "AND status = 'pending' AND notified_at = '' "
+            "UNION ALL SELECT datetime(scheduled_at) FROM agent_tasks WHERE completed = 0 AND source = 'heartbeat' "
+            "AND status != 'in_progress' "
+            "UNION ALL SELECT datetime(scheduled_at) FROM reminders WHERE completed = 0"
+            ") WHERE t > datetime(?)",
+            (ts,),
+        ).fetchone()
+    return datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S") if row and row[0] else None
+
+
+def next_future_job(at: datetime) -> datetime | None:
+    """next_pending_job と同じ条件の job のうち、at より後でいちばん早い予定時刻。"""
+    ensure_schema()
+    with _conn() as c:
+        row = c.execute(
+            "SELECT MIN(datetime(scheduled_at)) FROM user_tasks WHERE kind = 'job' AND status = 'pending' "
+            "AND datetime(scheduled_at) > datetime(?)",
+            (at.strftime("%Y-%m-%d %H:%M:%S"),),
+        ).fetchone()
+    return datetime.strptime(row[0], "%Y-%m-%d %H:%M:%S") if row and row[0] else None
+
+
 def get_due_tasks(*, at: datetime | None = None) -> list[dict[str, Any]]:
     """
     実行予定時刻 <= at かつ未完了の user_tasks / agent_tasks をまとめて返す。
@@ -881,6 +918,7 @@ def set_user_task_status(task_ids: list[int], status: str) -> None:
             f"UPDATE user_tasks SET status = ?, completed = ? WHERE id IN ({placeholders})",
             [status, int(status in _USER_TASK_CLOSED), *task_ids],
         )
+    _wake()
 
 
 def mark_user_tasks_notified(task_ids: list[int]) -> None:
@@ -906,7 +944,9 @@ def create_user_task(kind: str, content: str, scheduled_at: str, *, owner: str =
             "VALUES (?, ?, 0, ?, ?, ?, ?)",
             (scheduled_at, content, owner, source, kind, now),
         )
-        return int(cur.lastrowid)
+        task_id = int(cur.lastrowid)
+    _wake()
+    return task_id
 
 
 def get_user_task(task_id: int) -> dict[str, Any] | None:
@@ -985,6 +1025,7 @@ def update_user_task(
     ensure_schema()
     with _conn() as c:
         c.execute(f"UPDATE user_tasks SET {', '.join(sets)} WHERE id = ?", [*vals, int(task_id)])
+    _wake()
 
 
 def start_job(task_id: int) -> bool:
@@ -1483,6 +1524,24 @@ def _validate_insert_payload(table: str, payload: dict[str, Any]) -> str | None:
 
 
 def manage_state(
+    table: str,
+    operation: str,
+    payload: dict[str, Any] | None = None,
+    *,
+    trusted_user: bool = False,
+) -> str:
+    """_manage_state を呼び、予定のテーブルを書き換えられたら待機中のループを起こす。"""
+    result = _manage_state(table, operation, payload, trusted_user=trusted_user)
+    if (
+        str(table or "").strip().lower() in ("user_tasks", "agent_tasks", "reminders")
+        and str(operation or "").strip().lower() != "select"
+        and not result.startswith("Error")
+    ):
+        _wake()
+    return result
+
+
+def _manage_state(
     table: str,
     operation: str,
     payload: dict[str, Any] | None = None,

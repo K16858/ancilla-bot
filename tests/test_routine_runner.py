@@ -142,6 +142,6 @@ def test_not_due_and_disabled_untouched(calls):
 def test_routine_loop_one_tick(calls, monkeypatch):
     routines.create_routine("朝の報告", "天気を教えて", DAILY, now=datetime(2020, 1, 1))  # 実時刻でもう期限切れ
     stop = threading.Event()
-    monkeypatch.setattr(events, "wait", lambda s, t: s.set())
+    monkeypatch.setattr(events, "wait", lambda s, t, since=None: s.set())
     routine_runner.routine_loop(AgentRuntime(), stop)
     assert len(calls) == 1
