@@ -30,7 +30,7 @@ export async function patch<T>(path: string, json: unknown): Promise<T> {
   });
   if (r.status === 401) throw new Unauthorized();
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(body.error ?? `HTTP ${r.status}`), { field: body.name as string | null | undefined });
   return body as T;
 }
 
@@ -158,4 +158,9 @@ export type Connections = {
   mcp: { name: string; transport: "stdio" | "http"; disabled: boolean; access: "read" | "write"; secret_keys: string[] }[];
   nodes: (NodeInfo & { revoked_at: string | null })[];
   tokens?: { name: string; role: string; created_at: string }[];
+};
+export type Setting = {
+  name: string; group: string; type: "bool" | "int" | "float" | "str"; default: string | number | boolean | null; help: string;
+  secret: boolean; live: boolean; locked: boolean; source: "environment" | ".env" | "default"; set: boolean;
+  value?: string | null; restart_required: boolean;
 };

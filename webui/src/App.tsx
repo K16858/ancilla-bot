@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Unauthorized, clearToken, del, get, getToken, patch, post, setToken, stream,
-  type ActivityItem, type AgentTask, type Approval, type Connections, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Summary,
+  type ActivityItem, type AgentTask, type Approval, type Connections, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Setting, type Summary,
 } from "./api";
 
 type Ctx = { rev: number; now: number; logout: () => void };
@@ -1057,7 +1057,84 @@ function ConnectionsView({ me }: { me?: Me }) {
   );
 }
 
-const NAV: [string, string][] = [["", "受信箱"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"]];
+const LOCKED_NOTE = "パス・待ち受けアドレス・実行権限（bash / sandbox）などに効くため、画面からは変えられません。.env か環境変数で変えてください。";
+
+function SettingsView({ me }: { me?: Me }) {
+  if (me && me.role !== "operate") return <p className="dim">設定の表示・変更には operate が必要です（この token は read 権限です）。</p>;
+  return <SettingsForm />;
+}
+
+function SettingsForm() {
+  const [bump, setBump] = useState(0);
+  const [edits, setEdits] = useState<Record<string, string>>({});
+  const [q, setQ] = useState("");
+  const [err, setErr] = useState<{ name?: string | null; msg: string }>();
+  const [done, setDone] = useState<{ applied: string[]; restart: string[] }>();
+  const r = useGet<Setting[]>(`/settings?_=${bump}`);
+  const save = async () => {
+    try {
+      const res = await patch<{ applied: string[]; restart_required: string[] }>("/settings", { values: edits });
+      setDone({ applied: res.applied, restart: res.restart_required });
+      setErr(undefined);
+      setEdits({});
+      setBump((x) => x + 1);
+    } catch (e) {
+      setErr({ name: (e as Error & { field?: string }).field, msg: String((e as Error).message) });
+    }
+  };
+  const set = (name: string, v: string | null) => setEdits((x) => ({ ...x, [name]: v as string }));
+  return (
+    <Async r={r}>
+      {(list) => {
+        const waiting = list.filter((s) => s.restart_required).map((s) => s.name);
+        const shown = list.filter((s) => `${s.name} ${s.help}`.toLowerCase().includes(q.toLowerCase()));
+        const groups = [...new Set(shown.map((s) => s.group))];
+        return (
+          <>
+            {waiting.length > 0 && <p role="status">再起動で反映される設定があります: {waiting.join(", ")}</p>}
+            {err && <p role="alert" className="err">{err.name ? `${err.name}: ` : ""}{err.msg}</p>}
+            {done && <p role="status">反映しました: {done.applied.join(", ") || "なし"}。再起動が必要: {done.restart.join(", ") || "なし"}。</p>}
+            <p><input type="search" aria-label="絞り込み" placeholder="名前・説明で絞り込み" value={q} onChange={(e) => setQ(e.target.value)} />{" "}
+              <button type="button" disabled={Object.keys(edits).length === 0} onClick={() => void save()}>保存（{Object.keys(edits).length} 件）</button></p>
+            {groups.map((g) => (
+              <section key={g}>
+                <h2>{g}</h2>
+                {shown.filter((s) => s.group === g).map((s) => {
+                  const env = s.source === "environment";
+                  const ro = s.locked || env;
+                  const cur = (s.name in edits ? edits[s.name] : s.value) ?? "";
+                  return (
+                    <p key={s.name}>
+                      <strong>{s.name}</strong> <span className="dim">{s.help}（{{ environment: "環境変数", ".env": ".env", default: "既定" }[s.source]}）</span><br />
+                      {s.secret
+                        ? <><span>{s.set ? "設定済み" : "未設定"}</span>{" "}
+                          {!ro && <input type="password" autoComplete="new-password" aria-label={s.name} placeholder="新しい値（空なら変えない）" value={edits[s.name] ?? ""}
+                            onChange={(e) => e.target.value ? set(s.name, e.target.value) : setEdits(({ [s.name]: _, ...rest }) => rest)} />}</>
+                        : s.type === "bool"
+                          ? <input type="checkbox" aria-label={s.name} disabled={ro}
+                            checked={["1", "true", "yes", "on"].includes((cur.trim() ? cur : String(s.default)).toLowerCase())}
+                            onChange={(e) => set(s.name, e.target.checked ? "1" : "0")} />
+                          : <input type={s.type === "str" ? "text" : "number"} step={s.type === "float" ? "any" : undefined} aria-label={s.name} disabled={ro}
+                            placeholder={s.default == null ? "" : String(s.default)} value={cur} onChange={(e) => set(s.name, e.target.value)} />}
+                      {" "}{s.source === ".env" && !ro && !s.secret && <button type="button" onClick={() => set(s.name, null)}>既定に戻す</button>}
+                      {s.source === ".env" && !ro && s.secret && <button type="button" onClick={() => set(s.name, null)}>消す</button>}
+                      {s.name in edits && edits[s.name] === null && <span className="dim"> 保存で既定に戻ります</span>}
+                      {s.locked && <span className="dim"> {LOCKED_NOTE}</span>}
+                      {env && !s.locked && <span className="dim"> 環境変数で決まっているので、.env を書いても上書きされません。</span>}
+                      {err?.name === s.name && <span role="alert" className="err"> {err.msg}</span>}
+                    </p>
+                  );
+                })}
+              </section>
+            ))}
+          </>
+        );
+      }}
+    </Async>
+  );
+}
+
+const NAV: [string, string][] = [["", "受信箱"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"], ["settings", "設定"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
@@ -1113,6 +1190,7 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "memories") view = <Memories me={me} />;
   else if (kind === "activity") view = <Activity />;
   else if (kind === "connections") view = <ConnectionsView me={me} />;
+  else if (kind === "settings") view = <SettingsView me={me} />;
   else if (kind === "homelab") view = <Overview />;
   else if (kind === "features") view = <Features />;
   else view = <Inbox me={me} onChanged={() => setRev((x) => x + 1)} />;
