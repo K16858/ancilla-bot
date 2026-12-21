@@ -66,6 +66,14 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
     cap = get_capability(tool_name)
     if cap is None:
         return Decision(DENY, f"Error: capability '{tool_name}' is not registered.")
+    from ancilla_bot.runtime.never import never_match
+
+    if (m := never_match(tool_name, args)) is not None:
+        return Decision(
+            DENY,
+            f"Error: '{tool_name}' is never executed ({m[0]}): {m[1]}. "
+            "This is denied in every approval mode.",
+        )
     hook: Decision | None = None
     if tool_name == HOMELAB_ACTION_TOOL:
         # 主体 × Action × 対象 の細粒度判定（宣言は homelab.yaml）。effect は privileged のまま
