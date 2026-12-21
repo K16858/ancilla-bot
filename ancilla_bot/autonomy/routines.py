@@ -232,7 +232,7 @@ TEMPLATES: dict[str, dict] = {
         "title": "朝のまとめ",
         "schedule": {"kind": "daily", "time": "08:00"},
         "prompt": (
-            "利用者への朝のまとめを作る。次の順に、使えるツールを1回ずつ呼んで確かめる。\n"
+            "利用者への朝のまとめを作る。次の順に、使えるツールを1回ずつ呼んで確かめる。ツールの一覧に無いものの項目は、呼ばず、まとめにも書かない（使えなかったとも書かない）。\n"
             "1. manage_state で reminders を select する（今日までが期限で、completed が 0 のもの）。\n"
             "2. manage_state で user_tasks を select する（completed が 0 の行。kind=job は頼まれた仕事で status と progress も添え、"
             "kind=todo はユーザー自身のToDo）。\n"

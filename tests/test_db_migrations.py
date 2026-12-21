@@ -158,7 +158,8 @@ def test_v4_upgrades_v3_db_keeping_data(monkeypatch):
 
 def test_channel_threads_migration_on_existing_db(monkeypatch):
     with monkeypatch.context() as m:
-        m.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:-1])  # 1つ前の版の DB
+        cut = migrations.MIGRATIONS.index(migrations._v14_channel_threads)
+        m.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:cut])  # v14 の前の版の DB
         db.ensure_schema()
     assert "channel_threads" not in _tables()
     keep = db.create_thread("既存")
@@ -167,3 +168,23 @@ def test_channel_threads_migration_on_existing_db(monkeypatch):
     t, created = db.thread_for_external("discord", "9", "新")
     assert created and t["id"] != keep["id"]
     assert db.thread_for_external("discord", "9", "別")[0]["id"] == t["id"]
+
+
+def test_v15_updates_only_untouched_morning_brief_prompts(monkeypatch):
+    from ancilla_bot.autonomy import routines
+
+    with monkeypatch.context() as m:
+        cut = migrations.MIGRATIONS.index(migrations._v15_morning_brief_prompt)
+        m.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:cut])  # v15 の前の版の DB
+        db.ensure_schema()
+        sched = {"kind": "daily", "time": "08:00"}
+        old1 = routines.create_routine("朝のまとめ", migrations._MORNING_BRIEF_V1, sched, source="template")
+        old2 = routines.create_routine("朝のまとめ", migrations._MORNING_BRIEF_V2, sched, source="template")
+        mine = routines.create_routine("朝のまとめ", migrations._MORNING_BRIEF_V1 + "天気も入れる。", sched)
+    db.ensure_schema()
+    assert _version() == LATEST
+    new = routines.TEMPLATES["morning-brief"]["prompt"]
+    with db._conn() as c:
+        got = {r[0]: r[1] for r in c.execute("SELECT id, prompt FROM routines")}
+    assert got[old1["id"]] == new and got[old2["id"]] == new
+    assert got[mine["id"]].endswith("天気も入れる。")  # 利用者が直した文はそのまま

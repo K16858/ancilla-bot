@@ -219,6 +219,41 @@ def _v14_channel_threads(conn: sqlite3.Connection) -> None:
     )
 
 
+# 朝のまとめのテンプレートの、前の版の文（そのまま作られたルーチンだけを今の文に置き換える）
+_MORNING_BRIEF_V1 = (
+    "利用者への朝のまとめを作る。次の5つのツールを、この順に1回ずつ呼んで確かめる。\n"
+    "1. manage_state で reminders を select する（今日までが期限で、completed が 0 のもの）。\n"
+    "2. manage_state で user_tasks を select する（completed が 0 の行。kind=job は頼まれた仕事で status と progress も添え、"
+    "kind=todo はユーザー自身のToDo）。\n"
+    "3. timer_list で、動いているタイマーを見る。\n"
+    "4. homelab_list_incidents で、未解決の Incident を見る。未解決のものがあるときだけ書く。\n"
+    "5. notification_digest で、まとめに回した通知を受け取る。あるときだけ、1件ずつ短く書く。\n"
+    "期限を過ぎたものは、過ぎていると書く。最後に、見出しと箇条書きで、全体を10行くらいにまとめて答える。"
+    "何も無い項目は書かない。どれも無ければ「今日の予定や気になる点はありません」と一言で答える。"
+)
+_MORNING_BRIEF_V2 = (
+    "利用者への朝のまとめを作る。次の順に、使えるツールを1回ずつ呼んで確かめる。\n"
+    "1. manage_state で reminders を select する（今日までが期限で、completed が 0 のもの）。\n"
+    "2. manage_state で user_tasks を select する（completed が 0 の行。kind=job は頼まれた仕事で status と progress も添え、"
+    "kind=todo はユーザー自身のToDo）。\n"
+    "3. timer_list で、動いているタイマーを見る。\n"
+    "4. calendar_events がツールの一覧にあるときだけ、今日の予定を見る（時刻順に、時刻とタイトルを短く書く）。\n"
+    "5. homelab_list_incidents がツールの一覧にあるときだけ、未解決の Incident を見る。未解決のものがあるときだけ書く。\n"
+    "6. notification_digest で、まとめに回した通知を受け取る。あるときだけ、1件ずつ短く書く。\n"
+    "期限を過ぎたものは、過ぎていると書く。最後に、見出しと箇条書きで、全体を10行くらいにまとめて答える。"
+    "何も無い項目は書かない。どれも無ければ「今日の予定や気になる点はありません」と一言で答える。"
+)
+
+
+def _v15_morning_brief_prompt(conn: sqlite3.Connection) -> None:
+    """テンプレートから作り、文を変えていない朝のまとめを、今のテンプレートの文にする（HomeLab の無い導入と予定のため）。"""
+    from ancilla_bot.autonomy.routines import TEMPLATES
+
+    new = TEMPLATES["morning-brief"]["prompt"]
+    for old in (_MORNING_BRIEF_V1, _MORNING_BRIEF_V2):
+        conn.execute("UPDATE routines SET prompt = ? WHERE prompt = ?", (new, old))
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -233,6 +268,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v12_event_routines,
     _v13_routine_steps,
     _v14_channel_threads,
+    _v15_morning_brief_prompt,
 ]
 BASELINE = 1
 
