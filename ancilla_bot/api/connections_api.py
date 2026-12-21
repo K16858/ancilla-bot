@@ -78,7 +78,7 @@ def _str_map(v: Any) -> dict[str, str] | None:
     return None
 
 
-def add_mcp(body: dict, *, local: bool) -> tuple[int, dict]:
+def add_mcp(body: dict, *, local: bool, allow_stdio: bool | None = None) -> tuple[int, dict]:
     """コネクタを足して live で読み込む。env / headers は Core のマシン上（local）からだけ受ける。"""
     name, transport = body.get("name"), body.get("transport")
     access = body.get("access", "read")  # 省略は厳しい側
@@ -91,6 +91,9 @@ def add_mcp(body: dict, *, local: bool) -> tuple[int, dict]:
         return 400, {"error": "env / headers（資格情報）は Core を動かしているマシンの WebUI からだけ入力できます"}
     if None in secrets.values():
         return 400, {"error": "env / headers は文字列どうしのオブジェクト"}
+    # stdio は Core のマシンでプログラムを動かす。Core 上の画面からか、承認カードを通った提案（allow_stdio）だけ
+    if transport == "stdio" and not (local if allow_stdio is None else allow_stdio):
+        return 400, {"error": "stdio のコネクタ（Core のマシンでプログラムを動かす）は、Core を動かしているマシンの WebUI からだけ足せます"}
     if transport == "stdio":
         args = body.get("args") or []
         cmd = body.get("command")

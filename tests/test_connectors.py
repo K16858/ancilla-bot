@@ -173,7 +173,12 @@ def test_secrets_only_from_core_machine(api, mgr, tmp_path):
     assert r.status_code == 400 and "Core" in r.json()["error"]
     assert connections_api.add_mcp(body, local=False)[0] == 400
     assert not (tmp_path / "mcp.json").exists()
-    assert connections_api.add_mcp({k: v for k, v in body.items() if k != "env"}, local=False)[0] == 200  # 秘密なしなら遠隔でも足せる
+    # stdio は Core のマシンでプログラムを動かすので、秘密が無くても遠隔からは足せない
+    assert connections_api.add_mcp({k: v for k, v in body.items() if k != "env"}, local=False)[0] == 400
+    assert not (tmp_path / "mcp.json").exists()
+    # http で秘密なしなら遠隔でも足せる。承認を通った提案（allow_stdio）は stdio も足せる
+    assert connections_api.add_mcp({"name": "web", "transport": "http", "url": "http://x/mcp"}, local=False)[0] == 200
+    assert connections_api.add_mcp({"name": "gh", "transport": "stdio", "command": "x"}, local=False, allow_stdio=True)[0] == 200
 
 
 def test_disable_enable_reload_live(api, mgr, tmp_path):

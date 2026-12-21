@@ -104,9 +104,11 @@ Discord / Slack の使い分け: Discord のスレッド（`id` はスレッド�
 
 `POST /api/v1/connections/mcp`（operate） — コネクタ（MCP サーバー）を足す。`mcp.json` を手で書かなくてよい。本文 `{"name", "transport": "stdio"|"http", "command"?, "args"?, "url"?, "access": "read"|"write", "env"?: {KEY: 値}, "headers"?: {KEY: 値}}`。`name` は `^[a-z0-9][a-z0-9_-]{0,31}$`（`__` は不可）で、既にあれば 409。stdio は `command`（`args` は文字列の配列）、http は `http(s)://` の `url` が要る。`access` を省くと `read`。`mcp.json`（無ければ作る）へ原子的に書き、その場で読み込み直して、使えるようになった道具の名前を返す（起動に失敗したときは設定は残り、`error` に理由が載る）。→ `{"ok": true, "name", "access", "tools": ["<name>__<tool>", ...], "restart_required", "error"?}`。`env`（stdio）と `headers`（http）は資格情報なので、**Core を動かしているマシン自身（ループバックの 127.0.0.1 / ::1 から、`X-Forwarded-For` なし）からのリクエストだけ**受け付け、それ以外は 400。保存した値はどの API も返さない（`GET /api/v1/connections` は `secret_keys` にキー名だけ載せる）。エージェントのツール `connector_propose` は `env` / `headers` を受け付けない。
 
+stdio のコネクタ（Core のマシンでプログラムを動かす）と `env` / `headers` は、Core を動かしているマシン（ループバック、`X-Forwarded-For` なし）からの要求でだけ受け付ける。ほかからは 400。http のコネクタは、資格情報が無ければどこからでも足せる。
+
 `DELETE /api/v1/connections/mcp/{name}`（operate） — コネクタを `mcp.json` から消し、その場で止める。無い名前は 404。→ `{"ok": true, "name", "restart_required"}`
 
-コネクタの `access`: `write`（設定に無いときの既定。従来どおり）は、道具の注釈（`readOnlyHint` が真なら `external_read`、`destructiveHint` が真なら `destructive`、それ以外・注釈なしは `external_write`）と `tool_risks` の上書きに従う。`read` は「読むだけ」で、`readOnlyHint` が真の道具（と、`tool_risks` で `local_read` / `external_read` と明示した道具）だけを `external_read` として出し、それ以外は登録しないので呼ばれても動かない。注釈をつけない MCP サーバーは `read` では道具が出ない。
+コネクタの `access`: `write`（設定に無いときの既定。従来どおり）は、道具の注釈（`readOnlyHint` が真なら `external_read`、`destructiveHint` が真なら `destructive`、それ以外・注釈なしは `external_write`）と `tool_risks` の上書きに従う。`read` は「読むだけ」で、`readOnlyHint` が真の道具（と、`tool_risks` で `local_read` / `external_read` と明示した道具）だけを `external_read` として出し、それ以外は登録しないので呼ばれても動かない。注釈をつけない MCP サーバーは `read` では道具が出ない。（`readOnlyHint` は MCP サーバーの自己申告で、Ancilla は確かめない。信用できないサーバーは `read` にしても書き込みを防げるとは限らない）
 
 チャットからはツール `connector_propose(name, transport, access, command?, args?, url?)`（effect `privileged`）で足せる。承認カードが出て、承認されたら資格情報なしで追加して読み込み直す（自律実行では拒否）。資格情報が要るときは、Core のマシンの WebUI で入れる。※資格情報は今は `mcp.json` に平文で置く。保管庫（vault）ができたらそちらへ移す。
 

@@ -17,7 +17,10 @@ def connector_propose(
     from ancilla_bot.api import connections_api
 
     body = {"name": name, "transport": transport, "access": access, "command": command, "args": args, "url": url}
-    status, out = connections_api.add_mcp({k: v for k, v in body.items() if v is not None}, local=False)
+    # privileged なので承認カードを通っている。stdio は許すが、秘密は受けない（local=False）
+    status, out = connections_api.add_mcp(
+        {k: v for k, v in body.items() if v is not None}, local=False, allow_stdio=True
+    )
     if status != 200:
         return f"Error: {out['error']}"
     msg = f"Added connector '{name}' (access={access}). Tools: {', '.join(out['tools']) or 'none'}."
