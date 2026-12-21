@@ -302,3 +302,11 @@ def test_resume_suspended_ignores_background_sources():
     for src in ("job", "routine", "heartbeat", "event"):
         assert not daemon._resumable({"source": src})
     assert daemon._resumable({"source": "api"}) and not daemon._resumable(None)
+
+
+def test_notify_title_is_the_first_sentence_of_the_request(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(job_runner, "append_notification", lambda message, **kw: seen.update(kw))
+    job_runner._notify("晴れです。", "info", "d", "明日の東京の天気を調べる。成果: 最高と最低の気温を短く")
+    assert seen["title"] == "明日の東京の天気を調べる"
+    assert seen["source"] == "job"

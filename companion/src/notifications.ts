@@ -108,9 +108,11 @@ export function jobReportSpeech(n: NotificationItem): string {
   const head = title ? `${title}。` : "";
   if (n.level === "warning") return `頼まれた仕事ができませんでした。${head}`;
   if (n.level === "notice") return `頼まれた仕事で、確認したいことがあります。${head}`;
-  const text = plain(n.message).replace(/^\s*(#+|[-*+]|\d+\.)\s+/gm, "").replace(/\s+/g, " ").trim();
+  const text = plain(n.message.replace(/^\s*#+\s.*$/gm, "")).replace(/^\s*(#+|[-*+]|\d+\.)\s+/gm, "").replace(/\s+/g, " ").trim();
   const first = /^.*?[。！？!?]/.exec(text)?.[0] ?? text;
   const short = first.length > JOB_SUMMARY_MAX ? first.slice(0, JOB_SUMMARY_MAX) : first;
   const cut = short.length < text.length;
-  return `頼まれた仕事が終わりました。${head}${short}${cut ? "。詳しくは画面で見てね" : ""}`;
+  // 終わったときは題を読まない（題は頼みの文そのもので長い。結果の最初の文のほうが伝わる）
+  const more = cut ? `${/[。！？!?]$/.test(short) ? "" : "。"}詳しくは画面で見てね` : "";
+  return `頼まれた仕事が終わりました。${short}${more}`;
 }

@@ -51,9 +51,10 @@ def _build_message(job: dict) -> str:
 
 
 def _notify(message: str, level: str, detail: str, head: str) -> None:
+    title = head.split("。", 1)[0].strip()[:40]  # 頼みの最初の文（読み上げで語の途中で切れないように）
     append_notification(
-        message, source="job", level=level, category="task", detail=detail, title=head[:40],
-        reason=f"頼まれた仕事「{head[:40]}」の結果のため",
+        message, source="job", level=level, category="task", detail=detail, title=title,
+        reason=f"頼まれた仕事「{title}」の結果のため",
     )
 
 

@@ -7,9 +7,9 @@ const n = (o: Partial<NotificationItem>): NotificationItem => ({
   id: 1, created_at: "", source: "job", category: "task", level: "info", title: "明日の天気", message: "完了", detail: null, ...o,
 });
 
-assert.equal(jobReportSpeech(n({ message: "晴れです。" })), "頼まれた仕事が終わりました。明日の天気。晴れです。");
+assert.equal(jobReportSpeech(n({ message: "晴れです。" })), "頼まれた仕事が終わりました。晴れです。");
 const long = jobReportSpeech(n({ message: "## 結果\n- **晴れ**のち曇りで、気温は十八度です。傘は要りません。" }));
-assert.equal(long, "頼まれた仕事が終わりました。明日の天気。結果 晴れのち曇りで、気温は十八度です。。詳しくは画面で見てね");
+assert.equal(long, "頼まれた仕事が終わりました。晴れのち曇りで、気温は十八度です。詳しくは画面で見てね");
 assert.ok(!/[*#]/.test(long));
 assert.ok(jobReportSpeech(n({ message: "あ".repeat(200) })).endsWith("詳しくは画面で見てね"));
 assert.equal(jobReportSpeech(n({ level: "warning" })), "頼まれた仕事ができませんでした。明日の天気。");
