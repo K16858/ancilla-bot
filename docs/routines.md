@@ -18,13 +18,24 @@ ancilla routine add-template morning-brief --time 07:30     # 朝のまとめ（
 ancilla routine add "週報" --prompt "今週終えた仕事をまとめる" --weekly 18:00 --days fri
 ancilla routine add "空き容量" --prompt "HomeLab のディスクの空きを確かめる" --every 360
 ancilla routine list [--all]                                # --all で止めたものも出す
+ancilla routine add "障害の確認" --prompt "Incident の状況を調べる" --on-event homelab.incident --match nas
 ancilla routine stop <id> / start <id> / delete <id>
 ```
 
 - 時刻は Core を動かしている機械のローカル時刻。
 - 繰り返しは `--daily HH:MM`、`--weekly HH:MM --days mon,wed,fri`（`月,水,金` でもよい）、`--every 分`（5 分以上）のどれか 1 つ。
+- イベントで動かすときは `--on-event homelab.incident`（Incident が起きた・再発した）か `--on-event timer.fired`（タイマーが鳴った）。`--match 文字列` を付けると、イベントの subject か payload にその文字列を含むものだけが引き金になる。
 - `start` で再開すると、次の実行は今から数え直す（止めていた間の分は実行しない）。
 - CLI は DB を直接書き換える。Core を止めていても使え、Core は次の確認で読み直す。
+
+## イベントで動くルーチン
+
+時刻の代わりに、Core の中で起きたイベントを引き金にできる（会話では `routine_create` の kind に `event`、`event` と任意の `match` を渡す）。
+
+- 作った後に起きたイベントだけが引き金になる。作る前のイベントでは動かない。止めて再開したときも、止めていた間のイベントでは動かない。
+- 引き金に合うイベントが複数たまっていても、実行は 1 回にまとめる。起きたイベント（最大 5 件）は依頼文の後ろに添えられる。
+- 実行は 10 分に 1 回まで。直前の実行から 10 分以内は動かず、明けた後にまとめて 1 回動く。
+- 実行の決まり・権限・下書き・自律の処理が作れる 10 件の上限は、時刻のルーチンと同じ。次回の欄は空になる。
 
 ## 実行の決まり
 

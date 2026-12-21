@@ -13,6 +13,7 @@ from ancilla_bot.assistant.timers import (
     tool_timer_update,
 )
 from ancilla_bot.autonomy.routines import tool_routine_create, tool_routine_list, tool_routine_stop
+from ancilla_bot.core.events import ROUTINE_EVENTS
 from ancilla_bot.tools.schemas import _EMPTY_OBJECT, _schema
 from ancilla_bot.tools.spec import ToolSpec, register
 
@@ -37,12 +38,18 @@ register(ToolSpec(
     "Create a recurring routine: the agent runs `prompt` on a schedule in the background and notifies the result. "
     "The final answer of each run is delivered as the notification, so `prompt` should not ask to send notifications. "
     "Times are local time. kind: daily (needs time), weekly (needs time and weekdays, 0=Mon..6=Sun), "
-    "interval (needs every_min >= 5).",
+    "interval (needs every_min >= 5), event (needs event; optional match). "
+    "An event routine runs when that event happens, at most once per 10 minutes (several events are combined into one run), "
+    "and the matching events are appended to `prompt`. Events: "
+    + "; ".join(f"{k} = {v}" for k, v in ROUTINE_EVENTS.items())
+    + ". match: only events whose subject or payload contains this text.",
     _schema(
         {
             "title": {"type": "string", "description": "Short routine title"},
             "prompt": {"type": "string", "description": "What to do each time, written as an instruction to yourself"},
-            "kind": {"type": "string", "enum": ["daily", "weekly", "interval"]},
+            "kind": {"type": "string", "enum": ["daily", "weekly", "interval", "event"]},
+            "event": {"type": "string", "enum": list(ROUTINE_EVENTS), "description": "Event kind (event only)"},
+            "match": {"type": "string", "description": "Optional substring filter on the event's subject/payload (event only)"},
             "time": {"type": "string", "description": "Local time HH:MM (daily/weekly)"},
             "weekdays": {
                 "type": "array",

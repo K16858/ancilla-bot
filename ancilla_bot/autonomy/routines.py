@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Iterator
 
 from ancilla_bot.autonomy.schedule import describe, next_run, validate
@@ -15,6 +15,8 @@ from ancilla_bot.heartbeat import db
 
 MAX_TITLE = 100
 MAX_PROMPT = 4000
+# ponytail: イベントのルーチンは10分に1回まで（固定。嵐のときの暴走止め。変えたくなったら設定にする）
+EVENT_COOLDOWN = timedelta(minutes=10)
 MAX_AGENT_ROUTINES = 10  # 自律の実行が作れる有効なルーチンの上限
 _FMT = "%Y-%m-%d %H:%M:%S"
 
@@ -43,6 +45,15 @@ def _row(r: sqlite3.Row) -> dict:
     d["draft"] = bool(d["draft"])
     d["schedule_text"] = describe(d["schedule"])
     return d
+
+
+def _next_ts(schedule: dict, after: datetime) -> str:
+    """event のルーチンに次の時刻は無い（空）。"""
+    return "" if schedule["kind"] == "event" else _ts(next_run(schedule, after))
+
+
+def _max_event_id(c: sqlite3.Connection) -> int:
+    return c.execute("SELECT COALESCE(MAX(id), 0) FROM core_events").fetchone()[0]
 
 
 def _get(c: sqlite3.Connection, routine_id: int) -> dict | None:
@@ -83,9 +94,10 @@ def create_routine(
                     "不要なものを無効にするか削除してから作ってください"
                 )
         cur = c.execute(
-            "INSERT INTO routines (title, prompt, schedule, owner, source, next_run_at, created_at, draft)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (title, prompt, json.dumps(schedule), owner, source, _ts(next_run(schedule, now)), _ts(now), int(draft)),
+            "INSERT INTO routines (title, prompt, schedule, owner, source, next_run_at, created_at, draft, last_event_id)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (title, prompt, json.dumps(schedule), owner, source, _next_ts(schedule, now), _ts(now), int(draft),
+             _max_event_id(c)),  # これまでのイベントでは動かさない
         )
         r = _get(c, cur.lastrowid)  # type: ignore[arg-type]
     events.wake()
@@ -110,8 +122,8 @@ def set_enabled(routine_id: int, enabled: bool, *, now: datetime | None = None) 
             return None
         if enabled:  # 再有効化は今から数え直す（古い枠で即発火しない）
             c.execute(
-                "UPDATE routines SET enabled = 1, next_run_at = ? WHERE id = ?",
-                (_ts(next_run(r["schedule"], now or datetime.now())), routine_id),
+                "UPDATE routines SET enabled = 1, next_run_at = ?, last_event_id = ? WHERE id = ?",
+                (_next_ts(r["schedule"], now or datetime.now()), _max_event_id(c), routine_id),
             )
         else:
             c.execute("UPDATE routines SET enabled = 0 WHERE id = ?", (routine_id,))
@@ -137,19 +149,49 @@ def delete_routine(routine_id: int) -> bool:
 def due_routines(now: datetime) -> list[dict]:
     with _conn() as c:
         rows = c.execute(
-            "SELECT * FROM routines WHERE enabled = 1 AND draft = 0 AND next_run_at <= ? ORDER BY next_run_at, id",
+            "SELECT * FROM routines WHERE enabled = 1 AND draft = 0 AND next_run_at != '' AND next_run_at <= ? ORDER BY next_run_at, id",
             (_ts(now),),
         )
         return [_row(r) for r in rows]
 
 
 def next_future_run(now: datetime) -> datetime | None:
-    """有効なルーチンのうち、now より後でいちばん早い next_run_at。"""
+    """有効なルーチンのうち、now より後でいちばん早い next_run_at。event のルーチンは、冷却が明ける時刻も含める。"""
     with _conn() as c:
         row = c.execute(
-            "SELECT MIN(next_run_at) FROM routines WHERE enabled = 1 AND draft = 0 AND next_run_at > ?", (_ts(now),)
+            "SELECT MIN(next_run_at) FROM routines WHERE enabled = 1 AND draft = 0 AND next_run_at != '' AND next_run_at > ?",
+            (_ts(now),),
         ).fetchone()
-    return _parse(row[0]) if row and row[0] else None
+    times = [_parse(row[0])] if row and row[0] else []
+    times += [e for r in event_routines() if (e := cooldown_end(r)) and e > now]
+    return min(times) if times else None
+
+
+def event_routines() -> list[dict]:
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT * FROM routines WHERE enabled = 1 AND draft = 0 AND json_extract(schedule, '$.kind') = 'event' ORDER BY id"
+        )
+        return [_row(r) for r in rows]
+
+
+def cooldown_end(r: dict) -> datetime | None:
+    return _parse(r["last_run_at"]) + EVENT_COOLDOWN if r["last_run_at"] else None
+
+
+def new_events(r: dict, limit: int = 50) -> list[dict]:
+    """r が見ていない、r の種類のイベント（古い順）。"""
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT id, kind, subject, payload FROM core_events WHERE id > ? AND kind = ? ORDER BY id LIMIT ?",
+            (r["last_event_id"], r["schedule"]["event"], limit),
+        )
+        return [dict(x) for x in rows]
+
+
+def set_event_cursor(routine_id: int, event_id: int) -> None:
+    with _conn() as c:
+        c.execute("UPDATE routines SET last_event_id = ? WHERE id = ?", (event_id, routine_id))
 
 
 def record_run(routine_id: int, *, ran_at: datetime, status: str) -> dict | None:
@@ -159,7 +201,7 @@ def record_run(routine_id: int, *, ran_at: datetime, status: str) -> dict | None
             return None
         c.execute(
             "UPDATE routines SET last_run_at = ?, last_status = ?, next_run_at = ? WHERE id = ?",
-            (_ts(ran_at), status, _ts(next_run(r["schedule"], ran_at)), routine_id),
+            (_ts(ran_at), status, _next_ts(r["schedule"], ran_at), routine_id),
         )
         return _get(c, routine_id)
 
@@ -203,7 +245,7 @@ def _int(value: Any, label: str) -> int:
         raise ValueError(f"{label}は整数で指定してください") from None
 
 
-def _build_schedule(kind: str, time: str, weekdays: Any, every_min: Any) -> dict:
+def _build_schedule(kind: str, time: str, weekdays: Any, every_min: Any, event: Any = "", match: Any = "") -> dict:
     """kind に関係する項目だけを拾う（モデルが余計に送る空の値は無視する）。"""
     if kind == "daily":
         return {"kind": kind, "time": time}
@@ -213,6 +255,8 @@ def _build_schedule(kind: str, time: str, weekdays: Any, every_min: Any) -> dict
         return {"kind": kind, "time": time, "weekdays": [_int(d, "曜日") for d in weekdays]}
     if kind == "interval":
         return {"kind": kind, "every_min": _int(every_min, "間隔")}
+    if kind == "event":
+        return {"kind": kind, "event": str(event or "").strip(), "match": str(match or "")}
     return {"kind": kind}  # validate が不正な kind として弾く
 
 
@@ -230,11 +274,13 @@ def tool_routine_create(
     time: str = "",
     weekdays: Any = None,
     every_min: Any = None,
+    event: Any = "",
+    match: Any = "",
     **kwargs: Any,
 ) -> str:
     _ = kwargs
     try:
-        schedule = _build_schedule(kind, time, weekdays, every_min)
+        schedule = _build_schedule(kind, time, weekdays, every_min, event, match)
         draft = has_read_external()  # 外で読んだ内容に動かされうる。利用者が承認するまで動かさない
         r = create_routine(title, prompt, schedule, source="agent" if is_autonomous() else "user", draft=draft)
         if draft:

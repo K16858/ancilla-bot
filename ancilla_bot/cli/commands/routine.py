@@ -31,6 +31,8 @@ def _schedule(args: argparse.Namespace) -> dict:
         raise ValueError("--days は --weekly と一緒に指定してください")
     if getattr(args, "daily", None):
         return {"kind": "daily", "time": args.daily}
+    if getattr(args, "on_event", None):
+        return {"kind": "event", "event": args.on_event, "match": getattr(args, "match", None) or ""}
     return {"kind": "interval", "every_min": args.every}
 
 

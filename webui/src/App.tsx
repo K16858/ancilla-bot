@@ -832,7 +832,7 @@ function Inbox({ me, onChanged }: { me?: Me; onChanged: () => void }) {
                     <tr key={x.id}>
                       <td>{x.title} {x.owner === "agent" && agentBadge}</td>
                       <td>{x.schedule_text}</td>
-                      <td>{x.enabled ? <Time at={ts(x.next_run_at)} /> : "-"}</td>
+                      <td>{x.enabled && x.next_run_at ? <Time at={ts(x.next_run_at)} /> : "-"}</td>
                       <td>{x.last_run_at ? <><Time at={ts(x.last_run_at)} /> {x.last_status}</> : "-"}</td>
                       <td>{x.enabled ? "有効" : "停止中"}</td>
                       {canOperate && (

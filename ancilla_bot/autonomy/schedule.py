@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta
 
+from ancilla_bot.core.events import ROUTINE_EVENTS
+
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 _WEEKDAY_JA = "月火水木金土日"
 MIN_INTERVAL_MIN = 5
@@ -49,12 +51,22 @@ def validate(schedule: dict) -> dict:
         if not isinstance(n, int) or isinstance(n, bool) or n < MIN_INTERVAL_MIN:
             raise ValueError(f"間隔は{MIN_INTERVAL_MIN}分以上の整数で指定してください")
         return {"kind": "interval", "every_min": n}
-    raise ValueError("kind は daily / weekly / interval のいずれかにしてください")
+    if kind == "event":
+        _check_keys(schedule, {"kind", "event", "match"})
+        if schedule.get("event") not in ROUTINE_EVENTS:
+            raise ValueError(f"event は {' / '.join(ROUTINE_EVENTS)} のいずれかにしてください")
+        match = schedule.get("match") or ""
+        if not isinstance(match, str) or len(match) > 100:
+            raise ValueError("match は100文字までの文字列で指定してください")
+        return {"kind": "event", "event": schedule["event"], **({"match": match.strip()} if match.strip() else {})}
+    raise ValueError("kind は daily / weekly / interval / event のいずれかにしてください")
 
 
 def next_run(schedule: dict, after: datetime) -> datetime:
     """after より後で最初の実行時刻。取りこぼしは呼び出し側が now を渡して1回に畳む。"""
     s = validate(schedule)
+    if s["kind"] == "event":
+        raise ValueError("event のルーチンに次の実行時刻はありません")
     if s["kind"] == "interval":
         return after + timedelta(minutes=s["every_min"])
     h, m = _parse_time(s["time"])
@@ -73,4 +85,6 @@ def describe(schedule: dict) -> str:
         return f"毎日 {s['time']}"
     if s["kind"] == "weekly":
         return f"毎週 {'・'.join(_WEEKDAY_JA[d] for d in s['weekdays'])} {s['time']}"
+    if s["kind"] == "event":
+        return f"{s['event']} のとき" + (f"（{s['match']} を含む）" if s.get("match") else "")
     return f"{s['every_min']}分ごと"

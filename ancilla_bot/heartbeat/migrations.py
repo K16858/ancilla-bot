@@ -193,6 +193,11 @@ def _v11_pages(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v12_event_routines(conn: sqlite3.Connection) -> None:
+    """イベントで動くルーチンが、どのイベントまで見たか（core_events.id）。"""
+    conn.execute("ALTER TABLE routines ADD COLUMN last_event_id INTEGER NOT NULL DEFAULT 0")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -204,6 +209,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v9_drafts,
     _v10_drop_skill_evolution,
     _v11_pages,
+    _v12_event_routines,
 ]
 BASELINE = 1
 

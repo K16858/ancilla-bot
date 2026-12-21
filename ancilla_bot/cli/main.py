@@ -298,6 +298,8 @@ def main() -> int:
     ra_sched.add_argument("--daily", metavar="HH:MM", help="毎日この時刻に")
     ra_sched.add_argument("--weekly", metavar="HH:MM", help="毎週この時刻に（--days が必要）")
     ra_sched.add_argument("--every", type=int, metavar="MINUTES", help="この分ごとに（5以上）")
+    ra_sched.add_argument("--on-event", metavar="EVENT", help="このイベントが起きたときに（homelab.incident / timer.fired）")
+    ra_p.add_argument("--match", help="--on-event の絞り込み（イベントの subject / payload に含まれる文字列）")
     ra_p.add_argument("--days", help="--weekly の曜日（例: mon,wed,fri または 月,水,金）")
     routine_sub.add_parser("templates", help="用意されたテンプレート一覧")
     rt_p = routine_sub.add_parser("add-template", help="テンプレートからルーチンを追加")
