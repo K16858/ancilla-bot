@@ -23,6 +23,7 @@ from ancilla_bot.homelab import events, incidents, store
 from ancilla_bot.notifications import store as notif_store
 from ancilla_bot.runtime import approval, rules
 from ancilla_bot.runtime.capability import effect_for
+from ancilla_bot.runtime.policy import approval_mode
 
 SSE_POLL_SEC = 2.0
 SSE_HEARTBEAT_SEC = 15.0
@@ -142,13 +143,13 @@ def make_server(
             q = dict(parse_qsl(u.query))
             if u.path == "/api/v1/me":
                 auth = self.headers.get("Authorization", "")
-                self._json(200, {"name": self._token_name, "role": store.verify_api_token(auth[7:].strip())})
+                self._json(200, {"name": self._token_name, "role": store.verify_api_token(auth[7:].strip()), "approval_mode": approval_mode()})
                 return
             if u.path == "/api/v1/stream":
                 self._stream(q)
                 return
             if u.path == "/api/v1/approval-rules":
-                if self._authorized("operate"):
+                if self._authorized("read"):  # 見るのは read でよい（秘密ではない）。作成・削除は operate
                     self._json(200, {"rules": rules.list_rules(), "permits": rules.list_permits()})
                 return
             if u.path == "/api/v1/threads":

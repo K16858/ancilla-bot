@@ -14,6 +14,7 @@ from ancilla_bot.heartbeat import db
 from ancilla_bot.homelab import incidents as I
 from ancilla_bot.homelab import inventory as inv
 from ancilla_bot.homelab import store
+from ancilla_bot.runtime.policy import approval_mode
 
 YAML = """
 hosts:
@@ -230,7 +231,7 @@ def post(url, token, path):
 def test_approval_list_me_and_read_forbidden(api, tool):
     _pending("r1", args={"x": 1})
     r = store.create_api_token("viewer", "read")
-    assert httpx.get(f"{api}/api/v1/me", headers=auth(r)).json() == {"name": "viewer", "role": "read"}
+    assert httpx.get(f"{api}/api/v1/me", headers=auth(r)).json() == {"name": "viewer", "role": "read", "approval_mode": approval_mode()}
     [a] = httpx.get(f"{api}/api/v1/approvals", headers=auth(r)).json()
     assert (a["run_id"], a["tool"], a["args"], a["source"]) == ("r1", "demo__write", {"x": 1}, "user")
     assert a["expires_at"] > a["created_at"]

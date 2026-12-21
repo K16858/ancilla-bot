@@ -122,14 +122,24 @@ def request_core_approval(action: str, run_id: str, via: str) -> str:
 
 def list_pending() -> list[dict[str, Any]]:
     """Client API 用: 承認待ちの一覧（説明文と期限つき）。"""
+    from ancilla_bot.runtime.capability import effect_for
+    from ancilla_bot.runtime.policy import approval_mode
+
     ttl = settings.get("ANCILLA_APPROVAL_TTL_HOURS")
     out = []
     for p in list_pending_approvals():
         args = json.loads(p.pop("args_json") or "{}")
         created = datetime.strptime(str(p["created_at"]), "%Y-%m-%d %H:%M:%S")
         detail = _homelab_detail(args, created) if p["tool_name"] == "homelab_run_action" else ""
+        effect = effect_for(p["tool_name"])
+        remember = []
+        if effect == "external_write" and approval_mode() == "standard":  # 許可（permit）が効くのはここだけ
+            remember.append("task")
+        if effect != "privileged" and p["tool_name"] != "homelab_run_action":  # homelab は allow ルールが効かない
+            remember.append("always")
         out.append({
             "run_id": p["run_id"], "tool": p["tool_name"], "args": args, "description": detail,
+            "effect": effect, "remember_options": remember,
             "created_at": p["created_at"], "expires_at": (created + timedelta(hours=ttl)).strftime("%Y-%m-%d %H:%M:%S"),
             "source": p["source"],
         })

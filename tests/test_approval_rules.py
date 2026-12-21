@@ -182,7 +182,7 @@ def _audit():
 def test_api_roles_validation_crud(api, monkeypatch):
     _cap(monkeypatch, "external_write")
     url = f"{api}/api/v1/approval-rules"
-    assert httpx.get(url, headers=H("read")).status_code == 403
+    assert httpx.get(url, headers=H("read")).status_code == 200
     assert httpx.post(url, headers=H("read"), json={"target": "demo__x", "verdict": "allow"}).status_code == 403
     assert httpx.delete(f"{url}/1", headers=H("read")).status_code == 403
     o = H()
@@ -283,3 +283,21 @@ def test_remember_always_refused_for_privileged(api, monkeypatch):
     assert r.status_code == 400
     assert not [x for x in rules.list_rules() if x["target"] == "demo__host"]
     assert db.get_pending_approval("rp") is not None  # 承認待ちのまま
+
+
+def test_pending_remember_options_and_me_mode(api, tool, monkeypatch):
+    _cap(monkeypatch, "privileged", "demo__host")
+    _cap(monkeypatch, "external_write", "homelab_run_action")
+    _cap(monkeypatch, "local_write", "demo__local")
+    for i, t in enumerate(("demo__write", "demo__host", "homelab_run_action", "demo__local")):
+        _pending(f"r{i}", tool=t)
+
+    def opts():
+        return {a["tool"]: (a["effect"], a["remember_options"])
+                for a in httpx.get(f"{api}/api/v1/approvals", headers=H("read"), timeout=10).json()}
+
+    assert opts() == {"demo__write": ("external_write", ["task", "always"]), "demo__host": ("privileged", []),
+                      "homelab_run_action": ("external_write", ["task"]), "demo__local": ("local_write", ["always"])}
+    _mode(monkeypatch, "careful")
+    assert opts()["demo__write"][1] == ["always"]
+    assert httpx.get(f"{api}/api/v1/me", headers=H("read"), timeout=10).json()["approval_mode"] == "careful"

@@ -14,8 +14,18 @@ export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
   return body as T;
 }
 
-export async function post<T>(path: string): Promise<T> {
-  const r = await fetch(`/api/v1${path}`, { method: "POST", headers: { Authorization: `Bearer ${getToken()}` } });
+export async function post<T>(path: string, json?: unknown): Promise<T> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${getToken()}` };
+  if (json !== undefined) headers["Content-Type"] = "application/json";
+  const r = await fetch(`/api/v1${path}`, { method: "POST", headers, body: json === undefined ? undefined : JSON.stringify(json) });
+  if (r.status === 401) throw new Unauthorized();
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+  return body as T;
+}
+
+export async function del<T>(path: string): Promise<T> {
+  const r = await fetch(`/api/v1${path}`, { method: "DELETE", headers: { Authorization: `Bearer ${getToken()}` } });
   if (r.status === 401) throw new Unauthorized();
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
@@ -104,5 +114,9 @@ export type IncidentDetail = Incident & {
 export type Approval = {
   run_id: string; tool: string; args: Record<string, unknown>; description: string;
   created_at: string; expires_at: string; source: string;
+  effect: string; remember_options: ("task" | "always")[];
 };
-export type Me = { name: string; role: "read" | "operate" };
+export type Rule = { id: number; target: string; verdict: "allow" | "ask" | "deny"; note: string; created_by: string; created_at: string };
+export type Permit = { id: number; target: string; scope: string; expires_at: string; created_at: string };
+export type ApprovalMode = "careful" | "standard" | "auto";
+export type Me = { name: string; role: "read" | "operate"; approval_mode: ApprovalMode };

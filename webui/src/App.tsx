@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Unauthorized, clearToken, get, getToken, post, setToken, stream,
-  type Approval, type Conn, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Service, type Summary,
+  Unauthorized, clearToken, del, get, getToken, post, setToken, stream,
+  type Approval, type ApprovalMode, type Conn, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Permit, type Rule, type Service, type Summary,
 } from "./api";
 
 type Ctx = { rev: number; now: number; logout: () => void };
@@ -446,15 +446,17 @@ function Approvals({ me, onResult }: { me?: Me; onResult: () => void }) {
   const [msg, setMsg] = useState<{ run: string; text: string; bad?: boolean }>();
   const [busy, setBusy] = useState("");
   const canOperate = me?.role === "operate";
-  const act = async (a: Approval, what: "approve" | "reject") => {
+  const [hours, setHours] = useState(8);
+  const act = async (a: Approval, what: "approve" | "reject", remember?: Record<string, unknown>) => {
     const label = what === "approve" ? "承認" : "却下";
+    if (remember?.remember === "always" && !confirm("今後このツールを毎回の確認なしで許可する常設の規則を作ります。規則は「規則」ページでいつでも消せます。")) return;
     if (!confirm(`${label}しますか？
 
 ${a.description || a.tool}
 run_id: ${a.run_id}`)) return;
     setBusy(a.run_id);
     try {
-      const res = await post<{ message: string }>(`/approvals/${encodeURIComponent(a.run_id)}/${what}`);
+      const res = await post<{ message: string }>(`/approvals/${encodeURIComponent(a.run_id)}/${what}`, remember);
       setMsg({ run: a.run_id, text: res.message });
     } catch (e) {
       setMsg({ run: a.run_id, text: String((e as Error).message), bad: true });
@@ -471,7 +473,7 @@ run_id: ${a.run_id}`)) return;
           <ul className="plain">
             {as.map((a) => (
               <li key={a.run_id} className="card">
-                <strong>{a.tool}</strong> <span className="dim">run_id: {a.run_id} / 依頼元: {a.source || "不明"}</span>
+                <strong>{a.tool}</strong> <span className="badge">{a.effect}</span> <span className="dim">run_id: {a.run_id} / 依頼元: {a.source || "不明"}</span>
                 <pre className="wrap">{a.description || JSON.stringify(a.args)}</pre>
                 <p className="dim">
                   依頼: <Time at={a.created_at.replace(" ", "T")} /> ({a.created_at}) / 期限: <Time at={a.expires_at.replace(" ", "T")} /> ({a.expires_at})
@@ -480,11 +482,82 @@ run_id: ${a.run_id}`)) return;
                   <p>
                     <button type="button" disabled={busy === a.run_id} onClick={() => void act(a, "approve")}>承認</button>{" "}
                     <button type="button" disabled={busy === a.run_id} onClick={() => void act(a, "reject")}>却下</button>
+                    {a.remember_options.includes("task") && (
+                      <>
+                        {" "}
+                        <button type="button" disabled={busy === a.run_id} onClick={() => void act(a, "approve", { remember: "task", hours })}>承認して、この仕事（会話）の間は許可</button>{" "}
+                        <select aria-label="許可する時間" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+                          {[1, 8, 24].map((h) => <option key={h} value={h}>{h}時間</option>)}
+                        </select>
+                      </>
+                    )}
+                    {a.remember_options.includes("always") && (
+                      <>{" "}<button type="button" disabled={busy === a.run_id} onClick={() => void act(a, "approve", { remember: "always" })}>承認して、今後このツールは許可</button></>
+                    )}
                   </p>
                 )}
               </li>
             ))}
           </ul>
+        )}
+      </Async>
+    </>
+  );
+}
+
+const VERDICT: Record<string, string> = { allow: "許可", ask: "確認", deny: "拒否" };
+
+function RulesView({ me, onChanged }: { me?: Me; onChanged: () => void }) {
+  const r = useGet<{ rules: Rule[]; permits: Permit[] }>("/approval-rules");
+  const [msg, setMsg] = useState<string>();
+  const canOperate = me?.role === "operate";
+  const remove = async (kind: "rule" | "permit", id: number, target: string, bundled = false) => {
+    const warn = bundled ? "\n\nこれは同梱の規則です。消すと、おまかせモードでホストのコマンドを確認なしで実行するようになります。" : "";
+    if (!confirm(`${kind === "rule" ? "規則" : "許可"}「${target}」を削除しますか？${warn}`)) return;
+    try {
+      await del(`/approval-${kind}s/${id}`);
+      setMsg(undefined);
+    } catch (e) {
+      setMsg(String((e as Error).message));
+    }
+    onChanged();
+  };
+  return (
+    <>
+      {msg && <p role="alert" className="err">{msg}</p>}
+      <Async r={r}>
+        {(d) => (
+          <>
+            <h2>規則</h2>
+            {d.rules.length === 0 ? <p>規則はありません。</p> : (
+              <table>
+                <thead><tr><th>対象</th><th>判定</th><th>メモ</th><th>作成者</th><th>作成日時</th>{canOperate && <th />}</tr></thead>
+                <tbody>
+                  {d.rules.map((x) => (
+                    <tr key={x.id}>
+                      <td><code>{x.target}</code></td><td>{VERDICT[x.verdict] ?? x.verdict}</td><td>{x.note}</td>
+                      <td>{x.created_by}{x.created_by === "bundled" ? "（同梱）" : ""}</td><td>{x.created_at}</td>
+                      {canOperate && <td><button type="button" onClick={() => void remove("rule", x.id, x.target, x.created_by === "bundled")}>削除</button></td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <h2>有効な許可（期限つき）</h2>
+            {d.permits.length === 0 ? <p>有効な許可はありません。</p> : (
+              <table>
+                <thead><tr><th>対象</th><th>範囲</th><th>期限</th>{canOperate && <th />}</tr></thead>
+                <tbody>
+                  {d.permits.map((x) => (
+                    <tr key={x.id}>
+                      <td><code>{x.target}</code></td><td>{x.scope}</td><td>{x.expires_at}</td>
+                      {canOperate && <td><button type="button" onClick={() => void remove("permit", x.id, x.target)}>削除</button></td>}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
         )}
       </Async>
     </>
@@ -521,7 +594,8 @@ function Login({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-const NAV: [string, string][] = [["", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"]];
+const NAV: [string, string][] = [["", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"]];
+const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
 };
@@ -571,6 +645,7 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "incidents") view = id ? <IncidentView id={id} /> : <IncidentList />;
   else if (kind === "nodes") view = <Nodes />;
   else if (kind === "approvals") view = <Approvals me={me} onResult={() => setRev((x) => x + 1)} />;
+  else if (kind === "rules") view = <RulesView me={me} onChanged={() => setRev((x) => x + 1)} />;
   else if (kind === "homelab") view = <Overview />;
   else view = <Features />;
   const title = NAV.find(([k]) => k === kind)?.[1] ?? "機能";
@@ -584,6 +659,7 @@ function Shell({ logout }: { logout: () => void }) {
             <a key={k} href={`#/${k}`} aria-current={k === kind ? "page" : undefined}>{label}{k === "approvals" && pending > 0 ? ` (${pending})` : ""}</a>
           ))}
         </nav>
+        {me && <span className="mode">承認モード: {MODE[me.approval_mode] ?? me.approval_mode}</span>}
         <span className={`conn c-${conn}`} role="status">{CONN[conn]}</span>
         <button type="button" onClick={logout}>ログアウト</button>
       </header>

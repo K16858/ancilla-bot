@@ -28,9 +28,9 @@ ancilla api token list
 | `GET /api/v1/incidents?all=1` | 既定は未解決のみ |
 | `GET /api/v1/incidents/{INC-000001}` | 詳細（Event・影響・診断） |
 | `GET /api/v1/features` | 機能の設定状況（`ancilla doctor` の検査のうち、導入の検査（root・Python・Git・.env）と Core の生存確認を除いたもの）。`[{id, label, ok, detail, next, optional}]`。`next` は直す手順のコマンド、`optional` が true の項目（Discord / Slack）は未設定でも問題ない |
-| `GET /api/v1/me` | トークン名と role（`{name, role}`）。UI が操作ボタンの出し分けに使う |
-| `GET /api/v1/approvals` | 承認待ち。`run_id` `tool` `args` `description`（操作・対象・引数・期限）`created_at` `expires_at`（TTL=`ANCILLA_APPROVAL_TTL_HOURS`）`source`（依頼元） |
-| `GET /api/v1/approval-rules` | 承認の常設ルールとスコープ付き許可（operate が必要）。`{"rules": [{id, target, verdict, note, created_by, created_at}], "permits": [{id, target, scope, expires_at, created_at}]}`。`target` はツール名（完全一致）か `effect:<effect>`、`verdict` は `allow` / `ask` / `deny`。permits は期限内のものだけ。同梱ルール（`created_by: bundled`）も消せる |
+| `GET /api/v1/me` | トークン名と role と承認モード（`{name, role, approval_mode}`。`approval_mode` は `careful` / `standard` / `auto`）。UI が操作ボタンの出し分けと現在のモード表示に使う |
+| `GET /api/v1/approvals` | 承認待ち。`run_id` `tool` `args` `description`（操作・対象・引数・期限）`created_at` `expires_at`（TTL=`ANCILLA_APPROVAL_TTL_HOURS`）`source`（依頼元）`effect`（ツールの影響の種類）`remember_options`（承認時に選べる記憶。`task` = 「この仕事（会話）の間は許可」は external_write かつ標準モードのときだけ、`always` = 「今後このツールは許可」は privileged と `homelab_run_action` 以外。承認の POST に `{"remember": ...}` で渡す） |
+| `GET /api/v1/approval-rules` | 承認の常設ルールとスコープ付き許可（role: read。作成・削除は operate）。`{"rules": [{id, target, verdict, note, created_by, created_at}], "permits": [{id, target, scope, expires_at, created_at}]}`。`target` はツール名（完全一致）か `effect:<effect>`、`verdict` は `allow` / `ask` / `deny`。permits は期限内のものだけ。同梱ルール（`created_by: bundled`）も消せる |
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |
 | `GET /api/v1/timers`, `/timers/{id}` | 秒精度タイマー一覧（`?all=1` で終了済み含む）と `server_now` |
 | `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得） |
