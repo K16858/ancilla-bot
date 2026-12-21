@@ -82,6 +82,26 @@ def test_read_confinement(vault, tmp_path):
     assert _search("s")["results"] == [] or all(x["path"] != "link.md" for x in _search("s")["results"])
 
 
+def test_linked_folder_outside_vault_is_not_reached(vault, tmp_path):
+    out = tmp_path / "outside"
+    out.mkdir()
+    (out / "secret.md").write_text("TOPSECRET", encoding="utf-8")
+    _w(vault, "in.md", "TOPSECRET inside")
+    try:
+        if os.name == "nt":  # Windows はシンボリックリンクに権限が要るので、権限の要らないジャンクションで
+            import _winapi
+
+            _winapi.CreateJunction(str(out), str(vault / "link"))
+        else:
+            os.symlink(out, vault / "link", target_is_directory=True)
+    except (OSError, NotImplementedError, AttributeError):
+        pytest.skip("linked folder not available")
+    assert [x["path"] for x in _search("TOPSECRET")["results"]] == ["in.md"]  # 中は見つかり、外は出ない
+    assert nt.notes_read("link/secret.md").startswith("Error")
+    assert nt.notes_append("link/secret.md", "x").startswith("Error")
+    assert (out / "secret.md").read_text(encoding="utf-8") == "TOPSECRET"
+
+
 def test_append_existing_new_and_folders(vault):
     _w(vault, "a.md", "# A\nold\n")
     assert "追記" in nt.notes_append("a.md", "new")
