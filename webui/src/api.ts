@@ -71,7 +71,7 @@ export async function stream(
             else if (line.startsWith("id:")) id = line.slice(3).trim();
           }
           if (id) lastId = id;
-          if (name === "homelab_event" || name === "incidents_changed" || name === "approvals_changed") onEvent(name);
+          if (name === "homelab_event" || name === "incidents_changed" || name === "approvals_changed" || name === "notification") onEvent(name);
         }
       }
     } catch {
@@ -123,4 +123,19 @@ export type Me = { name: string; role: "read" | "operate"; approval_mode: Approv
 export type Page = {
   slug: string; title: string; format: "markdown" | "html"; path: string; created_by: string;
   run_id: string | null; created_at: string; updated_at: string;
+};
+export type Job = {
+  id: number; content: string; status: string; progress: string; owner: string; source: string; artifacts: string[];
+  scheduled_at: string; created_at: string; completed: boolean; last_run_id: string;
+};
+export type AgentTask = { id: number; content: string; status: string; source: string; scheduled_at: string; created_at: string; completed: boolean };
+export type Tasks = { jobs: Job[]; todos: Job[]; agent_tasks: AgentTask[] };
+export type RoutineRow = {
+  id: number; title: string; prompt: string; schedule_text: string; enabled: boolean; next_run_at: string | null;
+  last_run_at: string | null; last_status: string | null; owner: string; draft: boolean;
+};
+export type Drafts = { skills: { name: string; created_at: string; run_id: string | null; preview: string }[]; routines: RoutineRow[] };
+export type Notif = {
+  id: number; created_at: string; category: string; title: string | null; message: string; delivery: string;
+  reason: string | null; feedback: string | null;
 };

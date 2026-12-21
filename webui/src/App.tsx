@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Unauthorized, clearToken, del, get, getToken, post, setToken, stream,
-  type Approval, type ApprovalMode, type Conn, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Summary,
+  type AgentTask, type Approval, type ApprovalMode, type Conn, type Drafts, type Job, type Notif, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Summary,
 } from "./api";
 
 type Ctx = { rev: number; now: number; logout: () => void };
@@ -619,6 +619,182 @@ function PageView({ slug, me, onChanged }: { slug: string; me?: Me; onChanged: (
   );
 }
 
+// ---- 受信箱 ----
+
+const AGENT_LABEL = "Ancilla が自分で始めた";
+const DELIVERY: Record<string, string> = { now: "今すぐ", digest: "まとめ", silent: "黙る" };
+const ts = (v?: string | null) => (v ? v.replace(" ", "T") : v);
+const tail = (v: string, n = 500) => (v.length > n ? "…" + v.slice(-n) : v);
+
+function Inbox({ me, onChanged }: { me?: Me; onChanged: () => void }) {
+  const tasks = useGet<Tasks>("/tasks");
+  const approvals = useGet<Approval[]>("/approvals");
+  const drafts = useGet<Drafts>("/drafts");
+  const notifs = useGet<Notif[]>("/notifications?limit=30");
+  const routines = useGet<RoutineRow[]>("/routines");
+  const [msg, setMsg] = useState<string>();
+  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const canOperate = me?.role === "operate";
+  const run = async (fn: () => Promise<unknown>, ask?: string) => {
+    if (ask && !confirm(ask)) return;
+    try {
+      await fn();
+      setMsg(undefined);
+    } catch (e) {
+      setMsg(String((e as Error).message));
+    }
+    onChanged();
+  };
+  const cancelJob = (j: Job) => run(() => post(`/tasks/${j.id}/cancel`), `この仕事をやめますか？\n\n${j.content}`);
+  const agentBadge = <span className="badge">{AGENT_LABEL}</span>;
+  const jobCard = (j: Job, waiting: boolean) => (
+    <li key={j.id} className="card">
+      <strong>#{j.id}</strong> {j.content} {j.owner === "agent" && agentBadge}{" "}
+      <span className="dim">予定 <Time at={ts(j.scheduled_at)} /></span>
+      {j.progress && <pre className="wrap">{waiting ? tail(j.progress) : j.progress}</pre>}
+      {waiting && canOperate && (
+        <p>
+          <textarea aria-label={`#${j.id} への答え`} rows={2} maxLength={2000} style={{ width: "100%" }}
+            value={answers[j.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [j.id]: e.target.value })} />
+          <button type="button" disabled={!(answers[j.id] ?? "").trim()}
+            onClick={() => void run(async () => { await post(`/tasks/${j.id}/reply`, { text: answers[j.id] }); setAnswers({ ...answers, [j.id]: "" }); })}>答える</button>{" "}
+          <button type="button" onClick={() => void cancelJob(j)}>やめる</button>
+        </p>
+      )}
+      {!waiting && canOperate && <p><button type="button" onClick={() => void cancelJob(j)}>やめる</button></p>}
+    </li>
+  );
+  return (
+    <>
+      <p>
+        <button type="button" onClick={onChanged}>更新</button>
+        {me && !canOperate && <span className="dim"> この token は read 権限のため、閲覧のみです。</span>}
+      </p>
+      {msg && <p role="alert" className="err">{msg}</p>}
+      <Async r={approvals}>
+        {(as) => as.length > 0 && (
+          <section className="card" aria-label="承認待ち">
+            <h2>承認待ち</h2>
+            <p><strong>{as.length}</strong> 件 — <a href="#/approvals">承認ページで確認する</a></p>
+          </section>
+        )}
+      </Async>
+      <Async r={tasks}>
+        {(t) => {
+          const waiting = t.jobs.filter((j) => j.status === "waiting_input");
+          const running = t.jobs.filter((j) => j.status === "pending" || j.status === "in_progress");
+          return (
+            <>
+              {waiting.length > 0 && <section aria-label="入力待ち"><h2>入力待ち</h2><ul className="plain">{waiting.map((j) => jobCard(j, true))}</ul></section>}
+              {running.length > 0 && <section aria-label="進行中"><h2>進行中</h2><ul className="plain">{running.map((j) => jobCard(j, false))}</ul></section>}
+            </>
+          );
+        }}
+      </Async>
+      <Async r={drafts}>
+        {(d) => (d.skills.length > 0 || d.routines.length > 0) && (
+          <section aria-label="下書き">
+            <h2>下書き</h2>
+            <p className="dim">外部の内容を読んだ実行が書いたものです。承認するまで使われません。</p>
+            <ul className="plain">
+              {d.skills.map((x) => (
+                <li key={`s${x.name}`} className="card">
+                  <strong>skill: {x.name}</strong> <span className="dim"><Time at={ts(x.created_at)} /></span>
+                  <pre className="wrap">{x.preview}</pre>
+                  {canOperate && (
+                    <p>
+                      <button type="button" onClick={() => void run(() => post(`/drafts/skills/${encodeURIComponent(x.name)}/approve`))}>承認</button>{" "}
+                      <button type="button" onClick={() => void run(() => post(`/drafts/skills/${encodeURIComponent(x.name)}/reject`), `skill「${x.name}」を却下しますか？`)}>却下</button>
+                    </p>
+                  )}
+                </li>
+              ))}
+              {d.routines.map((x) => (
+                <li key={`r${x.id}`} className="card">
+                  <strong>ルーチン: {x.title}</strong> <span className="dim">{x.schedule_text}</span>
+                  <pre className="wrap">{x.prompt}</pre>
+                  {canOperate && (
+                    <p>
+                      <button type="button" onClick={() => void run(() => post(`/drafts/routines/${x.id}/approve`))}>承認</button>{" "}
+                      <button type="button" onClick={() => void run(() => post(`/drafts/routines/${x.id}/reject`), `ルーチン「${x.title}」を却下しますか？`)}>却下</button>
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </Async>
+      <Async r={notifs}>
+        {(ns) => ns.length > 0 && (
+          <section aria-label="報告">
+            <h2>報告</h2>
+            <ul className="plain">
+              {ns.map((n) => (
+                <li key={n.id} className="card">
+                  <Time at={ts(n.created_at)} /> <strong>{n.title || n.category}</strong>{" "}
+                  <span className="badge">{DELIVERY[n.delivery] ?? n.delivery}</span>
+                  {n.feedback && <span className="dim"> ({n.feedback === "less" ? "減らす" : "戻す"}にした)</span>}
+                  <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{n.message}</div>
+                  {n.reason && <div className="dim">理由: {n.reason}</div>}
+                  {canOperate && (
+                    <p>
+                      <button type="button" onClick={() => void run(() => post(`/notifications/${n.id}/feedback`, { value: "less" }))}>この種類は減らす</button>{" "}
+                      <button type="button" onClick={() => void run(() => post(`/notifications/${n.id}/feedback`, { value: "more" }))}>戻す</button>
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </Async>
+      <section aria-label="ルーチン">
+        <h2>ルーチン</h2>
+        <Async r={routines}>
+          {(rs) => {
+            const live = rs.filter((x) => !x.draft);
+            return live.length === 0 ? <p>ルーチンはありません。</p> : (
+              <table>
+                <thead><tr><th>名前</th><th>周期</th><th>次回</th><th>前回</th><th>状態</th>{canOperate && <th />}</tr></thead>
+                <tbody>
+                  {live.map((x) => (
+                    <tr key={x.id}>
+                      <td>{x.title} {x.owner === "agent" && agentBadge}</td>
+                      <td>{x.schedule_text}</td>
+                      <td>{x.enabled ? <Time at={ts(x.next_run_at)} /> : "-"}</td>
+                      <td>{x.last_run_at ? <><Time at={ts(x.last_run_at)} /> {x.last_status}</> : "-"}</td>
+                      <td>{x.enabled ? "有効" : "停止中"}</td>
+                      {canOperate && (
+                        <td>
+                          <button type="button" onClick={() => void run(() => post(`/routines/${x.id}/${x.enabled ? "disable" : "enable"}`))}>{x.enabled ? "止める" : "再開"}</button>{" "}
+                          <button type="button" onClick={() => void run(() => del(`/routines/${x.id}`), `ルーチン「${x.title}」を削除しますか？`)}>削除</button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            );
+          }}
+        </Async>
+      </section>
+      <Async r={tasks}>
+        {(t) => t.agent_tasks.length > 0 && (
+          <details>
+            <summary>{AGENT_LABEL}こと ({t.agent_tasks.length})</summary>
+            <ul className="plain">
+              {t.agent_tasks.map((x: AgentTask) => (
+                <li key={x.id} className="card">{x.content} <span className="dim">{x.status} / 予定 <Time at={ts(x.scheduled_at)} /></span></li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </Async>
+    </>
+  );
+}
+
 // ---- 枠 ----
 
 function Login({ onLogin }: { onLogin: () => void }) {
@@ -649,7 +825,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-const NAV: [string, string][] = [["", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"]];
+const NAV: [string, string][] = [["", "受信箱"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
@@ -703,8 +879,9 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "rules") view = <RulesView me={me} onChanged={() => setRev((x) => x + 1)} />;
   else if (kind === "pages") view = id ? <PageView slug={id} me={me} onChanged={() => setRev((x) => x + 1)} /> : <PageList />;
   else if (kind === "homelab") view = <Overview />;
-  else view = <Features />;
-  const title = NAV.find(([k]) => k === kind)?.[1] ?? "機能";
+  else if (kind === "features") view = <Features />;
+  else view = <Inbox me={me} onChanged={() => setRev((x) => x + 1)} />;
+  const title = NAV.find(([k]) => k === kind)?.[1] ?? "受信箱";
 
   return (
     <Ctx.Provider value={{ rev, now, logout }}>

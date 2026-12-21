@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from loguru import logger
 
 from ancilla_bot import pages
-from ancilla_bot.api import settings_api, stt_client, tts_client, v1, webui
+from ancilla_bot.api import inbox_api, settings_api, stt_client, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
@@ -148,6 +148,12 @@ def make_server(
                 return
             if u.path == "/api/v1/stream":
                 self._stream(q)
+                return
+            if u.path == "/api/v1/tasks":
+                self._json(*inbox_api.list_tasks(q.get("all", "").lower() in ("1", "true", "yes")))
+                return
+            if u.path == "/api/v1/routines":
+                self._json(*inbox_api.list_routines())
                 return
             if u.path == "/api/v1/approval-rules":
                 if self._authorized("read"):  # 見るのは read でよい（秘密ではない）。作成・削除は operate
@@ -325,6 +331,19 @@ def make_server(
                 end_fn = companion_end_handler or (lambda sid: conversation.end_session())
                 ended = bool(end_fn(session_id))
                 self._json(200, {"ok": True, "ended": ended, "session_id": session_id})
+                return
+            m = re.fullmatch(r"/api/v1/tasks/(\d+)/(reply|cancel)", u.path)
+            if m:
+                if m[2] == "cancel":
+                    self._json(*inbox_api.cancel(int(m[1])))
+                else:
+                    data = self._parse_json_dict(raw)
+                    if data is not None:
+                        self._json(*inbox_api.reply(int(m[1]), data.get("text")))
+                return
+            m = re.fullmatch(r"/api/v1/routines/(\d+)/(enable|disable)", u.path)
+            if m:
+                self._json(*inbox_api.set_routine_enabled(int(m[1]), m[2] == "enable"))
                 return
             m = re.fullmatch(r"/api/v1/drafts/(skills|routines)/([^/]+)/(approve|reject)", u.path)
             if m:
@@ -574,6 +593,10 @@ def make_server(
             if m:
                 ok = (rules.delete_rule if m[1] == "rule" else rules.delete_permit)(int(m[2]))
                 self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
+                return
+            m = re.fullmatch(r"/api/v1/routines/(\d+)", u.path)
+            if m:
+                self._json(*inbox_api.delete_routine(int(m[1])))
                 return
             m = re.fullmatch(r"/api/v1/pages/([^/]+)", u.path)
             if m:
