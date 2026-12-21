@@ -192,11 +192,22 @@ def test_disable_enable_reload_live(api, mgr, tmp_path):
     assert _names("a")
 
 
-def test_connector_propose_needs_approval_and_adds_without_secrets(mgr, tmp_path):
+def test_connector_propose_needs_approval_and_adds_without_secrets(mgr, tmp_path, monkeypatch):
+    from ancilla_bot.core.run_context import read_external
+
     args = {"name": "gh", "transport": "stdio", "command": "npx", "access": "write"}
     tok = run_source.set("user")
     try:
-        assert decide("connector_propose", args).verdict == REQUIRE_APPROVAL
+        # stdio は Core のマシンでプログラムを動かすので、おまかせでも、外を読んだ後でも、毎回カード
+        for mode in ("careful", "standard", "auto"):
+            monkeypatch.setenv("ANCILLA_APPROVAL_MODE", mode)
+            assert decide("connector_propose", args).verdict == REQUIRE_APPROVAL, mode
+            rtok = read_external.set(True)
+            try:
+                assert decide("connector_propose", args).verdict == REQUIRE_APPROVAL, mode
+            finally:
+                read_external.reset(rtok)
+        monkeypatch.delenv("ANCILLA_APPROVAL_MODE")
     finally:
         run_source.reset(tok)
     tok = run_source.set("heartbeat")
