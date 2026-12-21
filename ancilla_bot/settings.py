@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 from loguru import logger
 
 GROUPS = ("llm", "agent", "tools", "paths", "server", "channels", "voice", "homelab", "plugins", "logging")
@@ -178,7 +178,8 @@ _env_loaded = False
 
 
 def load_env(root: Path | None = None) -> Path | None:
-    """`<root>/.env` を os.environ へ1回だけ読む（実環境の値が優先）。
+    """`<root>/.env` を os.environ へ1回だけ読む。実環境の値が優先だが、空の値は未設定とみなす
+    （get() と同じ。compose の `${X:-}` は空を渡すので、それで .env の値が隠れないように）。
 
     root は引数、無ければ実環境の ANCILLA_ROOT、無ければ cwd。読んだパスを返す（無ければ None）。
     起動の入口（main など）が設定を読む前に呼ぶ。2回目以降は何もしない。
@@ -191,5 +192,7 @@ def load_env(root: Path | None = None) -> Path | None:
     path = base / ".env"
     if not path.is_file():
         return None
-    load_dotenv(path, override=False)
+    for k, v in dotenv_values(path, encoding="utf-8").items():
+        if v is not None and not os.environ.get(k, "").strip():
+            os.environ[k] = v
     return path

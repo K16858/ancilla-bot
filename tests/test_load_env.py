@@ -9,7 +9,7 @@ PKG = Path(__file__).resolve().parents[1] / "ancilla_bot"
 
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
-    """load_dotenv が足した変数は monkeypatch の外なので、終わったら消す。"""
+    """load_env が足した変数は monkeypatch の外なので、終わったら消す。"""
     import os
 
     monkeypatch.setattr(settings, "_env_loaded", False)
@@ -57,6 +57,16 @@ def test_second_call_is_noop(tmp_path, monkeypatch):
     assert "LOAD_ENV_A" not in os.environ
 
 
-def test_load_dotenv_only_in_settings():
+def test_blank_real_env_does_not_hide_file_value(tmp_path, monkeypatch):
+    """compose は未設定の値を空で渡す。空は未設定とみなして .env の値を使う。"""
+    import os
+
+    (tmp_path / ".env").write_text("LOAD_ENV_A=from_file\n", encoding="utf-8")
+    monkeypatch.setenv("LOAD_ENV_A", "")
+    settings.load_env(tmp_path)
+    assert os.environ["LOAD_ENV_A"] == "from_file"
+
+
+def test_no_module_loads_dotenv_by_itself():
     hits = [p.relative_to(PKG).as_posix() for p in PKG.rglob("*.py") if "load_dotenv" in p.read_text(encoding="utf-8")]
-    assert hits == ["settings.py"], hits
+    assert hits == [], hits  # .env を読むのは settings.load_env だけ
