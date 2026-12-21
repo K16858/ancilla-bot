@@ -30,6 +30,7 @@ ancilla api token list
 | `GET /api/v1/features` | 機能の設定状況（`ancilla doctor` の検査のうち、導入の検査（root・Python・Git・.env）と Core の生存確認を除いたもの）。`[{id, label, ok, detail, next, optional}]`。`next` は直す手順のコマンド、`optional` が true の項目（Discord / Slack）は未設定でも問題ない |
 | `GET /api/v1/me` | トークン名と role（`{name, role}`）。UI が操作ボタンの出し分けに使う |
 | `GET /api/v1/approvals` | 承認待ち。`run_id` `tool` `args` `description`（操作・対象・引数・期限）`created_at` `expires_at`（TTL=`ANCILLA_APPROVAL_TTL_HOURS`）`source`（依頼元） |
+| `GET /api/v1/approval-rules` | 承認の常設ルールとスコープ付き許可（operate が必要）。`{"rules": [{id, target, verdict, note, created_by, created_at}], "permits": [{id, target, scope, expires_at, created_at}]}`。`target` はツール名（完全一致）か `effect:<effect>`、`verdict` は `allow` / `ask` / `deny`。permits は期限内のものだけ。同梱ルール（`created_by: bundled`）も消せる |
 | `GET /api/v1/events?subject=&since=&limit=` | `since` は `24h` / `30m` / `7d` または ISO 時刻 |
 | `GET /api/v1/timers`, `/timers/{id}` | 秒精度タイマー一覧（`?all=1` で終了済み含む）と `server_now` |
 | `GET /api/v1/notifications?since_id=&limit=` | 通知イベント履歴（`since_id` 指定でそれ以降を昇順取得） |
@@ -63,7 +64,9 @@ ancilla api token list
 
 `POST /api/v1/voice/tts` — `{"text": "..."}` → `audio/wav` バイナリ（`TTS_BASE_URL` 未設定時は 503、上流エラー時 502）。
 
-`POST /api/v1/approvals/{run_id}/approve` / `/reject` — `{"message": "..."}`。CLI（`ancilla approve`）・Discord・Slack と同じ `approve_run` / `reject_run` を呼ぶので、期限（TTL）と Policy の再検査も同一。承認は同期実行で、homelab の再起動は Node の応答待ち（最大 約 60 秒）でブロックする（接続ごとのスレッドなので他は塞がれない）。拒否・期限切れ・Policy DENY も 200 でメッセージに入る。承認待ちの確保は DB の `UPDATE ... WHERE status='pending'` で原子的に行うため、同時に承認しても実行は 1 回。承認者は `pending_approvals.resolved_by` と `action_log.approved_by` に `webui:<token名>` / `cli` / `discord` / `slack` で残る。
+`POST /api/v1/approval-rules`（operate） — `{"target", "verdict", "note"?}` → 201 で行を返す。`target` が登録済みのツール名でも `effect:` + 既知の effect でもない、または `verdict` が不正なら 400。`DELETE /api/v1/approval-rules/{id}` / `DELETE /api/v1/approval-permits/{id}`（operate）は 200 / 404。ルールと許可を変えられるのは利用者だけで、ツール（LLM）からは触れない。作成・削除は監査ログ（`approval_rules`）に残る。deny は常に拒否、ask は毎回カード（自律の Run は拒否）、allow は会話・job などの Run で承認なしになる（heartbeat・アイドル・proactive・event の Run と、外のものを読んだ Run では効かない）。ツール名のルールは `effect:` より優先し、同じ段で重なれば厳しい方（deny > ask > allow）が勝つ。
+
+`POST /api/v1/approvals/{run_id}/approve` / `/reject` — `{"message": "..."}`。CLI（`ancilla approve`）・Discord・Slack と同じ `approve_run` / `reject_run` を呼ぶので、期限（TTL）と Policy の再検査も同一。承認は同期実行で、homelab の再起動は Node の応答待ち（最大 約 60 秒）でブロックする（接続ごとのスレッドなので他は塞がれない）。拒否・期限切れ・Policy DENY も 200 でメッセージに入る。承認待ちの確保は DB の `UPDATE ... WHERE status='pending'` で原子的に行うため、同時に承認しても実行は 1 回。承認の body に `{"remember": "always"}` を付けると、そのツールの allow ルールを作る。`{"remember": "task", "hours": N}`（1〜168）は、その Run のスコープ（job の Run なら `task:<id>`、それ以外は `conversation`）で N 時間の許可を作る（標準モードの external_write だけに効く）。承認が成功したときだけ残り、不正な値は承認せずに 400。ホストでの実行（privileged）のツールは `always` にできない（400）。allow ルールでも、ホストでの実行を通すのは会話だけ（仕事・ルーチン・自律では拒否）。承認者は `pending_approvals.resolved_by` と `action_log.approved_by` に `webui:<token名>` / `cli` / `discord` / `slack` で残る。
 
 ## SSE: `GET /api/v1/stream`（role: read）
 

@@ -7,7 +7,7 @@ from typing import Any
 from loguru import logger
 
 from ancilla_bot import settings
-from ancilla_bot.core.run_context import has_read_external, is_autonomous, run_source
+from ancilla_bot.core.run_context import has_read_external, is_autonomous, run_source, run_task_id
 from ancilla_bot.runtime.capability import get_capability
 
 ALLOW = "allow"
@@ -15,13 +15,14 @@ DENY = "deny"
 REQUIRE_APPROVAL = "require_approval"
 
 # 会話での承認モード × effect の判定表。載っていない effect は ALLOW。
-# careful は今は standard と同じ（standard のスコープ付き許可は 2-4c で足す）。
+# careful は standard と同じ表（スコープ付き許可は standard だけで効く）。
+# auto の privileged が ALLOW なのは、毎回カードにする役を同梱ルール（effect:privileged = ask）に移したため。
 _ASK = REQUIRE_APPROVAL
 _STANDARD = {"external_write": _ASK, "send": _ASK, "destructive": _ASK, "privileged": _ASK}
 _MODE_TABLE: dict[str, dict[str, str]] = {
     "careful": dict(_STANDARD),
     "standard": dict(_STANDARD),
-    "auto": {"external_write": ALLOW, "send": ALLOW, "destructive": ALLOW, "privileged": _ASK},
+    "auto": {"external_write": ALLOW, "send": ALLOW, "destructive": ALLOW, "privileged": ALLOW},
 }
 
 
@@ -44,6 +45,11 @@ def _mode_verdict(effect: str) -> str:
 def effect_verdict(effect: str) -> str:
     """今の実行でこの effect がどうなるか（自律ではカードの代わりに拒否）。自己モデルの表示用。"""
     v = _mode_verdict(effect)
+    from ancilla_bot.runtime.rules import match_rule
+
+    rule = match_rule("", effect)  # effect 単位のルールだけ見る（ツール名のルールは個別）
+    if rule is not None and rule["verdict"] in ("ask", "deny"):
+        v = DENY if rule["verdict"] == "deny" else REQUIRE_APPROVAL
     return DENY if is_autonomous() and v == REQUIRE_APPROVAL else v
 
 
@@ -68,6 +74,28 @@ def _persona_switch_loosens(args: dict[str, Any] | None) -> bool:
     return not set(cur.tools_deny) <= set(new.tools_deny) or not set(cur.tools_require_approval) <= still_gated
 
 
+# ponytail: agent 発の Run では allow ルールを無視する。routine / job は agent 所有のものも含めて
+# 適格扱い（run_source では持ち主を区別できない）。持ち主が分かれたら agent 所有を外す。
+_AGENT_INITIATED = frozenset({"heartbeat", "idle_reflection", "proactive", "event"})
+
+
+def _allow_rule_eligible(effect: str) -> bool:
+    """allow ルールが効く実行か。ホストでの実行（privileged）は、会話でしか allow ルールで通さない。"""
+    if effect == "privileged" and is_autonomous():
+        return False
+    return run_source.get() not in _AGENT_INITIATED and not has_read_external()
+
+
+def _permit_allows(tool_name: str, effect: str) -> bool:
+    """standard の external_write だけ、スコープ付き許可で承認なしにできる（careful・send・destructive・privileged は対象外）。"""
+    if effect != "external_write" or approval_mode() != "standard" or has_read_external():
+        return False
+    from ancilla_bot.runtime.rules import active_permit
+
+    tid = run_task_id.get()
+    return active_permit(tool_name, f"task:{tid}" if tid is not None else "conversation")
+
+
 def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
     """args は引数を見て判定するツール（homelab_run_action）用。args なしは fail closed で DENY。"""
     from ancilla_bot.runtime.persona import (
@@ -86,6 +114,11 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
             f"Error: '{tool_name}' is never executed ({m[0]}): {m[1]}. "
             "This is denied in every approval mode.",
         )
+    from ancilla_bot.runtime.rules import match_rule
+
+    # homelab_run_action の effect は privileged のままだが、判定は宣言ベースのフックが担う。
+    # effect: ルール（同梱の privileged = ask 含む）はここでは効かせず、ツール名のルールだけ見る。
+    rule = match_rule(tool_name, "" if tool_name == HOMELAB_ACTION_TOOL else cap.effect)
     hook: Decision | None = None
     if tool_name == HOMELAB_ACTION_TOOL:
         # 主体 × Action × 対象 の細粒度判定（宣言は homelab.yaml）。effect は privileged のまま
@@ -99,7 +132,12 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
         hook = Decision(verdict, msg)
         if hook.verdict == DENY:
             return hook
-    elif is_autonomous() and _mode_verdict(cap.effect) == REQUIRE_APPROVAL:
+    elif (
+        is_autonomous()
+        and _mode_verdict(cap.effect) == REQUIRE_APPROVAL
+        and not (rule is not None and rule["verdict"] == "allow" and _allow_rule_eligible(cap.effect))
+        and not _permit_allows(tool_name, cap.effect)
+    ):
         return Decision(
             DENY,
             f"Error: capability '{tool_name}' ({cap.effect}) is denied for {run_source.get()}.",
@@ -121,9 +159,17 @@ def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
             DENY,
             f"Error: capability '{tool_name}' is denied for the active persona.",
         )
-    if hook is not None:
+    if rule is not None and rule["verdict"] == "deny":
+        return Decision(DENY, f"Error: capability '{tool_name}' is denied by your approval rule.")
+    if rule is not None and rule["verdict"] == "ask":
+        if is_autonomous():
+            return Decision(DENY, f"Error: capability '{tool_name}' ({cap.effect}) is denied for {run_source.get()}.")
+        return Decision(REQUIRE_APPROVAL, f"Error: capability '{tool_name}' requires approval by your approval rule.")
+    if hook is not None:  # homelab_run_action は deny / ask ルールだけ効く（allow は効かない）
         return hook
-    if _mode_verdict(cap.effect) == REQUIRE_APPROVAL:
+    if rule is not None and rule["verdict"] == "allow" and _allow_rule_eligible(cap.effect):
+        return Decision(ALLOW)
+    if _mode_verdict(cap.effect) == REQUIRE_APPROVAL and not _permit_allows(tool_name, cap.effect):
         return Decision(
             REQUIRE_APPROVAL,
             f"Error: capability '{tool_name}' ({cap.effect}) requires approval.",

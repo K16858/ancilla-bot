@@ -92,12 +92,44 @@ def _v6_run_read_external(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE agent_runs ADD COLUMN read_external INTEGER NOT NULL DEFAULT 0")
 
 
+def _v7_approval_rules(conn: sqlite3.Connection) -> None:
+    """利用者の常設ルールとスコープ付き許可（runtime/rules.py）。同梱ルールを 1 件入れる。"""
+    conn.execute(
+        """
+        CREATE TABLE approval_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target TEXT NOT NULL,
+            verdict TEXT NOT NULL,
+            note TEXT NOT NULL DEFAULT '',
+            created_by TEXT NOT NULL DEFAULT 'user',
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE approval_permits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            target TEXT NOT NULL,
+            scope TEXT NOT NULL,
+            expires_at TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO approval_rules (target, verdict, note, created_by, created_at) "
+        "VALUES ('effect:privileged', 'ask', '同梱: おまかせでもホストでの実行は毎回カード', 'bundled', datetime('now', 'localtime'))"
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
     _v4_threads,
     _v5_core_events,
     _v6_run_read_external,
+    _v7_approval_rules,
 ]
 BASELINE = 1
 

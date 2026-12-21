@@ -21,7 +21,8 @@ from ancilla_bot.core.execution import ConversationBusy, get_runtime
 from ancilla_bot.heartbeat import db
 from ancilla_bot.homelab import events, incidents, store
 from ancilla_bot.notifications import store as notif_store
-from ancilla_bot.runtime import approval
+from ancilla_bot.runtime import approval, rules
+from ancilla_bot.runtime.capability import effect_for
 
 SSE_POLL_SEC = 2.0
 SSE_HEARTBEAT_SEC = 15.0
@@ -145,6 +146,10 @@ def make_server(
                 return
             if u.path == "/api/v1/stream":
                 self._stream(q)
+                return
+            if u.path == "/api/v1/approval-rules":
+                if self._authorized("operate"):
+                    self._json(200, {"rules": rules.list_rules(), "permits": rules.list_permits()})
                 return
             if u.path == "/api/v1/threads":
                 self._json(200, {"threads": db.list_threads()})
@@ -305,6 +310,22 @@ def make_server(
                 ended = bool(end_fn(session_id))
                 self._json(200, {"ok": True, "ended": ended, "session_id": session_id})
                 return
+            if u.path == "/api/v1/approval-rules":
+                data = self._parse_json_dict(raw)
+                if data is None:
+                    return
+                if not rules.validate_target(data.get("target")):
+                    self._json(400, {"error": "target が不正です"})
+                    return
+                if data.get("verdict") not in rules.VERDICTS:
+                    self._json(400, {"error": "verdict が不正です"})
+                    return
+                note = data.get("note", "")
+                if not isinstance(note, str):
+                    self._json(400, {"error": "note が不正です"})
+                    return
+                self._json(201, rules.create_rule(data["target"], data["verdict"], note[:200]))
+                return
             if u.path == "/api/v1/threads":
                 data = self._parse_json_dict(raw)
                 if data is None:
@@ -336,6 +357,25 @@ def make_server(
             m = re.fullmatch(r"(?:/api/v1)?/approvals/([^/]+)/(approve|reject)", u.path)
             if m:  # 承認は常に Core 内で実行（TTL・policy の再検査もここ）。同期実行（最大 ~60s）
                 fn = approval.approve_run if m[2] == "approve" else approval.reject_run
+                remember = None  # 承認時の記憶（v1 のみ）: {"remember": "always"} / {"remember": "task", "hours": N}
+                if is_v1 and m[2] == "approve":
+                    body = self._parse_json_dict(raw)
+                    if body is None:
+                        return
+                    kind, hours = body.get("remember"), body.get("hours")
+                    if kind is not None:
+                        ok = kind == "always" or (
+                            kind == "task" and isinstance(hours, int) and not isinstance(hours, bool) and 1 <= hours <= 168
+                        )
+                        pend = db.get_pending_approval(unquote(m[1]))
+                        if not ok or pend is None:
+                            self._json(400, {"error": "remember が不正です" if not ok else "承認待ちが見つかりません"})
+                            return
+                        if kind == "always" and effect_for(pend["tool_name"]) == "privileged":
+                            # ホストでの実行を1回の操作で常に許可にしない（同梱の規則を消すのは別の明示の操作）
+                            self._json(400, {"error": "ホストでの実行は「いつも許可」にできません"})
+                            return
+                        remember = (pend["tool_name"], kind, hours or 0)
                 if is_v1:
                     by = f"webui:{self._token_name}"
                 else:  # 従来パス（Discord / Slack / CLI）: 承認者ラベルは body の via（許可リスト以外は local）
@@ -351,6 +391,8 @@ def make_server(
                         message = fn(unquote(m[1]), by)
                     finally:
                         rt.end()
+                    if remember:
+                        rules.remember_approval(unquote(m[1]), *remember)
                 else:
                     message = fn(unquote(m[1]), by)
                 self._json(200, {"message": message})
@@ -483,6 +525,11 @@ def make_server(
             if raw is None:
                 return
             if not self._gate(is_v1, "operate"):
+                return
+            m = re.fullmatch(r"/api/v1/approval-(rule|permit)s/(\d+)", u.path)
+            if m:
+                ok = (rules.delete_rule if m[1] == "rule" else rules.delete_permit)(int(m[2]))
+                self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
                 return
             m = re.fullmatch(r"/api/v1/timers/([^/]+)", u.path)
             if not m:
