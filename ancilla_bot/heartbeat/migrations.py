@@ -168,6 +168,12 @@ def _v9_drafts(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE routines ADD COLUMN draft INTEGER NOT NULL DEFAULT 0")
 
 
+def _v10_drop_skill_evolution(conn: sqlite3.Connection) -> None:
+    """Skill Evolution（trial の昇格・ロールバック）を廃止。下書き（v9）に置き換わった。"""
+    conn.execute("DROP TABLE IF EXISTS skill_runs")
+    conn.execute("DROP TABLE IF EXISTS skill_promotions")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -177,6 +183,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v7_approval_rules,
     _v8_notification_attention,
     _v9_drafts,
+    _v10_drop_skill_evolution,
 ]
 BASELINE = 1
 

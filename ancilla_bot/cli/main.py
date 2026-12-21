@@ -313,12 +313,6 @@ def main() -> int:
     )
     task_sub.add_parser("show", help="タスクの詳細").add_argument("id", type=int, help="タスクID")
 
-    skill_parser = subparsers.add_parser("skill", help="workspace Skill の昇格・ロールバック")
-    skill_sub = skill_parser.add_subparsers(dest="skill_command", required=True)
-    promote_p = skill_sub.add_parser("promote", help="trial Skill を active に昇格")
-    promote_p.add_argument("name", help="Skill 名")
-    rollback_p = skill_sub.add_parser("rollback", help="直前の昇格を戻して trial にする")
-    rollback_p.add_argument("name", help="Skill 名")
 
     args = parser.parse_args()
 
@@ -391,16 +385,6 @@ def main() -> int:
         from ancilla_bot.cli.commands.task import cmd_task
 
         return cmd_task(args)
-    if args.command == "skill":
-        from ancilla_bot.skills.evolution import promote_skill, rollback_skill
-
-        if args.skill_command == "promote":
-            print(promote_skill(args.name))
-            return 0
-        if args.skill_command == "rollback":
-            print(rollback_skill(args.name))
-            return 0
-        return 1
     if args.command == "mcp":
         _run_mcp_stdio(args)
         return 0

@@ -75,7 +75,7 @@ def test_workspace_unknown_capability_rejected(tmp_path: Path, monkeypatch):
     assert list_skills() == []
 
 
-def test_trial_workspace_skill_catalogued(tmp_path: Path, monkeypatch):
+def test_legacy_trial_status_loads_as_active(tmp_path: Path, monkeypatch):
     bundled = tmp_path / "bundled"
     bundled.mkdir()
     ws = tmp_path / "ws"
@@ -90,10 +90,9 @@ def test_trial_workspace_skill_catalogued(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(ws))
     skills = list_skills()
     assert len(skills) == 1
-    assert skills[0].status == "trial"
     assert skills[0].version == 1
     catalog = format_skills_catalog()
-    assert "draft [trial]" in catalog
+    assert "- draft:" in catalog and "[trial]" not in catalog
     assert read_skill("draft") == "Draft body."
 
 

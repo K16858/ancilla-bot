@@ -91,14 +91,12 @@ def loop(monkeypatch):
     monkeypatch.setattr(agent_loop, "compose_run_system", lambda *a, **k: "sys")
     calls = []
     monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "timer_set", lambda **kw: calls.append(kw) or "ok")
-    failures = []
-    monkeypatch.setattr("ancilla_bot.skills.evolution.note_tool_failure", lambda: failures.append(1))
 
     def run(*steps):
         caller = _Caller(*steps)
         monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: caller)
         out = run_agent_loop_with_tools("hi", source="user")
-        return out, caller, calls, failures
+        return out, caller, calls, None
 
     return run
 
@@ -113,10 +111,9 @@ def loop(monkeypatch):
     ],
 )
 def test_invalid_args_returned_to_model_without_running(loop, step, needle):
-    out, caller, calls, failures = loop(step, _answer("done"))
+    out, caller, calls, _ = loop(step, _answer("done"))
     assert out == ("done", None)
     assert calls == []
-    assert failures == []
     fed = caller.seen[1][-1]
     assert fed["role"] == "tool" and fed["content"].startswith("Error: invalid arguments for timer_set")
     assert needle in fed["content"]

@@ -63,11 +63,8 @@ _FORCE_SUMMARY_PROMPT: Final[str] = (
 EXIT_COMMANDS: Final[set[str]] = {"exit", "quit", ":q", "/bye"}
 
 
-def _finish_run(run_id: str, status: str, *, last_error: str = "", completed: bool = False) -> None:
-    from ancilla_bot.skills.evolution import flush_skill_runs
-
+def _finish_run(run_id: str, status: str, *, last_error: str = "") -> None:
     update_agent_run_status(run_id, status, last_error=last_error)
-    flush_skill_runs(run_id, completed=completed)
 
 
 def _note_external_read(run_id: str, tool_name: str, result: str) -> None:
@@ -187,10 +184,8 @@ def run_agent_loop_with_tools(
     # 親の Run（中断の再開）が外を読んでいたなら、記録を引き継ぐ新しい Run も印付きで始める
     ext_token = _read_external_var.set(read_external or run_read_external(parent_run_id))
     from ancilla_bot.runtime.persona import _temporary_persona
-    from ancilla_bot.skills.evolution import reset_skill_run_tracking, restore_skill_run_tracking
 
     persona_token = _temporary_persona.set(_temporary_persona.get())
-    skill_tokens = reset_skill_run_tracking()
     try:
         return _run_agent_loop_with_tools(
             user_input,
@@ -205,7 +200,6 @@ def run_agent_loop_with_tools(
             task_key=task_key,
         )
     finally:
-        restore_skill_run_tracking(skill_tokens)
         _temporary_persona.reset(persona_token)
         _read_external_var.reset(ext_token)
         run_source.reset(token)
@@ -282,14 +276,9 @@ def continue_after_approval(
     run_token = current_run_id.set(run_id)
     ext_token = _read_external_var.set(run_read_external(run_id))  # 承認待ちまでに読んだ分を戻す
     from ancilla_bot.runtime.persona import _temporary_persona
-    from ancilla_bot.skills.evolution import reset_skill_run_tracking, restore_skill_run_tracking
 
     persona_token = _temporary_persona.set(_temporary_persona.get())
-    skill_tokens = reset_skill_run_tracking()
     try:
-        from ancilla_bot.skills.evolution import restore_loaded_skills
-
-        restore_loaded_skills(pending.get("skill_loads") or [])
         func = TOOL_REGISTRY.get(tool_name)
         if func is None:
             resolve_pending_approval(int(pending["id"]), "rejected")
@@ -317,9 +306,6 @@ def continue_after_approval(
         except Exception as e:
             result = f"Error: {e!s}"
             step_status = "tool_failed"
-            from ancilla_bot.skills.evolution import note_tool_failure
-
-            note_tool_failure()
 
         resolve_pending_approval(int(pending["id"]), "approved")
         complete_agent_run_step(
@@ -353,7 +339,6 @@ def continue_after_approval(
             retry_after_verify=False,
         )
     finally:
-        restore_skill_run_tracking(skill_tokens)
         _temporary_persona.reset(persona_token)
         current_run_id.reset(run_token)
         _read_external_var.reset(ext_token)
@@ -445,7 +430,7 @@ def _agent_loop_turns(
                     len(user_answer),
                 )
                 complete_agent_run_step(step_id, "completed", observation=user_answer)
-                _finish_run(run_id, "completed", completed=True)
+                _finish_run(run_id, "completed")
                 return user_answer, parsed_result.emotion
             do_verify = (
                 settings.get("ANCILLA_VERIFY_ANSWER")
@@ -462,7 +447,7 @@ def _agent_loop_turns(
                 on_turn(parsed_result.thought, None, None, None)
             logger.info("final_answer returned len={}", len(user_answer))
             complete_agent_run_step(step_id, "completed", observation=user_answer)
-            _finish_run(run_id, "completed", completed=True)
+            _finish_run(run_id, "completed")
             return user_answer, parsed_result.emotion
 
         if parsed_result.action == "finish":
@@ -472,7 +457,7 @@ def _agent_loop_turns(
                 user_answer = (parsed_result.thought or "").strip()
             logger.info("finish returned len={}", len(user_answer))
             complete_agent_run_step(step_id, "completed", observation=user_answer)
-            _finish_run(run_id, "completed", completed=True)
+            _finish_run(run_id, "completed")
             return user_answer, parsed_result.emotion
 
         if parsed_result.action and parsed_result.action in TOOL_REGISTRY:
@@ -531,10 +516,6 @@ def _agent_loop_turns(
                     _note_external_read(run_id, parsed_result.action, result)
                     complete_agent_run_step(step_id, step_status, observation=result)
                 else:
-                    if step_status == "tool_failed":
-                        from ancilla_bot.skills.evolution import note_tool_failure
-
-                        note_tool_failure()
                     complete_agent_run_step(
                         step_id, step_status, observation=result, error=result
                     )
@@ -542,9 +523,6 @@ def _agent_loop_turns(
                 tool_content = f"Error: {e!s}"
                 observation = f"Observation: {tool_content}"
                 logger.warning("tool exception action={} error={}", parsed_result.action, e)
-                from ancilla_bot.skills.evolution import note_tool_failure
-
-                note_tool_failure()
                 complete_agent_run_step(step_id, "tool_failed", error=str(e))
             args_table = (parsed_result.action_input or {}).get("table", "")
             if parsed_result.action == "manage_state" and args_table == "agent_tasks":
@@ -563,9 +541,6 @@ def _agent_loop_turns(
                 tool_content = f"Unknown tool: {parsed_result.action}"
                 observation = f"Observation: {tool_content}"
                 logger.warning("unknown tool action={}", parsed_result.action)
-                from ancilla_bot.skills.evolution import note_tool_failure
-
-                note_tool_failure()
                 complete_agent_run_step(step_id, "tool_failed", error=tool_content)
             else:
                 tool_content = ""

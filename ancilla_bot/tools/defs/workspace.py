@@ -96,17 +96,7 @@ def sandbox_run(
 
 def load_skill(name: str, **kwargs: Any) -> str:
     """SKILL.md の本文を返す。"""
-    from ancilla_bot.skills.evolution import note_skill_loaded
-    from ancilla_bot.skills.loader import list_skills
-
-    result = load_skill_impl(name=name, **kwargs)
-    if not result.startswith("Error:"):
-        key = (name or "").strip()
-        for skill in list_skills():
-            if skill.name == key:
-                note_skill_loaded(skill.name, skill.version)
-                break
-    return result
+    return load_skill_impl(name=name, **kwargs)
 
 
 def set_persona(name: str, **kwargs: Any) -> str:

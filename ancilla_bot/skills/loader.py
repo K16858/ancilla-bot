@@ -26,7 +26,6 @@ class SkillMeta:
     requires_capabilities: tuple[str, ...] = ()
     recommended_personas: tuple[str, ...] = ()
     risk: str = "read_only"
-    status: str = "active"
 
 
 def _split_frontmatter(text: str) -> tuple[dict, str]:
@@ -67,7 +66,7 @@ def _load_skill_file(path: Path, dir_name: str) -> SkillMeta | None:
         version = 1
     risk = str(meta.get("risk") or "read_only").strip() or "read_only"
     status = str(meta.get("status") or "active").strip().lower() or "active"
-    if status not in ("active", "trial"):
+    if status not in ("active", "trial"):  # trial は旧版の名残。active として読む
         return None
     return SkillMeta(
         name=name,
@@ -78,7 +77,6 @@ def _load_skill_file(path: Path, dir_name: str) -> SkillMeta | None:
         requires_capabilities=tuple(str(c) for c in caps),
         recommended_personas=tuple(str(m) for m in personas),
         risk=risk,
-        status=status,
     )
 
 
@@ -140,6 +138,5 @@ def format_skills_catalog() -> str:
     lines = ["## Available skills", ""]
     for skill in skills:
         desc = skill.description or "(no description)"
-        label = f"{skill.name} [trial]" if skill.status == "trial" else skill.name
-        lines.append(f"- {label}: {desc}")
+        lines.append(f"- {skill.name}: {desc}")
     return "\n".join(lines)
