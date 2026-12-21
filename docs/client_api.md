@@ -73,6 +73,12 @@ ancilla api token list
 
 `DELETE /api/v1/pages/{slug}`（operate） — ページを消す。ファイルは workspace の `.trash/` へ移し、行を削除する。無ければ 404。監査ログ（`pages`）に残る。ページはエージェント（ルーチン含む）が `page_publish` で書く（同じ slug は上書き更新）。
 
+`GET /api/v1/memories`（read） — Ancilla が覚えている有効な記憶を新しい順に `[{id, kind, subject, predicate, content, status, source_type, confidence, importance, expires_at, created_at, updated_at, …}]`。`?q=` は subject / content の部分一致（大文字小文字を区別しない）、`?kind=` は `profile|fact|goal|note`。期限切れ・忘れた記憶は出ない。
+
+`PATCH /api/v1/memories/{id}`（operate） — 記憶を直す。本文 `{"content": 1〜2000文字, "subject"?: 200文字以内}`。新しい行（`status=user`・`source_type=user`）が古い行を `supersedes` で置き換え、古い行（とその祖先）は忘れた扱いになる。200 で新しい行、無い（または既に忘れた）なら 404、不正な本文は 400。監査ログ（`memories`）には `edit id=<id>` だけが残る（記憶の中身は残さない）。
+
+`DELETE /api/v1/memories/{id}`（operate） — 記憶を忘れる。行は `lifecycle=forgotten` になり、以後の会話（USER.md・関連記憶の検索・`search_memory`・`manage_state`・目標の参照）に出なくなる。同じ事実の古い版（`supersedes` の祖先）も一緒に忘れる。200 / 404。監査ログには `forget id=<id>` だけが残る。
+
 `POST /api/v1/tasks/{id}/reply`（operate） — `{"text": "1〜2000文字"}`。`waiting_input` の job だけ（それ以外は 409）。progress の末尾に `
 利用者の答え: <text>` を足して `pending` に戻し、job の実行者が続きを拾う。範囲外の text は 400、無い id は 404。
 

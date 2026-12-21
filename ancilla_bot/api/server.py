@@ -166,6 +166,9 @@ def make_server(
 
                     self._json(200, drafts.list_drafts())
                 return
+            if u.path == "/api/v1/memories":
+                self._json(200, db.list_active_memories(q.get("q", ""), q.get("kind", "")))
+                return
             if u.path == "/api/v1/pages":
                 self._json(200, pages.list_pages())
                 return
@@ -557,6 +560,22 @@ def make_server(
                     status, payload = settings_api.patch(data)
                     self._json(status, payload)
                 return
+            m = re.fullmatch(r"/api/v1/memories/(\d+)", u.path)
+            if m:
+                data = self._parse_json_dict(raw)
+                if data is None:
+                    return
+                content, subject = data.get("content"), data.get("subject")
+                if not isinstance(content, str) or not 1 <= len(content.strip()) <= 2000:
+                    self._json(400, {"error": "content は 1〜2000 文字の文字列で指定してください"})
+                elif subject is not None and (not isinstance(subject, str) or len(subject) > 200):
+                    self._json(400, {"error": "subject は 200 文字以内の文字列で指定してください"})
+                else:
+                    new = db.correct_memory(int(m[1]), content.strip(), subject.strip() if subject is not None else None)
+                    if new:
+                        db.append_audit_log("memories", f"edit id={int(m[1])}")
+                    self._json(200 if new else 404, new or {"error": "not found"})
+                return
             m = re.fullmatch(r"/api/v1/timers/([^/]+)", u.path)
             if not m:
                 self._json(404, {"error": "not found"})
@@ -598,6 +617,13 @@ def make_server(
             m = re.fullmatch(r"/api/v1/routines/(\d+)", u.path)
             if m:
                 self._json(*inbox_api.delete_routine(int(m[1])))
+                return
+            m = re.fullmatch(r"/api/v1/memories/(\d+)", u.path)
+            if m:
+                ok = db.forget_memory(int(m[1]))
+                if ok:
+                    db.append_audit_log("memories", f"forget id={int(m[1])}")
+                self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
                 return
             m = re.fullmatch(r"/api/v1/pages/([^/]+)", u.path)
             if m:

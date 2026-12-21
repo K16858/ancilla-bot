@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Unauthorized, clearToken, del, get, getToken, post, setToken, stream,
-  type AgentTask, type Approval, type ApprovalMode, type Conn, type Drafts, type Job, type Notif, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Summary,
+  Unauthorized, clearToken, del, get, getToken, patch, post, setToken, stream,
+  type AgentTask, type Approval, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Summary,
 } from "./api";
 
 type Ctx = { rev: number; now: number; logout: () => void };
@@ -619,6 +619,76 @@ function PageView({ slug, me, onChanged }: { slug: string; me?: Me; onChanged: (
   );
 }
 
+// ---- 記憶 ----
+
+const KINDS: Record<string, string> = { profile: "プロフィール", fact: "事実", goal: "目標", note: "メモ" };
+
+function Memories({ me }: { me?: Me }) {
+  const [q, setQ] = useState("");
+  const [kind, setKind] = useState("");
+  const [editing, setEditing] = useState<{ id: number; text: string }>();
+  const [msg, setMsg] = useState<string>();
+  const { rev } = useContext(Ctx);
+  const [bump, setBump] = useState(0);
+  const params = new URLSearchParams();
+  if (q.trim()) params.set("q", q.trim());
+  if (kind) params.set("kind", kind);
+  const r = useGet<Memory[]>(`/memories?${params}&_=${rev}.${bump}`);
+  const canOperate = me?.role === "operate";
+  const run = async (fn: () => Promise<unknown>) => {
+    try {
+      await fn();
+      setEditing(undefined);
+      setMsg(undefined);
+      setBump((x) => x + 1);
+    } catch (e) {
+      setMsg(String((e as Error).message));
+    }
+  };
+  return (
+    <>
+      <p>
+        <input type="search" aria-label="記憶を検索" placeholder="検索" value={q} onChange={(e) => setQ(e.target.value)} />{" "}
+        <select aria-label="種類" value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">すべての種類</option>
+          {Object.entries(KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </p>
+      {msg && <p role="alert" className="err">{msg}</p>}
+      <Async r={r}>
+        {(d) => d.length === 0 ? <p>記憶はありません。</p> : (
+          <ul>
+            {d.map((x) => (
+              <li key={x.id}>
+                <strong>{KINDS[x.kind] ?? x.kind}</strong>{x.subject && <> / {x.subject}</>}
+                <span className="dim"> ・{x.source_type}/{x.status}・<Time at={x.updated_at.replace(" ", "T")} /></span>
+                {editing?.id === x.id ? (
+                  <>
+                    <textarea aria-label="記憶の内容" rows={3} maxLength={2000} style={{ width: "100%" }} value={editing.text}
+                      onChange={(e) => setEditing({ id: x.id, text: e.target.value })} />
+                    <button type="button" disabled={!editing.text.trim()} onClick={() => void run(() => patch(`/memories/${x.id}`, { content: editing.text.trim() }))}>保存</button>{" "}
+                    <button type="button" onClick={() => setEditing(undefined)}>やめる</button>
+                  </>
+                ) : (
+                  <>
+                    <pre className="wrap">{x.content}</pre>
+                    {canOperate && (
+                      <>
+                        <button type="button" onClick={() => setEditing({ id: x.id, text: x.content })}>直す</button>{" "}
+                        <button type="button" onClick={() => { if (confirm("この記憶を忘れます。以後の会話に出てきません")) void run(() => del(`/memories/${x.id}`)); }}>忘れる</button>
+                      </>
+                    )}
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Async>
+    </>
+  );
+}
+
 // ---- 受信箱 ----
 
 const AGENT_LABEL = "Ancilla が自分で始めた";
@@ -825,7 +895,7 @@ function Login({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-const NAV: [string, string][] = [["", "受信箱"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"]];
+const NAV: [string, string][] = [["", "受信箱"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
@@ -878,6 +948,7 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "approvals") view = <Approvals me={me} onResult={() => setRev((x) => x + 1)} />;
   else if (kind === "rules") view = <RulesView me={me} onChanged={() => setRev((x) => x + 1)} />;
   else if (kind === "pages") view = id ? <PageView slug={id} me={me} onChanged={() => setRev((x) => x + 1)} /> : <PageList />;
+  else if (kind === "memories") view = <Memories me={me} />;
   else if (kind === "homelab") view = <Overview />;
   else if (kind === "features") view = <Features />;
   else view = <Inbox me={me} onChanged={() => setRev((x) => x + 1)} />;

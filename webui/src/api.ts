@@ -24,6 +24,16 @@ export async function post<T>(path: string, json?: unknown): Promise<T> {
   return body as T;
 }
 
+export async function patch<T>(path: string, json: unknown): Promise<T> {
+  const r = await fetch(`/api/v1${path}`, {
+    method: "PATCH", headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" }, body: JSON.stringify(json),
+  });
+  if (r.status === 401) throw new Unauthorized();
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+  return body as T;
+}
+
 export async function del<T>(path: string): Promise<T> {
   const r = await fetch(`/api/v1${path}`, { method: "DELETE", headers: { Authorization: `Bearer ${getToken()}` } });
   if (r.status === 401) throw new Unauthorized();
@@ -123,6 +133,10 @@ export type Me = { name: string; role: "read" | "operate"; approval_mode: Approv
 export type Page = {
   slug: string; title: string; format: "markdown" | "html"; path: string; created_by: string;
   run_id: string | null; created_at: string; updated_at: string;
+};
+export type Memory = {
+  id: number; kind: string; subject: string; predicate: string; content: string; status: string; source_type: string;
+  confidence: number | null; importance: number | null; expires_at: string | null; created_at: string; updated_at: string;
 };
 export type Job = {
   id: number; content: string; status: string; progress: string; owner: string; source: string; artifacts: string[];

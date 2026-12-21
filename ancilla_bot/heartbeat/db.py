@@ -1241,7 +1241,7 @@ def list_memories(*, durable_only: bool = False) -> list[dict[str, Any]]:
     ensure_schema()
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with _conn() as conn:
-        where = ["(expires_at IS NULL OR expires_at = '' OR expires_at > ?)"]
+        where = ["(expires_at IS NULL OR expires_at = '' OR expires_at > ?)", "lifecycle <> 'forgotten'"]
         params: list[Any] = [now]
         if durable_only:
             where.append("status IN ('user', 'observed')")
@@ -1253,6 +1253,79 @@ def list_memories(*, durable_only: bool = False) -> list[dict[str, Any]]:
         )
         cur = conn.execute(sql, params)
         return [_row_to_dict(cur, row) for row in cur.fetchall()]
+
+
+def list_active_memories(q: str = "", kind: str = "") -> list[dict[str, Any]]:
+    """WebUI 用。有効な記憶を新しい順に。q は subject/content の部分一致。"""
+    q, kind = q.strip().casefold(), kind.strip().lower()
+    rows = [r for r in list_memories() if r["lifecycle"] == "active" and (not kind or r["kind"] == kind)]
+    if q:
+        rows = [r for r in rows if q in f"{r['subject']} {r['content']}".casefold()]
+    return sorted(rows, key=lambda r: -int(r["id"]))
+
+
+def _active_memory(conn: sqlite3.Connection, memory_id: int) -> dict[str, Any] | None:
+    cur = conn.execute(f"SELECT {_MEMORY_COLS} FROM memories WHERE id = ? AND lifecycle = 'active'", (memory_id,))
+    row = cur.fetchone()
+    return _row_to_dict(cur, row) if row else None
+
+
+def _reproject() -> None:
+    from ancilla_bot.memory.store import project_memories
+
+    project_memories()
+
+
+def forget_memory(memory_id: int) -> bool:
+    """記憶を忘れる。lifecycle='forgotten' にして全ての読み出し経路から外し、USER.md を作り直す。
+    supersedes の祖先（同じ事実の古い版）も一緒に忘れる。履歴から同じ事実が読めてしまうため。"""
+    ensure_schema()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _conn() as conn:
+        if not _active_memory(conn, memory_id):
+            return False
+        cur: int | None = memory_id
+        seen: set[int] = set()
+        while cur is not None and cur not in seen:
+            seen.add(cur)
+            conn.execute("UPDATE memories SET lifecycle = 'forgotten', updated_at = ? WHERE id = ?", (now, cur))
+            r = conn.execute("SELECT supersedes FROM memories WHERE id = ?", (cur,)).fetchone()
+            cur = int(r[0]) if r and r[0] is not None else None
+    _reproject()
+    return True
+
+
+def correct_memory(memory_id: int, content: str, subject: str | None = None) -> dict[str, Any] | None:
+    """利用者による訂正。新しい行（status=user, source_type=user）が古い行を supersede し、古い行は忘れる。"""
+    ensure_schema()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _conn() as conn:
+        old = _active_memory(conn, memory_id)
+        if not old:
+            return None
+        cur = conn.execute(
+            "INSERT INTO memories (kind, subject, predicate, content, status, source_type, confidence, importance, "
+            "lifecycle, supersedes, expires_at, memory_key, scope_type, scope_id, valid_from, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, 'user', 'user', ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                old["kind"], old["subject"] if subject is None else subject, old["predicate"], content,
+                old["confidence"], old["importance"], memory_id, old["expires_at"], old["memory_key"],
+                old["scope_type"], old["scope_id"], now, now, now,
+            ),
+        )
+        new_id = cur.lastrowid
+        # 古い版（と、その祖先）は、訂正で間違いと分かったので読み出させない
+        conn.execute("UPDATE memories SET lifecycle = 'forgotten', updated_at = ? WHERE id = ?", (now, memory_id))
+        a = old["supersedes"]
+        seen = {memory_id}
+        while a is not None and int(a) not in seen:
+            seen.add(int(a))
+            conn.execute("UPDATE memories SET lifecycle = 'forgotten', updated_at = ? WHERE id = ?", (now, int(a)))
+            r = conn.execute("SELECT supersedes FROM memories WHERE id = ?", (int(a),)).fetchone()
+            a = r[0] if r else None
+        new = _active_memory(conn, new_id)
+    _reproject()
+    return new
 
 
 def search_memories(
@@ -2000,6 +2073,8 @@ def _manage_state(
                         where.append("(scope_type = '' OR scope_type IS NULL)")
                         where.append("(scope_id = '' OR scope_id IS NULL)")
                     lifecycle = str(payload.get("lifecycle") or "active").strip().lower()
+                    if lifecycle == "forgotten":  # 利用者が忘れさせた記憶はモデルに見せない
+                        return "Table 'memories': no rows."
                     if lifecycle:
                         where.append("lifecycle = ?")
                         params_mem.append(lifecycle)
@@ -2063,7 +2138,7 @@ def _manage_state(
                 memory_meta: tuple[str, str, int | None] | None = None
                 if table == "memories":
                     c.execute(
-                        "SELECT status, source_type, evidence_id FROM memories WHERE id = ?",
+                        "SELECT status, source_type, evidence_id FROM memories WHERE id = ? AND lifecycle <> 'forgotten'",
                         (row_id,),
                     )
                     found = c.fetchone()
