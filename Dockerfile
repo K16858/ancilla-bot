@@ -28,7 +28,8 @@ COPY --from=companion /companion/dist ./companion/dist
 
 RUN pip install --no-cache-dir .
 
-RUN mkdir -p /app/workspace /app/data
+# 設定の API が書く .env は data（volume）に置く。/app/.env はそこへのリンク
+RUN mkdir -p /app/workspace /app/data && ln -s data/.env /app/.env
 
 EXPOSE 8765 8767
 

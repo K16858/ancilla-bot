@@ -16,9 +16,15 @@ services:
       ANCILLA_PROACTIVE_RULES_PATH: /app/data/proactive_rules.yaml
       ANCILLA_LOG_FILE: /app/data/logs/ancilla.log
       ANCILLA_SANDBOX: none
+      # ここから下はこのフォルダの .env から渡す。空のものは渡さないのと同じで、
+      # 設定の API（data/.env に保存）で変えられる。ここで値を決めたものは API からは変えられない（409）
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
-      OLLAMA_MODEL: ${OLLAMA_MODEL:?OLLAMA_MODEL is required}
-      OLLAMA_VISION_ENABLED: ${OLLAMA_VISION_ENABLED:-true}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      OLLAMA_VISION_ENABLED: ${OLLAMA_VISION_ENABLED:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
       WEB_SEARCH_PROVIDER: ${WEB_SEARCH_PROVIDER:-}
       BRAVE_API_KEY: ${BRAVE_API_KEY:-}
       TAVILY_API_KEY: ${TAVILY_API_KEY:-}

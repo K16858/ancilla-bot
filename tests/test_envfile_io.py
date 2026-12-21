@@ -51,3 +51,18 @@ def test_inline_comment_line_is_not_mistaken_for_environment(tmp_path: Path, mon
     p.write_text("LLM_MODEL=m1  # memo\n", encoding="utf-8")
     monkeypatch.setenv("LLM_MODEL", "m1")
     assert value_source("LLM_MODEL", path=p) == ".env"
+
+
+def test_write_through_symlink_keeps_link(tmp_path: Path):
+    """コンテナの /app/.env は data/.env へのリンク。書いてもリンクのまま、先のファイルが変わる。"""
+    target = tmp_path / "data" / ".env"
+    target.parent.mkdir()
+    target.write_text("K=old\n", encoding="utf-8")
+    link = tmp_path / ".env"
+    try:
+        link.symlink_to(Path("data") / ".env")
+    except OSError:
+        pytest.skip("symlink を作れない環境")
+    set_values({"K": "new"}, path=link)
+    assert link.is_symlink()
+    assert target.read_text(encoding="utf-8") == "K=new\n"

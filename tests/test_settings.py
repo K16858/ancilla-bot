@@ -103,3 +103,19 @@ def test_no_setting_is_read_at_import():
     out = subprocess.run([sys.executable, "-c", _IMPORT_ALL], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr[-2000:]
     assert out.stdout.strip() == "", f"import のときに読んでいる設定: {out.stdout.strip()}"
+
+
+_COMPOSE_ONLY = {"ANCILLA_API_BIND_ADDRESS", "ANCILLA_API_PUBLISHED_PORT", "ANCILLA_MCP_BIND_ADDRESS", "ANCILLA_MCP_PUBLISHED_PORT"}
+
+
+def test_docker_files_use_registered_names():
+    """compose の environment: と .env.docker.example の名前は、一覧にあるか compose だけが使う公開ポートの名前。"""
+    root = SRC.parent
+    compose = (root / "compose.yaml").read_text(encoding="utf-8")
+    env_block = compose.split("environment:", 1)[1].split("extra_hosts:", 1)[0]
+    names = set(re.findall(r"^\s+([A-Z][A-Z0-9_]*):", env_block, re.M))
+    names |= set(re.findall(r"\$\{([A-Z][A-Z0-9_]*)", compose))
+    example = (root / ".env.docker.example").read_text(encoding="utf-8")
+    names |= set(re.findall(r"^#?\s*([A-Z][A-Z0-9_]*)=", example, re.M))
+    assert names, "名前を拾えていない"
+    assert names - set(BY_NAME) - _COMPOSE_ONLY == set()

@@ -155,6 +155,7 @@ def set_values(updates: dict[str, str | None], *, path: Path | None = None) -> l
 
 
 def _atomic_write(path: Path, text: str) -> None:
+    path = path.resolve()  # .env がリンク（コンテナでは data/.env へ）なら、リンクを残して先を書き換える
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=".env.", suffix=".tmp")
     try:

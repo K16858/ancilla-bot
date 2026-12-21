@@ -134,11 +134,13 @@ ancilla task list [--all]             # Open to-dos and background jobs (show <i
 
 ```bash
 cp .env.docker.example .env
-# Edit .env and set OLLAMA_MODEL (required)
+# Edit .env: set OLLAMA_MODEL, or LLM_PROVIDER=openai with LLM_BASE_URL / LLM_MODEL
 docker compose up -d --build
 ```
 
 The container builds both the WebUI and Companion bundles into the image, runs Core via `ancilla start --foreground`, mounts `./workspace` and `./data`, and connects to Ollama on the host via `http://host.docker.internal:11434`. Ports `8765` and `8767` are bound to `127.0.0.1` by default.
+
+Values set in this `.env` are passed by Compose and cannot be changed through the settings API (`PATCH /api/v1/settings` answers 409). Values left empty can be changed through the API; they are saved in `data/.env` inside the volume, so they survive recreating the container.
 
 ## Configuration & Ports
 
