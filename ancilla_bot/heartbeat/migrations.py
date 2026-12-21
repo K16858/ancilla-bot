@@ -204,6 +204,21 @@ def _v13_routine_steps(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE routines ADD COLUMN approved_script_sha TEXT NOT NULL DEFAULT ''")
 
 
+def _v14_channel_threads(conn: sqlite3.Connection) -> None:
+    """Discord / Slack のスレッドと話題スレッド（threads）の対応。"""
+    conn.execute(
+        """
+        CREATE TABLE channel_threads (
+            channel TEXT NOT NULL,
+            external_id TEXT NOT NULL,
+            thread_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (channel, external_id)
+        )
+        """
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -217,6 +232,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v11_pages,
     _v12_event_routines,
     _v13_routine_steps,
+    _v14_channel_threads,
 ]
 BASELINE = 1
 

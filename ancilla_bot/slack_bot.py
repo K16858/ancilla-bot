@@ -15,13 +15,13 @@ import json
 import re
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 import httpx
 from slack_bolt import App
 
 from ancilla_bot import settings
+from ancilla_bot.channels import common
 from ancilla_bot.notifications.pending_take import requeue_pending_jsonl_lines, take_pending_jsonl_lines
 from ancilla_bot.notifications.attention import with_reason
 from ancilla_bot.runtime.approval import parse_approval_command, request_core_approval
@@ -30,17 +30,6 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 MAX_RESPONSE_CHARS = 3000
 NOTIFY_POLL_INTERVAL = 30
 NOTIFY_MAX_MESSAGE_CHARS = 3000
-PENDING_FILE = "pending.jsonl"
-
-
-def _core_base() -> str:
-    from ancilla_bot.cli.health import core_url
-
-    return core_url()
-
-
-def _get_api_url() -> str:
-    return f"{_core_base()}/chat"
 
 
 def _handle_approval(text: str) -> str | None:
@@ -49,29 +38,14 @@ def _handle_approval(text: str) -> str | None:
     return None if parsed is None else request_core_approval(*parsed, "slack")
 
 
-def _call_daemon(message: str, images: list[str] | None = None) -> str:
-    url = _get_api_url()
-    payload: dict[str, Any] = {"message": message or "(画像のみ)", "channel": "slack"}
-    if images:
-        payload["images"] = images[:4]
+def _parent_title(app: App, channel_id: str, thread_ts: str) -> str:
+    """スレッドの最初の発言の頭 40 文字（取れなければ既定の題）。"""
     try:
-        with httpx.Client(timeout=120.0) as client:
-            resp = client.post(url, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            return (data.get("response") or "")[:MAX_RESPONSE_CHARS]
-    except httpx.ConnectError:
-        return "デーモンに接続できません。ancilla start で起動しているか確認してください。"
-    except httpx.TimeoutException:
-        return "エラー: 応答がタイムアウトしました。処理に時間がかかっている可能性があります。"
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code == 409:
-            return ""
-        err_msg = str(e).strip() if e else ""
-        return f"エラー: {err_msg}" if err_msg else "エラー: 応答の取得に失敗しました。"
-    except Exception as e:
-        err_msg = str(e).strip() if e else ""
-        return f"エラー: {err_msg}" if err_msg else "エラー: 応答の取得に失敗しました。"
+        parent = app.client.conversations_replies(channel=channel_id, ts=thread_ts, limit=1)["messages"][0]
+        text = re.sub(r"<@[A-Z0-9]+>", "", parent.get("text") or "").strip()
+    except Exception:
+        text = ""
+    return text[:40] or "Slack のスレッド"
 
 
 def _download_images(files: list[dict[str, Any]], bot_token: str) -> list[str]:
@@ -97,13 +71,9 @@ def _download_images(files: list[dict[str, Any]], bot_token: str) -> list[str]:
     return out
 
 
-def _pending_path() -> Path:
-    return Path(settings.get("ANCILLA_NOTIFICATIONS_DIR")) / PENDING_FILE
-
-
 def _notify_loop(app: App, channel_id: str) -> None:
     """pending.jsonl をポーリングして Slack チャンネルに通知を送る。"""
-    path = _pending_path()
+    path = common.pending_path()
     while True:
         time.sleep(NOTIFY_POLL_INTERVAL)
         lines = take_pending_jsonl_lines(path)
@@ -114,23 +84,9 @@ def _notify_loop(app: App, channel_id: str) -> None:
                 rec = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            msg = (rec.get("message") or "").strip()
+            msg = common.notification_text(rec, "*")  # Slack は *bold*
             if not msg:
                 continue
-            title = (rec.get("title") or "").strip()
-            source = (rec.get("source") or "").strip()
-            prefix = ""
-            if source == "system":
-                prefix = "[システム] "
-            elif source == "report":
-                prefix = "[報告] "
-            elif source == "email":
-                prefix = "[メール] "
-            # Slack は *bold*（Discord は **bold**）
-            if title:
-                msg = f"{prefix}*[{title}]*\n{msg}"
-            elif prefix:
-                msg = prefix + msg
             msg = with_reason(msg, rec.get("reason"), NOTIFY_MAX_MESSAGE_CHARS)
             try:
                 app.client.chat_postMessage(channel=channel_id, text=msg)
@@ -170,14 +126,26 @@ def run_bot() -> None:
         images = _download_images(files, bot_token) if files else []
         if not text and not images:
             return
+        # Slack のスレッド = Ancilla の話題スレッド。トップレベルはメインで、返事もトップレベルに出す
+        in_thread = event.get("thread_ts") if event.get("thread_ts") != event.get("ts") else None
         handled = _handle_approval(text)
-        response = handled if handled is not None else _call_daemon(text, images if images else None)
-        if not (response or "").strip():
-            return
-        if len(response) > MAX_RESPONSE_CHARS:
-            response = response[:MAX_RESPONSE_CHARS] + "..."
-        thread_ts = event.get("thread_ts") or event.get("ts")
-        say(text=response, thread_ts=thread_ts)
+        if handled is not None:
+            response = handled
+        else:
+            thread_id = None
+            if in_thread:
+                channel_id = event.get("channel") or ""
+                try:
+                    thread_id = common.thread_for(
+                        "slack", f"{channel_id}:{in_thread}", lambda: _parent_title(app, channel_id, in_thread)
+                    )
+                except common.CoreError as e:
+                    say(text=str(e), thread_ts=in_thread)
+                    return
+            response = common.chat(text, channel="slack", thread_id=thread_id, images=images or None)
+        kw = {"thread_ts": in_thread} if in_thread else {}
+        for chunk in common.split_text(response, MAX_RESPONSE_CHARS):
+            say(text=chunk, **kw)
 
     @app.event("app_mention")
     def handle_mention(body: dict[str, Any], say: Any) -> None:

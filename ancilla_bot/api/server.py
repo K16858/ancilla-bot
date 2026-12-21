@@ -404,7 +404,7 @@ def make_server(
                     return
                 self._json(201, rules.create_rule(data["target"], data["verdict"], note[:200]))
                 return
-            if u.path == "/api/v1/threads":
+            if u.path in ("/api/v1/threads", "/threads"):  # /threads は /chat と同じ従来パス（Discord / Slack 用）
                 data = self._parse_json_dict(raw)
                 if data is None:
                     return
@@ -412,7 +412,16 @@ def make_server(
                 if not isinstance(title, str) or not title.strip():
                     self._json(400, {"error": "title は必須です"})
                     return
-                self._json(201, db.create_thread(title))
+                ext = data.get("external")
+                if ext is None:
+                    self._json(201, db.create_thread(title))
+                    return
+                ch, xid = (ext.get("channel"), ext.get("id")) if isinstance(ext, dict) else (None, None)
+                if ch not in ("discord", "slack") or not isinstance(xid, str) or not 0 < len(xid) <= 200:
+                    self._json(400, {"error": "external は {channel: discord|slack, id: 200 文字以内の文字列} で指定してください"})
+                    return
+                thread, created = db.thread_for_external(ch, xid, title.strip()[:100])
+                self._json(201 if created else 200, thread)
                 return
             if u.path == "/api/v1/timers":
                 data = self._parse_json_dict(raw)

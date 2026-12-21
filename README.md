@@ -11,7 +11,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
 - **Flexible LLM Backends**: Supports [Ollama](https://ollama.com/) (default) and OpenAI-compatible APIs (`LLM_PROVIDER=openai`), with native tool calling (the server and model must support tool calling).
 - **Multi-Channel Interfaces**:
   - Interactive CLI (`ancilla`) attached to the background Core daemon
-  - Owner-restricted Discord and Slack (Socket Mode) bots
+  - Owner-restricted Discord and Slack (Socket Mode) bots; a Discord thread or a Slack thread maps to an Ancilla topic thread (DMs and top-level messages go to the main thread)
   - Built-in React/Vite WebUI (`/ui/`), PWA Companion Mode (`/companion/`), and REST/SSE Client API (`/api/v1`)
   - Companion Voice APIs (`/api/v1/voice/stt`, `/api/v1/voice/tts`) using any OpenAI-compatible transcription server (STT) and a TTS server of your choice (`TTS_PROVIDER`: `coeiroink`, `irodori`, or `openai` for OpenAI-compatible `/v1/audio/speech`)
   - Second-precision timers (`ancilla timer` / `/api/v1/timers`) with real-time SSE alerts and notification event broadcast

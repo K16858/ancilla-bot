@@ -51,7 +51,9 @@ ancilla api token list
 
 `POST /api/v1/chat` — `{"message": "...", "images": [...], "channel": "discord"}` → `{"response": "..."}`（409: 会話中）。`/chat` と同じ処理。`channel`（省略可）は呼び出し元の種別で `cli` / `discord` / `slack` / `webui` のどれか。それ以外・省略は `api` として扱う。`thread_id`（省略可、整数）で会話するスレッドを選ぶ。省略はメインスレッド。整数以外は 400、存在しないスレッドは 404（`{"error": "thread not found"}`）。
 
-`POST /api/v1/threads` — `{"title": "..."}` → `201` 作成した話題スレッドの JSON。題が空なら 400。
+`POST /api/v1/threads` — `{"title": "..."}` → `201` 作成した話題スレッドの JSON。題が空なら 400。`{"title": "...", "external": {"channel": "discord"|"slack", "id": "..."}}` を付けると、外部のスレッドに対応する話題スレッドを返す（何度呼んでも同じスレッド。無ければ `title` で作って対応を記録し `201`、既にあれば `200`）。`id` は 200 文字以内の文字列で、`channel` / `id` が不正なら 400。Discord / Slack のボットは、同じ処理をループバックから認証なしで使える従来パス `POST /threads` で呼ぶ（`/chat` と同じ）。
+
+Discord / Slack の使い分け: Discord のスレッド（`id` はスレッドの ID）と Slack のスレッド（`id` は `<チャンネル ID>:<親の ts>`）は、それぞれ 1 つの話題スレッドになる。DM とチャンネルのトップレベルの発言はメインスレッド。Slack のトップレベルの発言には、スレッドを作らずトップレベルで返す。
 
 `POST /api/v1/chat/cancel` — `{"ok": true, "cancelled": true|false}`。実行中の会話を中断する。止めるのは会話の Run だけで、ハートビート・ルーチン・アイドル・再開した背景の Run は止めない。会話が動いていなければ `cancelled` は `false`（`ok` は常に `true`）。`/cancel` も同じ。
 

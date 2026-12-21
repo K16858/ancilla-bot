@@ -5,12 +5,12 @@ import base64
 import contextlib
 import json
 import re
-from pathlib import Path
 
 import discord
 import httpx
 
 from ancilla_bot import settings
+from ancilla_bot.channels import common
 from ancilla_bot.notifications.pending_take import requeue_pending_jsonl_lines, take_pending_jsonl_lines
 from ancilla_bot.notifications.attention import request_core_feedback, with_reason
 from ancilla_bot.runtime.approval import parse_approval_command, request_core_approval
@@ -18,22 +18,7 @@ from ancilla_bot.runtime.approval import parse_approval_command, request_core_ap
 MAX_RESPONSE_CHARS = 1900
 NOTIFY_POLL_INTERVAL = 30
 NOTIFY_MAX_MESSAGE_CHARS = 1900
-PENDING_FILE = "pending.jsonl"
 _APPROVAL_RE = re.compile(r"承認が必要です \(run_id=([^)\s]+)\)")
-
-
-def _core_base() -> str:
-    from ancilla_bot.cli.health import core_url
-
-    return core_url()
-
-
-def _get_api_url() -> str:
-    return f"{_core_base()}/chat"
-
-
-def _get_cancel_url() -> str:
-    return f"{_core_base()}/cancel"
 
 
 async def _handle_approval(text: str) -> str | None:
@@ -134,47 +119,10 @@ def approval_view_for(text: str, owner_id: str) -> ApprovalView | None:
     return ApprovalView(run_id, owner_id, timeout=ttl * 3600 if ttl > 0 else None)
 
 
-async def _request_cancel() -> bool | None:
-    """実際に止めたら True、止めるものが無ければ False、呼び出し失敗は None。"""
-    url = _get_cancel_url()
-    try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            resp = await client.post(url, json={})
-            resp.raise_for_status()
-            return bool(resp.json().get("cancelled"))
-    except Exception:
-        return None
-
-
 def _stop_reply(cancelled: bool | None) -> str:
     if cancelled is None:
         return "キャンセルに失敗しました。デーモンが起動しているか確認してください。"
     return "会話の処理を止めました。" if cancelled else "止める会話の処理はありませんでした。"
-
-
-async def _call_daemon(message: str, images: list[str] | None = None) -> str:
-    url = _get_api_url()
-    payload: dict = {"message": message or "(画像のみ)", "channel": "discord"}
-    if images:
-        payload["images"] = images[:4]
-    try:
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            resp = await client.post(url, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            return (data.get("response") or "")[:MAX_RESPONSE_CHARS]
-    except httpx.ConnectError:
-        return "デーモンに接続できません。ancilla start で起動しているか確認してください。"
-    except httpx.TimeoutException:
-        return "エラー: 応答がタイムアウトしました。処理に時間がかかっている可能性があります。"
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code == 409:
-            return ""
-        err_msg = str(e).strip() if e else ""
-        return f"エラー: {err_msg}" if err_msg else "エラー: 応答の取得に失敗しました。"
-    except Exception as e:
-        err_msg = str(e).strip() if e else ""
-        return f"エラー: {err_msg}" if err_msg else "エラー: 応答の取得に失敗しました。"
 
 
 async def _download_images(attachments: list[discord.Attachment]) -> list[str]:
@@ -196,6 +144,7 @@ async def _call_daemon_with_typing(
     channel: discord.abc.Messageable,
     message: str,
     images: list[str] | None = None,
+    thread_id: int | None = None,
 ) -> str:
     """HTTP 待機中も typing インジケーターを維持する。"""
     stop = asyncio.Event()
@@ -210,16 +159,14 @@ async def _call_daemon_with_typing(
 
     typing_task = asyncio.create_task(_typing_loop())
     try:
-        return await _call_daemon(message, images)
+        return await asyncio.to_thread(
+            common.chat, message, channel="discord", thread_id=thread_id, images=images
+        )
     finally:
         stop.set()
         typing_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await typing_task
-
-
-def _pending_path() -> Path:
-    return Path(settings.get("ANCILLA_NOTIFICATIONS_DIR")) / PENDING_FILE
 
 
 async def _notify_loop(client: discord.Client) -> None:
@@ -247,7 +194,7 @@ async def _notify_loop(client: discord.Client) -> None:
     if destination is None:
         return
 
-    path = _pending_path()
+    path = common.pending_path()
     while True:
         await asyncio.sleep(NOTIFY_POLL_INTERVAL)
         lines = take_pending_jsonl_lines(path)
@@ -258,22 +205,9 @@ async def _notify_loop(client: discord.Client) -> None:
                 rec = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            msg = (rec.get("message") or "").strip()
+            msg = common.notification_text(rec, "**")
             if not msg:
                 continue
-            title = (rec.get("title") or "").strip()
-            source = (rec.get("source") or "").strip()
-            prefix = ""
-            if source == "system":
-                prefix = "[システム] "
-            elif source == "report":
-                prefix = "[報告] "
-            elif source == "email":
-                prefix = "[メール] "
-            if title:
-                msg = f"{prefix}**[{title}]**\n{msg}"
-            elif prefix:
-                msg = prefix + msg
             owner = settings.get("DISCORD_OWNER_ID").strip()
             view = approval_view_for(msg, owner)  # 承認依頼は理由を足す前の文面から探す
             msg = with_reason(msg, rec.get("reason"), NOTIFY_MAX_MESSAGE_CHARS)
@@ -306,7 +240,7 @@ def run_bot() -> None:
     @tree.command(name="stop", description="進行中の会話の処理をキャンセルする")
     async def stop_command(interaction: discord.Interaction) -> None:
         await interaction.response.send_message(
-            _stop_reply(await _request_cancel()),
+            _stop_reply(await asyncio.to_thread(common.cancel)),
             ephemeral=True,
         )
 
@@ -340,18 +274,22 @@ def run_bot() -> None:
         if handled is not None:
             response = handled
         else:
-            response = await _call_daemon_with_typing(
-                message.channel, text, images if images else None
-            )
-        if not (response or "").strip():
-            return
-        if len(response) > MAX_RESPONSE_CHARS:
-            response = response[:MAX_RESPONSE_CHARS] + "..."
-        view = approval_view_for(response, owner_id)
-        if view:
-            view.message = await message.reply(response, mention_author=False, view=view)
-        else:
-            await message.reply(response, mention_author=False)
+            thread_id = None
+            ch = message.channel
+            if isinstance(ch, discord.Thread):  # Discord のスレッド = Ancilla の話題スレッド。それ以外はメイン
+                try:
+                    thread_id = await asyncio.to_thread(common.thread_for, "discord", str(ch.id), ch.name)
+                except common.CoreError as e:
+                    await message.reply(str(e), mention_author=False)
+                    return
+            response = await _call_daemon_with_typing(ch, text, images if images else None, thread_id)
+        chunks = common.split_text(response, MAX_RESPONSE_CHARS)
+        for i, chunk in enumerate(chunks):
+            view = approval_view_for(chunk, owner_id) if i == len(chunks) - 1 else None
+            if view:
+                view.message = await message.reply(chunk, mention_author=False, view=view)
+            else:
+                await message.reply(chunk, mention_author=False)
 
     token = settings.get("DISCORD_BOT_TOKEN").strip()
     if not token:

@@ -936,6 +936,35 @@ def create_thread(title: str) -> dict[str, Any]:
     return get_thread(new_id)  # type: ignore[return-value]
 
 
+def thread_for_external(channel: str, external_id: str, title: str) -> tuple[dict[str, Any], bool]:
+    """外部（Discord / Slack）のスレッドに対応する話題スレッドを返す。無ければ作って対応を記録する。(スレッド, 作ったか)。"""
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("スレッドの題が空です")
+    ensure_schema()
+    now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with _conn() as c:
+        c.execute("BEGIN IMMEDIATE")  # 同時に2件来ても1つだけ作る
+        row = c.execute(
+            "SELECT thread_id FROM channel_threads WHERE channel = ? AND external_id = ?", (channel, external_id)
+        ).fetchone()
+        created = row is None
+        if created:
+            tid = int(
+                c.execute(
+                    "INSERT INTO threads (kind, title, created_at, updated_at) VALUES ('topic', ?, ?, ?)",
+                    (title, now, now),
+                ).lastrowid
+            )
+            c.execute(
+                "INSERT INTO channel_threads (channel, external_id, thread_id, created_at) VALUES (?, ?, ?, ?)",
+                (channel, external_id, tid, now),
+            )
+        else:
+            tid = int(row[0])
+    return get_thread(tid), created  # type: ignore[return-value]
+
+
 def touch_thread(thread_id: int) -> None:
     """スレッドの updated_at を今にする。"""
     ensure_schema()

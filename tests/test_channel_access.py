@@ -95,7 +95,7 @@ def _start_slack(monkeypatch, owner):
 @pytest.mark.parametrize("user, expect_reply", [("U1", True), ("U2", False)])
 def test_slack_only_owner(monkeypatch, user, expect_reply):
     handle_dm = _start_slack(monkeypatch, "U1")
-    monkeypatch.setattr(slack_bot, "_call_daemon", lambda *a, **k: "ok")
+    monkeypatch.setattr(slack_bot.common, "chat", lambda *a, **k: "ok")
     said = []
     body = {"event": {"user": user, "text": "hi", "channel_type": "im", "ts": "1"}}
     handle_dm(body, lambda **k: said.append(k))

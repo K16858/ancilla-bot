@@ -775,3 +775,30 @@ def test_chat_thread_id(tmp_path, monkeypatch):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_threads_external_mapping(api):
+    r, o = tokens.create_api_token("r", "read"), tokens.create_api_token("o", "operate")
+    body = {"title": "話題", "external": {"channel": "discord", "id": "123"}}
+    assert httpx.post(f"{api}/api/v1/threads", json=body, headers=auth(r)).status_code == 403
+    a = httpx.post(f"{api}/api/v1/threads", json=body, headers=auth(o))
+    assert a.status_code == 201 and a.json()["kind"] == "topic" and a.json()["title"] == "話題"
+    b = httpx.post(f"{api}/api/v1/threads", json={**body, "title": "別名"}, headers=auth(o))  # 同じ外部 id は同じスレッド
+    assert b.status_code == 200 and b.json()["id"] == a.json()["id"] and b.json()["title"] == "話題"
+    c = httpx.post(f"{api}/api/v1/threads", json={"title": "話題", "external": {"channel": "slack", "id": "123"}}, headers=auth(o))
+    assert c.status_code == 201 and c.json()["id"] != a.json()["id"]  # channel が違えば別
+    # 従来パスはループバックなら認証なし（Discord / Slack のボット用）
+    d = httpx.post(f"{api}/threads", json={"title": "x", "external": {"channel": "slack", "id": "123"}})
+    assert d.status_code == 200 and d.json()["id"] == c.json()["id"]
+    n = len(httpx.get(f"{api}/api/v1/threads", headers=auth(r)).json()["threads"])
+    for bad in (
+        {"channel": "line", "id": "1"}, {"channel": "discord", "id": ""}, {"channel": "discord", "id": "x" * 201},
+        {"channel": "discord", "id": 5}, {"channel": "discord"}, "discord",
+    ):
+        res = httpx.post(f"{api}/api/v1/threads", json={"title": "t", "external": bad}, headers=auth(o))
+        assert res.status_code == 400, bad
+    assert httpx.post(f"{api}/api/v1/threads", json={"title": " ", "external": body["external"]}, headers=auth(o)).status_code == 400
+    assert len(httpx.get(f"{api}/api/v1/threads", headers=auth(r)).json()["threads"]) == n
+    plain = httpx.post(f"{api}/api/v1/threads", json={"title": "A"}, headers=auth(o))  # external なしは従来どおり毎回作る
+    plain2 = httpx.post(f"{api}/api/v1/threads", json={"title": "A"}, headers=auth(o))
+    assert plain.status_code == plain2.status_code == 201 and plain.json()["id"] != plain2.json()["id"]

@@ -154,3 +154,16 @@ def test_v4_upgrades_v3_db_keeping_data(monkeypatch):
     with db._conn() as c:
         assert c.execute("SELECT id, kind FROM threads").fetchall() == [(1, "main")]
         assert c.execute("SELECT content FROM user_tasks").fetchall() == [("keep",)]
+
+
+def test_channel_threads_migration_on_existing_db(monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(migrations, "MIGRATIONS", migrations.MIGRATIONS[:-1])  # 1つ前の版の DB
+        db.ensure_schema()
+    assert "channel_threads" not in _tables()
+    keep = db.create_thread("既存")
+    db.ensure_schema()
+    assert _version() == LATEST and "channel_threads" in _tables()
+    t, created = db.thread_for_external("discord", "9", "新")
+    assert created and t["id"] != keep["id"]
+    assert db.thread_for_external("discord", "9", "別")[0]["id"] == t["id"]
