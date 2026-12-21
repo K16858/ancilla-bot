@@ -4,6 +4,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import re
 from pathlib import Path
 
 import discord
@@ -17,6 +18,7 @@ MAX_RESPONSE_CHARS = 1900
 NOTIFY_POLL_INTERVAL = 30
 NOTIFY_MAX_MESSAGE_CHARS = 1900
 PENDING_FILE = "pending.jsonl"
+_APPROVAL_RE = re.compile(r"承認が必要です \(run_id=([^)\s]+)\)")
 
 
 def _core_base() -> str:
@@ -39,6 +41,62 @@ async def _handle_approval(text: str) -> str | None:
     if parsed is None:
         return None
     return await asyncio.to_thread(request_core_approval, *parsed, "discord")
+
+
+def extract_approval_run_id(text: str) -> str | None:
+    """承認依頼の文面から最初の run_id を取り出す。無ければ None。"""
+    m = _APPROVAL_RE.search(text or "")
+    return m.group(1) if m else None
+
+
+class ApprovalView(discord.ui.View):
+    """承認依頼のメッセージに付ける 承認 / 却下 ボタン。オーナーだけ押せる。"""
+
+    def __init__(self, run_id: str, owner_id: str, timeout: float | None = None) -> None:
+        super().__init__(timeout=timeout)
+        self.run_id = run_id
+        self.owner_id = owner_id
+        self.message: discord.Message | None = None
+        for label, style, action in (
+            ("承認", discord.ButtonStyle.success, "approve"),
+            ("却下", discord.ButtonStyle.danger, "reject"),
+        ):
+            button = discord.ui.Button(label=label, style=style)
+            button.callback = self._make_callback(action)
+            self.add_item(button)
+
+    def _make_callback(self, action: str):
+        async def callback(interaction: discord.Interaction) -> None:
+            if str(interaction.user.id) != self.owner_id:
+                await interaction.response.send_message("この操作はできません", ephemeral=True)
+                return
+            for item in self.children:
+                item.disabled = True
+            await interaction.response.edit_message(view=self)
+            self.stop()
+            try:
+                result = await asyncio.to_thread(request_core_approval, action, self.run_id, "discord")
+            except Exception as e:
+                result = f"承認の依頼に失敗しました: {e}"
+            await interaction.followup.send((result or "完了しました")[:MAX_RESPONSE_CHARS])
+
+        return callback
+
+    async def on_timeout(self) -> None:
+        for item in self.children:
+            item.disabled = True
+        if self.message is not None:
+            with contextlib.suppress(discord.HTTPException):
+                await self.message.edit(view=self)
+
+
+def approval_view_for(text: str, owner_id: str) -> ApprovalView | None:
+    """文面に承認依頼があればボタン付き View を返す（複数あっても先頭の1件だけ。残りは approve / reject コマンドで）。"""
+    run_id = extract_approval_run_id(text)
+    if run_id is None:
+        return None
+    ttl = float(settings.get("ANCILLA_APPROVAL_TTL_HOURS") or 0)
+    return ApprovalView(run_id, owner_id, timeout=ttl * 3600 if ttl > 0 else None)
 
 
 async def _request_cancel() -> bool | None:
@@ -183,11 +241,12 @@ async def _notify_loop(client: discord.Client) -> None:
                 msg = prefix + msg
             if len(msg) > NOTIFY_MAX_MESSAGE_CHARS:
                 msg = msg[:NOTIFY_MAX_MESSAGE_CHARS] + "..."
+            view = approval_view_for(msg, settings.get("DISCORD_OWNER_ID").strip())
             try:
-                if destination[0] == "channel" and destination[1]:
-                    await destination[1].send(msg)
-                elif destination[0] == "user" and destination[1]:
-                    await destination[1].send(msg)
+                if destination[1]:
+                    sent = await destination[1].send(msg, view=view) if view else await destination[1].send(msg)
+                    if view:
+                        view.message = sent
             except (discord.Forbidden, discord.HTTPException):
                 requeue_pending_jsonl_lines(lines[i:], path)
                 break
@@ -251,7 +310,11 @@ def run_bot() -> None:
             return
         if len(response) > MAX_RESPONSE_CHARS:
             response = response[:MAX_RESPONSE_CHARS] + "..."
-        await message.reply(response, mention_author=False)
+        view = approval_view_for(response, owner_id)
+        if view:
+            view.message = await message.reply(response, mention_author=False, view=view)
+        else:
+            await message.reply(response, mention_author=False)
 
     token = settings.get("DISCORD_BOT_TOKEN").strip()
     if not token:
