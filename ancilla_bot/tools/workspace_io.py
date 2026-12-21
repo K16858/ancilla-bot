@@ -18,6 +18,12 @@ def get_workspace_root() -> Path:
     return get_workspace()
 
 
+def _note_skill(resolved: Path) -> None:
+    from ancilla_bot.skills.drafts import note_write
+
+    note_write(resolved)
+
+
 def _is_user_md(resolved: Path) -> bool:
     return resolved.name.lower() == _USER_MD_NAME
 
@@ -177,6 +183,7 @@ def edit_file_safe(
             resolved.parent.mkdir(parents=True, exist_ok=True)
             with resolved.open("a", encoding="utf-8") as f:
                 f.write(content)
+            _note_skill(resolved)
             return f"追記完了: {path}"
         except OSError as e:
             return f"Error: 書き込みに失敗しました: {e}"
@@ -204,6 +211,7 @@ def edit_file_safe(
             resolved.write_text(before + new + ("\n" if new and not new.endswith("\n") else "") + after, encoding="utf-8")
         except OSError as e:
             return f"Error: 書き込みに失敗しました: {e}"
+        _note_skill(resolved)
         return f"置換完了（行 {start_line}-{end_line}）: {path}"
     else:
         if old is None or new is None:
@@ -223,6 +231,7 @@ def edit_file_safe(
             resolved.write_text(new_text, encoding="utf-8")
         except OSError as e:
             return f"Error: 書き込みに失敗しました: {e}"
+        _note_skill(resolved)
         return f"置換完了: {path}"
 
 
@@ -241,6 +250,7 @@ def write_file(path: str, content: str, **kwargs: object) -> str:
     try:
         resolved.parent.mkdir(parents=True, exist_ok=True)
         resolved.write_text(content, encoding="utf-8")
+        _note_skill(resolved)
         return f"書き込み完了: {path}"
     except OSError as e:
         return f"Error: 書き込みに失敗しました: {e}"
@@ -293,5 +303,6 @@ def move_file(src: str, dest: str, **kwargs: object) -> str:
         shutil.move(str(src_p), str(dest_p))
     except OSError as e:
         return f"Error: 移動に失敗しました: {e}"
+    _note_skill(dest_p)
     return f"Moved {src} -> {dest}"
 

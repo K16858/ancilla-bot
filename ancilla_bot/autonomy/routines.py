@@ -10,7 +10,7 @@ from typing import Any, Iterator
 
 from ancilla_bot.autonomy.schedule import describe, next_run, validate
 from ancilla_bot.core import events
-from ancilla_bot.core.run_context import is_autonomous
+from ancilla_bot.core.run_context import has_read_external, is_autonomous
 from ancilla_bot.heartbeat import db
 
 MAX_TITLE = 100
@@ -40,6 +40,7 @@ def _row(r: sqlite3.Row) -> dict:
     d = dict(r)
     d["schedule"] = json.loads(d["schedule"])
     d["enabled"] = bool(d["enabled"])
+    d["draft"] = bool(d["draft"])
     d["schedule_text"] = describe(d["schedule"])
     return d
 
@@ -56,6 +57,7 @@ def create_routine(
     *,
     owner: str = "user",
     source: str = "user",
+    draft: bool = False,
     now: datetime | None = None,
 ) -> dict:
     title = (title or "").strip()
@@ -81,9 +83,9 @@ def create_routine(
                     "不要なものを無効にするか削除してから作ってください"
                 )
         cur = c.execute(
-            "INSERT INTO routines (title, prompt, schedule, owner, source, next_run_at, created_at)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (title, prompt, json.dumps(schedule), owner, source, _ts(next_run(schedule, now)), _ts(now)),
+            "INSERT INTO routines (title, prompt, schedule, owner, source, next_run_at, created_at, draft)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (title, prompt, json.dumps(schedule), owner, source, _ts(next_run(schedule, now)), _ts(now), int(draft)),
         )
         r = _get(c, cur.lastrowid)  # type: ignore[arg-type]
     events.wake()
@@ -118,6 +120,13 @@ def set_enabled(routine_id: int, enabled: bool, *, now: datetime | None = None) 
     return r
 
 
+def clear_draft(routine_id: int) -> None:
+    """下書きを外す。利用者の承認（API / CLI）だけが呼ぶ。ツールには出さない。"""
+    with _conn() as c:
+        c.execute("UPDATE routines SET draft = 0 WHERE id = ?", (routine_id,))
+    events.wake()
+
+
 def delete_routine(routine_id: int) -> bool:
     with _conn() as c:
         deleted = c.execute("DELETE FROM routines WHERE id = ?", (routine_id,)).rowcount > 0
@@ -128,7 +137,7 @@ def delete_routine(routine_id: int) -> bool:
 def due_routines(now: datetime) -> list[dict]:
     with _conn() as c:
         rows = c.execute(
-            "SELECT * FROM routines WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at, id",
+            "SELECT * FROM routines WHERE enabled = 1 AND draft = 0 AND next_run_at <= ? ORDER BY next_run_at, id",
             (_ts(now),),
         )
         return [_row(r) for r in rows]
@@ -138,7 +147,7 @@ def next_future_run(now: datetime) -> datetime | None:
     """有効なルーチンのうち、now より後でいちばん早い next_run_at。"""
     with _conn() as c:
         row = c.execute(
-            "SELECT MIN(next_run_at) FROM routines WHERE enabled = 1 AND next_run_at > ?", (_ts(now),)
+            "SELECT MIN(next_run_at) FROM routines WHERE enabled = 1 AND draft = 0 AND next_run_at > ?", (_ts(now),)
         ).fetchone()
     return _parse(row[0]) if row and row[0] else None
 
@@ -210,7 +219,7 @@ def _build_schedule(kind: str, time: str, weekdays: Any, every_min: Any) -> dict
 def _public(r: dict) -> dict:
     return {
         k: r[k]
-        for k in ("id", "title", "prompt", "schedule_text", "enabled", "next_run_at", "last_run_at", "last_status", "owner")
+        for k in ("id", "title", "prompt", "schedule_text", "enabled", "next_run_at", "last_run_at", "last_status", "owner", "draft")
     }
 
 
@@ -226,7 +235,12 @@ def tool_routine_create(
     _ = kwargs
     try:
         schedule = _build_schedule(kind, time, weekdays, every_min)
-        r = create_routine(title, prompt, schedule, source="agent" if is_autonomous() else "user")
+        draft = has_read_external()  # 外で読んだ内容に動かされうる。利用者が承認するまで動かさない
+        r = create_routine(title, prompt, schedule, source="agent" if is_autonomous() else "user", draft=draft)
+        if draft:
+            from ancilla_bot.skills.drafts import notify
+
+            notify(f"ルーチン「{r['title']}」を下書きとして保存しました（#{r['id']}）")
         return json.dumps(_public(r), ensure_ascii=False)
     except ValueError as exc:
         return f"Error: {exc}"

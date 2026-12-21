@@ -150,6 +150,24 @@ def _v8_notification_attention(conn: sqlite3.Connection) -> None:
             conn.execute(f"ALTER TABLE notification_events ADD COLUMN {name} {decl}")
 
 
+def _v9_drafts(conn: sqlite3.Connection) -> None:
+    """外部の内容を読んだ実行が書いた skill / ルーチンは下書き（skills/drafts.py）。承認は内容の hash で持つ。"""
+    conn.execute(
+        """
+        CREATE TABLE skill_hashes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            sha256 TEXT NOT NULL,
+            state TEXT NOT NULL,
+            run_id TEXT,
+            created_at TEXT NOT NULL
+        )
+        """
+    )
+    conn.execute("CREATE INDEX idx_skill_hashes_name_sha ON skill_hashes (name, sha256)")
+    conn.execute("ALTER TABLE routines ADD COLUMN draft INTEGER NOT NULL DEFAULT 0")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -158,6 +176,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v6_run_read_external,
     _v7_approval_rules,
     _v8_notification_attention,
+    _v9_drafts,
 ]
 BASELINE = 1
 

@@ -152,6 +152,12 @@ def make_server(
                 if self._authorized("read"):  # 見るのは read でよい（秘密ではない）。作成・削除は operate
                     self._json(200, {"rules": rules.list_rules(), "permits": rules.list_permits()})
                 return
+            if u.path == "/api/v1/drafts":
+                if self._authorized("read"):
+                    from ancilla_bot.skills import drafts
+
+                    self._json(200, drafts.list_drafts())
+                return
             if u.path == "/api/v1/threads":
                 self._json(200, {"threads": db.list_threads()})
                 return
@@ -310,6 +316,19 @@ def make_server(
                 end_fn = companion_end_handler or (lambda sid: conversation.end_session())
                 ended = bool(end_fn(session_id))
                 self._json(200, {"ok": True, "ended": ended, "session_id": session_id})
+                return
+            m = re.fullmatch(r"/api/v1/drafts/(skills|routines)/([^/]+)/(approve|reject)", u.path)
+            if m:
+                from ancilla_bot.skills import drafts
+
+                key = unquote(m[2])
+                fn = getattr(drafts, f"{m[3]}_{m[1][:-1]}")
+                try:
+                    fn(int(key) if m[1] == "routines" else key)
+                except (LookupError, ValueError) as e:
+                    self._json(409 if "書き換え" in str(e) else 404, {"error": str(e)})
+                else:
+                    self._json(200, {"ok": True})
                 return
             if u.path == "/api/v1/approval-rules":
                 data = self._parse_json_dict(raw)

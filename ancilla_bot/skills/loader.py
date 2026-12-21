@@ -13,6 +13,7 @@ import yaml
 
 from ancilla_bot import settings
 from ancilla_bot.cli.paths import get_workspace
+from ancilla_bot.skills import drafts
 
 
 @dataclass(frozen=True)
@@ -108,7 +109,7 @@ def list_skills() -> list[SkillMeta]:
     for name, skill in _scan_dir(workspace).items():
         if name in merged:
             continue
-        if not _requires_known_capabilities(skill):
+        if not _requires_known_capabilities(skill) or drafts.is_hidden(skill.path):
             continue
         merged[name] = skill
     return sorted(merged.values(), key=lambda s: s.name)

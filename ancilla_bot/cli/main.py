@@ -279,6 +279,14 @@ def main() -> int:
     tc_p = timer_sub.add_parser("cancel", help="タイマーを取り消す")
     tc_p.add_argument("id", help="例: TMR-0001")
 
+    drafts_parser = subparsers.add_parser("drafts", help="外部の内容を読んだ実行が書いた skill・ルーチンの承認")
+    drafts_sub = drafts_parser.add_subparsers(dest="drafts_command")
+    drafts_sub.add_parser("list", help="承認待ちの一覧（省略時も同じ）")
+    for name, text in (("approve", "承認する"), ("reject", "却下する（skill は .trash へ、ルーチンは削除）")):
+        dp = drafts_sub.add_parser(name, help=text)
+        dp.add_argument("kind", choices=["skill", "routine"])
+        dp.add_argument("key", help="skill 名またはルーチンID")
+
     routine_parser = subparsers.add_parser("routine", help="定期ルーチンの操作")
     routine_sub = routine_parser.add_subparsers(dest="routine_command", required=True)
     rl_p = routine_sub.add_parser("list", help="ルーチン一覧")
@@ -371,6 +379,10 @@ def main() -> int:
         from ancilla_bot.cli.commands.timer import cmd_timer
 
         return cmd_timer(args)
+    if args.command == "drafts":
+        from ancilla_bot.cli.commands.drafts import cmd_drafts
+
+        return cmd_drafts(args)
     if args.command == "routine":
         from ancilla_bot.cli.commands.routine import cmd_routine
 
