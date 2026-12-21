@@ -14,7 +14,7 @@ def test_self_model_has_persona_not_gpu(tmp_path, monkeypatch):
     set_persona("general")
     text = format_runtime_self_model()
     assert "active_persona:" in text
-    assert "capabilities:" in text
+    assert "capabilities:" not in text  # ツール一覧は tools= で渡す
     assert "resources: local only" in text
     assert "gpu" not in text.lower()
 

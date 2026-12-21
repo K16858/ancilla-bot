@@ -40,6 +40,10 @@ def tool_available(tool_name: str) -> bool:
         from ancilla_bot.tools.sandbox import docker_available
 
         return docker_available()
+    if tool_name.startswith("homelab_"):  # homelab.yaml が無ければ、HomeLab のツールは「未設定」と返すだけなので見せない
+        from ancilla_bot.homelab.inventory import inventory_path
+
+        return inventory_path().is_file()
     return True
 
 

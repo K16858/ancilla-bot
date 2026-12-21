@@ -76,6 +76,13 @@ def normalize_args(tool_name: str, args: Any) -> Any:
     return out
 
 
+def invalid_args_message(tool_name: str, error: str) -> str:
+    """引数エラーをモデルに返す文。ツールの完全なスキーマを添え、次のターンで直せるようにする。"""
+    from ancilla_bot.tools.schemas import describe_tool
+
+    return f"Error: invalid arguments for {tool_name}: {error}\n{describe_tool(tool_name)}"
+
+
 def validate_args(tool_name: str, args: Any) -> str | None:
     """誤りがあれば引数名を含む説明を返す。スキーマが無い/引数なしの定義ならNone。"""
     schema = TOOL_PARAMETERS.get(tool_name)

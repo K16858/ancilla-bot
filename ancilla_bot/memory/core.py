@@ -30,10 +30,10 @@ def _section(content: str, title: str | None = None) -> str:
     return f"\n\n{content}"
 
 
-def build_core_memory(tools_block: str) -> str:
+def build_core_memory(tools_block: str = "") -> str:
     """
     主記憶を組み立てる。注入順: CHARACTER → USER → Persona → Runtime Self Model → AGENT → tools → skills → MCP。
-    ツール一覧の正本は tools_block（Capability / registry）。
+    ツール一覧は native tools（tools=）で渡す。tools_block は文字で載せたいときだけ。
     """
     prompts = Path(settings.get("ANCILLA_PROMPTS_DIR"))
     workspace = get_workspace()
@@ -57,7 +57,8 @@ def build_core_memory(tools_block: str) -> str:
         parts.append(_section(self_model, None))
     if agent:
         parts.append(_section(agent, None))
-    parts.append(_section(tools_block, None))
+    if tools_block:  # native tools では一覧を tools= で渡すので、通常は空（system に重ねない）
+        parts.append(_section(tools_block, None))
 
     catalog = format_skills_catalog()
     if catalog:
@@ -71,6 +72,6 @@ def build_core_memory(tools_block: str) -> str:
     if not result:
         return (
             "You are a helpful assistant. Respond in plain Japanese. "
-            "Use tools when needed.\n\n## Available tools\n\n" + tools_block
+            "Use tools when needed." + (f"\n\n## Available tools\n\n{tools_block}" if tools_block else "")
         )
     return result

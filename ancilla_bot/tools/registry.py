@@ -20,7 +20,6 @@ def _short_tool_description(desc: str) -> str:
 def build_tools_system_prompt() -> str:
     """
     ツール呼び出し用の System メッセージを組み立てる。
+    ツール名と説明は native tools（tools=）が運ぶので、ここには重ねない。
     """
-    from ancilla_bot.runtime.capability import format_tools_block
-
-    return build_core_memory(format_tools_block())
+    return build_core_memory()

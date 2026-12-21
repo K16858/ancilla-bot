@@ -51,21 +51,39 @@ def _build_native_tool_message(
     return tool_msg
 
 
+# 完全なスキーマを最初から tools に載せるツール。空なら全ツールが名前＋1行説明だけ。
+# 実測してから足す（足すと全ターンの先頭が増える）
+# 測定（基準のモデル、UC-01 / AC-2 各10回）で、タイマーは引数の名前を外して1手増えることが多かったので、詳しく出す
+ALWAYS_FULL_SCHEMA: frozenset[str] = frozenset({"timer_set", "timer_update"})
+
+_LOOSE_PARAMETERS: dict[str, Any] = {"type": "object", "additionalProperties": True}
+
+
+def _one_liner(desc: str) -> str:
+    short = _short_tool_description(desc)
+    first = short.split(". ", 1)[0].rstrip(".") + "."
+    return first if len(first) <= 160 else first[:159] + "…"
+
+
 def _build_ollama_tools() -> list[dict[str, Any]]:
+    # 使える全ツールを名前順（固定）で返す。ほとんどは 1 行説明＋緩い引数スキーマだけで、
+    # 完全なスキーマは tool_schema ツール（や引数エラー）が会話の末尾に足す。
+    # 先頭を毎ターン同じに保ち、サーバーのプロンプトキャッシュを効かせるため。
     from ancilla_bot.runtime.capability import tool_available
 
     tools: list[dict[str, Any]] = []
-    for name, desc in TOOL_DESCRIPTIONS.items():
+    for name in sorted(TOOL_DESCRIPTIONS):
+        desc = TOOL_DESCRIPTIONS[name]
         if not tool_available(name):
             continue
-        short = _short_tool_description(desc)
+        short = _short_tool_description(desc) if name in ALWAYS_FULL_SCHEMA else _one_liner(desc)
         tools.append(
             {
                 "type": "function",
                 "function": {
                     "name": name,
                     "description": short[:1024],
-                    "parameters": get_native_parameters(name),
+                    "parameters": get_native_parameters(name) if name in ALWAYS_FULL_SCHEMA else _LOOSE_PARAMETERS,
                 },
             }
         )

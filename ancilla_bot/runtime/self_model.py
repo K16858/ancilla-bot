@@ -10,7 +10,6 @@ def format_runtime_self_model() -> str:
     from ancilla_bot.runtime.policy import approval_mode, effect_verdict
 
     caps = list_capabilities()
-    names = [c.name for c in caps if "__" not in c.name]
     mcp_n = sum(1 for c in caps if "__" in c.name)
     allow = settings.get("ANCILLA_BASH_ALLOWLIST").strip() or "(none)"
     persona = get_active_persona()
@@ -23,7 +22,6 @@ def format_runtime_self_model() -> str:
         f"approval_mode: {approval_mode()}",
         "permissions:",
         *(f"  {e}: {effect_verdict(e)}" for e in ("privileged", "external_write", "send", "destructive")),
-        "capabilities: " + ", ".join(names),
     ]
     if persona.resources_notes:
         lines.append(f"resources: {persona.resources_notes}")

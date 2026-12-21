@@ -42,7 +42,7 @@ from ancilla_bot.memory.conversation_store import is_system_event_content
 from ancilla_bot.memory.router import MemoryContext, retrieve_context
 from ancilla_bot.runtime.policy import gated_call
 from ancilla_bot.tools import TOOL_REGISTRY, build_tools_system_prompt
-from ancilla_bot.tools.validate import normalize_args, validate_args
+from ancilla_bot.tools.validate import invalid_args_message, normalize_args, validate_args
 
 RETRY_USER_MESSAGE: Final[str] = (
     "Self-verification found the answer insufficient. Use a tool once more or revise your reply."
@@ -297,7 +297,7 @@ def continue_after_approval(
         arg_error = validate_args(tool_name, args)
         try:
             if arg_error:
-                result = f"Error: invalid arguments for {tool_name}: {arg_error}"
+                result = invalid_args_message(tool_name, arg_error)
                 step_status = "invalid_arguments"
             else:
                 result = func(**args)
@@ -483,7 +483,7 @@ def _agent_loop_turns(
                 arg_error = parsed_result.args_error or validate_args(parsed_result.action, args)
                 if arg_error:  # 実行せず、誤りをモデルに返す（ツールの失敗としては数えない）
                     step_status = "invalid_arguments"
-                    result = f"Error: invalid arguments for {parsed_result.action}: {arg_error}"
+                    result = invalid_args_message(parsed_result.action, arg_error)
                 else:
                     step_status, result = gated_call(parsed_result.action, func, args)
                 if step_status == "approval_pending":
