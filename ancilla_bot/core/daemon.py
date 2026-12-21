@@ -117,6 +117,9 @@ def run_core(args: argparse.Namespace) -> None:
 
     assistant_timers.start_timer_watcher()
     logger.info("API http://{}:{}/chat", api_host, api_port)
+    from ancilla_bot.api import tts_client
+
+    threading.Thread(target=tts_client.prewarm, daemon=True, name="tts-prewarm").start()
 
     from ancilla_bot.mcp.manager import get_manager
 

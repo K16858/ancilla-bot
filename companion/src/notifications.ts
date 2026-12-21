@@ -8,10 +8,15 @@ export const DEFAULT_SETTINGS: DndSettings = {
   startTime: "23:00",
   endTime: "07:00",
   silenceTimeoutSec: 10,
+  vadSilenceSec: 0.7,
   sttPrompt: "アンシラ、タイマー、キャンセル、ありがとう",
   muteNotificationSound: false,
   voiceOutputEnabled: true,
 };
+
+export function clampVadSilenceSec(v: unknown): number {
+  return Math.min(2, Math.max(0.4, Number(v) || DEFAULT_SETTINGS.vadSilenceSec));
+}
 
 export function loadSettings(): DndSettings {
   try {
@@ -23,6 +28,7 @@ export function loadSettings(): DndSettings {
       ...parsed,
       voiceOutputEnabled: parsed.voiceOutputEnabled ?? true,
       silenceTimeoutSec: Math.min(60, Math.max(4, Number(parsed.silenceTimeoutSec ?? DEFAULT_SETTINGS.silenceTimeoutSec) || 10)),
+      vadSilenceSec: clampVadSilenceSec(parsed.vadSilenceSec),
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

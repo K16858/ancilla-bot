@@ -44,6 +44,7 @@ def calls(monkeypatch):
 
     monkeypatch.setattr(voice_common.httpx, "post", post)
     out.state = state
+    tts_client.clear_cache()
     for n in ("TTS_PROVIDER", "TTS_IRODORI_VOICE_CAPTION", "TTS_IRODORI_STYLE_CAPTION", "TTS_IRODORI_SEED",
               "TTS_MODEL", "TTS_VOICE", "TTS_API_KEY", "STT_MODEL", "STT_API_KEY", "STT_LANGUAGE"):
         monkeypatch.delenv(n, raising=False)

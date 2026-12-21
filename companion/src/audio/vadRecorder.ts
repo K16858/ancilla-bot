@@ -60,7 +60,7 @@ export function startUtteranceCapture(
   opts: CaptureOptions,
 ): { promise: Promise<CaptureResult>; finishNow: () => void } {
   const speechThreshold = opts.speechThreshold ?? 0.032;
-  const silenceAfterSpeechMs = opts.silenceAfterSpeechMs ?? 1100;
+  const silenceAfterSpeechMs = opts.silenceAfterSpeechMs ?? 700;
   const maxUtteranceMs = opts.maxUtteranceMs ?? 20000;
 
   let finishHandler = () => {};

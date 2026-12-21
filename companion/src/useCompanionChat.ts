@@ -20,7 +20,9 @@ import {
   isMicSupported,
   startUtteranceCapture,
 } from "./audio/vadRecorder";
+import { FILLER_PHRASES, splitSpeechChunks } from "./speechChunks";
 import type { AudioSignalBus } from "./presence";
+import type { AudioBands } from "./presence/types";
 import type { CompanionState, DndSettings, Emotion, SubtitleTurn } from "./types";
 
 type ActiveSubtitle = {
@@ -64,6 +66,17 @@ function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
     };
     signal.addEventListener("abort", onAbort, { once: true });
   });
+}
+
+const FILLER_DELAY_MS = 1000;
+
+type Synth = { ok: true; wav: ArrayBuffer } | { ok: false; err: unknown };
+
+function synth(text: string, signal: AbortSignal): Promise<Synth> {
+  return synthesizeVoice(text, signal).then(
+    (wav): Synth => ({ ok: true, wav }),
+    (err): Synth => ({ ok: false, err }),
+  );
 }
 
 export function useCompanionChat({
@@ -222,6 +235,19 @@ export function useCompanionChat({
       const ctrl = new AbortController();
       turnAbortRef.current = ctrl;
 
+      // 返事が 1 秒たっても来なければ、Core がキャッシュしている相づちを流す（返事が先に来たら流さない）
+      let replied = false;
+      let filler: Promise<void> = Promise.resolve();
+      const fillerTimer = window.setTimeout(() => {
+        if (!settingsRef.current.voiceOutputEnabled) return;
+        const phrase = FILLER_PHRASES[Math.floor(Math.random() * FILLER_PHRASES.length)];
+        filler = (async () => {
+          const r = await synth(phrase, ctrl.signal);
+          if (!r.ok || replied || ctrl.signal.aborted) return;
+          await playWav(r.wav, (lvl, bands) => audioBus.setOutput(lvl, bands), ctrl.signal).catch(() => {});
+        })();
+      }, FILLER_DELAY_MS);
+
       try {
         const useReset = resetNextTurnRef.current;
         resetNextTurnRef.current = false;
@@ -229,6 +255,8 @@ export function useCompanionChat({
           resetPending: useReset,
           signal: ctrl.signal,
         });
+        replied = true;
+        window.clearTimeout(fillerTimer);
         if (sessionEpochRef.current !== epoch) return;
 
         const nextEmotion = res.emotion ?? "neutral";
@@ -240,27 +268,27 @@ export function useCompanionChat({
         onStateChange("speaking");
 
         if (settingsRef.current.voiceOutputEnabled) {
-          try {
-            const wav = await synthesizeVoice(res.reply, ctrl.signal);
-            if (sessionEpochRef.current !== epoch) return;
-            await playWav(
-              wav,
-              (lvl, bands) => audioBus.setOutput(lvl, bands),
-              ctrl.signal,
-            );
-          } catch (ttsErr) {
+          // 塊ごとに順に合成し、再生中に次の 1 塊だけ先に合成する（同時 2 本は遅くなる）
+          const chunks = splitSpeechChunks(res.reply);
+          const onLevel = (lvl: number, bands?: AudioBands) => audioBus.setOutput(lvl, bands);
+          let pending = chunks.length ? synth(chunks[0], ctrl.signal) : null;
+          await filler; // 相づちの再生と重ならないようにする
+          for (let i = 0; pending; i++) {
+            const cur = await pending;
             if (ctrl.signal.aborted || sessionEpochRef.current !== epoch) return;
-            if (ttsErr instanceof Unauthorized) throw ttsErr;
-            if (!(ttsErr instanceof ServiceUnavailableError)) {
-              setStatusNote(
-                `音声合成に失敗しました: ${ttsErr instanceof Error ? ttsErr.message : "不明なエラー"}`,
-              );
+            if (!cur.ok) {
+              if (cur.err instanceof Unauthorized) throw cur.err;
+              if (!(cur.err instanceof ServiceUnavailableError)) {
+                setStatusNote(
+                  `音声合成に失敗しました: ${cur.err instanceof Error ? cur.err.message : "不明なエラー"}`,
+                );
+              }
+              await speakFallback(chunks.slice(i).join(""), onLevel, ctrl.signal);
+              break;
             }
-            await speakFallback(
-              res.reply,
-              (lvl, bands) => audioBus.setOutput(lvl, bands),
-              ctrl.signal,
-            );
+            pending = i + 1 < chunks.length ? synth(chunks[i + 1], ctrl.signal) : null;
+            await playWav(cur.wav, onLevel, ctrl.signal);
+            if (ctrl.signal.aborted || sessionEpochRef.current !== epoch) return;
           }
         } else {
           await waitAbortable(1400, ctrl.signal);
@@ -278,6 +306,7 @@ export function useCompanionChat({
         }
         await runListenTurnRef.current(epoch, true);
       } catch (err) {
+        window.clearTimeout(fillerTimer);
         if (ctrl.signal.aborted || sessionEpochRef.current !== epoch) return;
         if (err instanceof Unauthorized) {
           exitToStandby(false);
@@ -331,6 +360,7 @@ export function useCompanionChat({
 
       const { promise, finishNow } = startUtteranceCapture(stream, {
         noSpeechTimeoutMs: captureTimeoutMs,
+        silenceAfterSpeechMs: settingsRef.current.vadSilenceSec * 1000,
         onSpeechStart: () => {
           if (sessionEpochRef.current !== epoch) return;
           clearSilenceTimer();

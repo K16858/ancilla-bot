@@ -1,3 +1,4 @@
+import { clampVadSilenceSec } from "../notifications";
 import type { DndSettings, Me } from "../types";
 import { IconClose } from "./Icons";
 
@@ -145,6 +146,21 @@ export function SettingsModal({
                     Math.max(4, Number(e.target.value) || 10),
                   ),
                 })
+              }
+            />
+            <label htmlFor="vad-silence" className="inline-field-label">
+              話し終わりの判定: {settings.vadSilenceSec.toFixed(1)} 秒（短いほど返事が早いが、途中で切れやすい）
+            </label>
+            <input
+              id="vad-silence"
+              type="range"
+              min={0.4}
+              max={2}
+              step={0.1}
+              className="text-input"
+              value={settings.vadSilenceSec}
+              onChange={(e) =>
+                onChange({ ...settings, vadSilenceSec: clampVadSilenceSec(e.target.value) })
               }
             />
             <label htmlFor="stt-prompt" className="inline-field-label">

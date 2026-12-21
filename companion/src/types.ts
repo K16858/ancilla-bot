@@ -68,6 +68,8 @@ export type DndSettings = {
   startTime: string;
   endTime: string;
   silenceTimeoutSec: number;
+  /** 話し終わりとみなす無音の長さ（秒） */
+  vadSilenceSec: number;
   sttPrompt: string;
   muteNotificationSound: boolean;
   voiceOutputEnabled: boolean;

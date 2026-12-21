@@ -590,6 +590,7 @@ def test_voice_stt_and_tts_endpoints(api, monkeypatch):
     assert tts_ok.headers["cache-control"] == "no-store"
     assert tts_ok.content == b"RIFFdemo"
 
+    tts_client.clear_cache()  # 同じ文は成功結果がキャッシュされているため
     def fail_tts(*_a, **_kw):
         raise httpx.HTTPError("down")
 
