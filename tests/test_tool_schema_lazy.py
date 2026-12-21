@@ -51,7 +51,7 @@ def test_homelab_tools_hidden_without_config(tmp_path, monkeypatch):
     """homelab.yaml が無ければ、HomeLab のツールは LLM に見せない（呼んでも「未設定」と返すだけなので）。"""
     from ancilla_bot.runtime.capability import tool_available
 
-    monkeypatch.setenv("ANCILLA_HOMELAB_CONFIG", str(tmp_path / "none.yaml"))
+    monkeypatch.setenv("ANCILLA_HOMELAB_PATH", str(tmp_path / "none.yaml"))
     assert not tool_available("homelab_get_status")
     (tmp_path / "none.yaml").write_text("hosts: []\n", encoding="utf-8")
     assert tool_available("homelab_get_status")
