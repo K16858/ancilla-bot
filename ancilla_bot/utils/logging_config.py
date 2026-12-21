@@ -2,6 +2,7 @@
 ログ設定
 """
 
+import logging
 import os
 import sys
 
@@ -22,6 +23,8 @@ def init_logging(
         level: ログレベル（DEBUG / INFO / WARNING / ERROR）
         log_file: ログファイルのパス。指定時はファイルにも出力する
     """
+    # httpx は INFO で要求の URL をそのまま書く。共有 URL やトークン入りの URL がログに残るので WARNING から。
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     logger.remove()
     logger.add(
         sys.stderr,
