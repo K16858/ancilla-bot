@@ -118,6 +118,8 @@ def test_token_revoke(api):
 def test_read_token_forbidden(api):
     base, r, _ = api
     for method, path in [("POST", "/connections/mcp/a/disable"), ("POST", "/connections/mcp/a/enable"),
+                         ("POST", "/connections/mcp"), ("DELETE", "/connections/mcp/a"),
                          ("POST", "/connections/nodes/h1/revoke"), ("DELETE", "/connections/tokens/op")]:
         assert httpx.request(method, base + "/api/v1" + path, headers=r).status_code == 403
+        assert httpx.request(method, base + "/api/v1" + path).status_code == 401
     assert audit() == []
