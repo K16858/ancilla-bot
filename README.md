@@ -168,7 +168,7 @@ Values set in this `.env` are passed by Compose and cannot be changed through th
   - `8765` — HTTP API (`/health`, `/chat`, `/cancel`, `/api/v1/...`), WebUI (`/ui/`), and Companion (`/companion/`)
   - `8767` — MCP Streamable HTTP server (`/mcp`)
   - `8768` — HomeLab Node WebSocket server (supports `wss://` via `ANCILLA_NODE_TLS_CERT` / `ANCILLA_NODE_TLS_KEY`)
-- Binding unauthenticated or plaintext endpoints (`MCP HTTP` or non-TLS `NODE`) to non-loopback interfaces requires `ANCILLA_INSECURE_BIND=1`. (`/api/v1/...` and non-loopback HTTP API requests are token-gated via `ancilla api token`).
+- Binding unauthenticated or plaintext endpoints (`MCP HTTP` or non-TLS `NODE`) to non-loopback interfaces requires `ANCILLA_INSECURE_BIND=1`. (Every HTTP API request except `/health` and the static WebUI / Companion files needs a token from `ancilla api token`; the CLI and chat bots on the Core machine use the local token Core creates in the data folder.).
 
 ## Development & Tests
 
