@@ -191,7 +191,11 @@ def test_loop_reconnects_and_stops(monkeypatch):
     assert len(n) == 2 and waits == [5.0, 10.0]
 
 
-def test_routine_events_include_pack_entries():
+def test_routine_events_include_pack_entries(ha, monkeypatch, tmp_path):
+    (tmp_path / "homelab.yaml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("ANCILLA_HOMELAB_PATH", str(tmp_path / "homelab.yaml"))
+    assert "homeassistant.state_changed" not in core_events.routine_events()  # 接続だけでは出ない（監視対象が要る）
+    monkeypatch.setenv("HA_EVENT_ENTITIES", "light.a")
     ev = core_events.routine_events()
     assert {"timer.fired", "homelab.incident", "homeassistant.state_changed"} <= set(ev)
     assert schedule.validate({"kind": "event", "event": "homeassistant.state_changed", "match": "door"})["event"] == "homeassistant.state_changed"

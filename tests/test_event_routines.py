@@ -13,6 +13,12 @@ NOW = datetime(2026, 12, 19, 12, 0)
 EV = {"kind": "event", "event": "homelab.incident"}
 
 
+@pytest.fixture(autouse=True)
+def homelab_configured(monkeypatch, tmp_path):
+    (tmp_path / "homelab.yaml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("ANCILLA_HOMELAB_PATH", str(tmp_path / "homelab.yaml"))
+
+
 @pytest.fixture
 def calls(monkeypatch):
     calls = []
@@ -47,6 +53,20 @@ def test_validate():
         validate({"kind": "event"})
     assert routines.tool_routine_create("t", "p", "event", event="nope").startswith("Error")
     assert routines.tool_routine_create("t", "p", "event", event="timer.fired").startswith("{")
+
+
+def test_unconfigured_pack_events_not_offered(monkeypatch, tmp_path):
+    assert "homelab.incident" in events.routine_events()
+    monkeypatch.setenv("ANCILLA_HOMELAB_PATH", str(tmp_path / "none.yaml"))
+    assert "homelab.incident" not in events.routine_events()
+    assert "homelab.incident" in events.routine_events(all_known=True)
+    assert routines.tool_routine_create("t", "p", "event", event="homelab.incident").startswith("Error")
+    with pytest.raises(ValueError, match="未設定"):
+        _make()
+    (tmp_path / "none.yaml").write_text("", encoding="utf-8")  # 設定したら出る
+    assert _make()["schedule"]["event"] == "homelab.incident"
+    (tmp_path / "none.yaml").unlink()  # 保存済みは設定が外れても読める
+    assert routines.list_routines()[0]["schedule_text"].startswith("homelab.incident")
 
 
 def test_creation_sets_cursor_and_old_events_ignored(calls):

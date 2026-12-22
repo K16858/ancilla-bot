@@ -32,6 +32,7 @@ class Pack:
     bind_hosts: Callable[[], dict[str, str]] | None = None  # 待ち受けホストのガード対象 {名前: ホスト}
     start_services: Callable[[Any, threading.Event], list[threading.Thread]] | None = None  # (runtime, stop) 常駐スレッドを起動
     routine_events: dict[str, str] = field(default_factory=dict)  # ルーチンが引き金にできるイベント {kind: 短い説明}
+    events_available: Callable[[], bool] | None = None  # routine_events を今出してよいか。None = いつでも
     cli_command: str = ""  # 追加するサブコマンド名
     cli: Callable[[Any], None] | None = None  # subparsers にサブコマンドを足す
     run_cli: Callable[[Any], int] | None = None  # args.command == cli_command のとき呼ばれる

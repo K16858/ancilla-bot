@@ -87,6 +87,8 @@ def create_routine(
     if is_autonomous():  # 自律実行がユーザー所有のものを作らない
         owner = "agent"
     schedule = validate(schedule)
+    if schedule["kind"] == "event" and schedule["event"] not in (known := events.routine_events()):
+        raise ValueError(f"{schedule['event']} は未設定の機能のイベントなので使えません。使えるのは {' / '.join(known)} です")
     if steps not in (None, "", {}):
         from ancilla_bot.autonomy.steps import host_sha, validate_steps
 

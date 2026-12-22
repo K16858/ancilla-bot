@@ -22,6 +22,12 @@ def _tool_available(name: str) -> bool | None:
     return configured()
 
 
+def _events_available() -> bool:
+    from ancilla_bot import settings
+
+    return bool(settings.get("HA_EVENT_ENTITIES")) and _tool_available("ha_states") is True  # 監視対象が無ければイベントループは起動しない
+
+
 def _start_services(runtime: Any, stop: threading.Event) -> list[threading.Thread]:
     from ancilla_bot import settings
     from ancilla_bot.homeassistant import events
@@ -38,5 +44,6 @@ PACK = Pack(
     register_tools=_register_tools,
     tool_available=_tool_available,
     start_services=_start_services,
+    events_available=_events_available,
     routine_events={"homeassistant.state_changed": "Home Assistant の機器の状態が変わった（subject は entity_id、payload に from / to）"},
 )

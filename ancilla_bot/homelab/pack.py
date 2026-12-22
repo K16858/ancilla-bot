@@ -27,6 +27,12 @@ def _tool_available(name: str) -> bool | None:
     return inventory_path().is_file()
 
 
+def _events_available() -> bool:
+    from ancilla_bot.homelab.inventory import inventory_path
+
+    return inventory_path().is_file()
+
+
 def _policy_hook(name: str, args: dict[str, Any], autonomous: bool) -> tuple[str, str]:
     """主体 × Action × 対象 の細粒度判定（宣言は homelab.yaml）。"""
     from ancilla_bot.homelab.actions import llm_verdict
@@ -243,6 +249,7 @@ PACK = Pack(
     revoke_connection=_revoke_connection,
     bind_hosts=_bind_hosts,
     start_services=_start_services,
+    events_available=_events_available,
     routine_events={"homelab.incident": "HomeLab で Incident が起きた・再発した（subject は Incident ID）"},
     cli_command="homelab",
     cli=_cli,

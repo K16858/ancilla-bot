@@ -17,12 +17,14 @@ _GENERIC_ROUTINE_EVENTS = {
 }
 
 
-def routine_events() -> dict[str, str]:
+def routine_events(*, all_known: bool = False) -> dict[str, str]:
+    """今ルーチンが引き金にできるイベント。all_known=True なら、機能が未設定でも宣言されている全部（保存済みの読み込み用）。"""
     from ancilla_bot import packs
 
     out = dict(_GENERIC_ROUTINE_EVENTS)
     for p in packs.load_packs():
-        out.update(p.routine_events)
+        if all_known or p.events_available is None or p.events_available():
+            out.update(p.routine_events)
     return out
 
 _cv = threading.Condition()

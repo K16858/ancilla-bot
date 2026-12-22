@@ -232,7 +232,9 @@ def test_drafts_api(api, env):
         assert [r[0] for r in c.execute("SELECT args_summary FROM audit_log WHERE tool_name='drafts'")] == [f"approve script {rid}"]
 
 
-def test_event_routine_with_steps_gets_events_json(env):
+def test_event_routine_with_steps_gets_events_json(env, monkeypatch, tmp_path):
+    (tmp_path / "homelab.yaml").write_text("", encoding="utf-8")
+    monkeypatch.setenv("ANCILLA_HOMELAB_PATH", str(tmp_path / "homelab.yaml"))
     rid = make(
         {"steps": [{"script": "cat routines/1/events.json", "runner": "sandbox"}]},
         kind="event", event="homelab.incident",

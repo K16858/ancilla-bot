@@ -26,7 +26,8 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 | `connections()` / `revoke_connection(kind, id)` | `/api/v1/connections` に足す一覧（例 `{"nodes": [...]}`）と、その失効 | `api/connections_api.py` |
 | `bind_hosts()` | 待ち受けホストのループバック外ガードの対象 | `core/daemon.py` |
 | `start_services(runtime, stop)` | 常駐スレッドの起動（起動したスレッドを返す）とイベントの購読 | `core/daemon.py` |
-| `routine_events` | ルーチンが引き金にできるイベント `{kind: 説明}`。`core.events.routine_events()` が汎用の `timer.fired` と全 Pack の分を合わせる | `autonomy/schedule.py`, `tools/defs/time_timer_routine.py` |
+| `routine_events` | ルーチンが引き金にできるイベント `{kind: 説明}`。`core.events.routine_events()` が汎用の `timer.fired` と設定済みの Pack の分を合わせる | `autonomy/schedule.py`, `tools/defs/time_timer_routine.py` |
+| `events_available()` | `routine_events` を今出してよいか（HomeLab は homelab.yaml がある、Home Assistant は接続設定と `HA_EVENT_ENTITIES` がある）。省略するといつでも。保存済みのルーチンの読み込みは影響を受けない（鳴らないだけ） | `core/events.py` |
 | `cli_command` / `cli(subparsers)` / `run_cli(args)` | サブコマンドの追加と実行 | `cli/main.py` |
 
 ## 足すとき

@@ -53,7 +53,7 @@ def validate(schedule: dict) -> dict:
         return {"kind": "interval", "every_min": n}
     if kind == "event":
         _check_keys(schedule, {"kind", "event", "match"})
-        if schedule.get("event") not in (known := routine_events()):
+        if schedule.get("event") not in (known := routine_events(all_known=True)):
             raise ValueError(f"event は {' / '.join(known)} のいずれかにしてください")
         match = schedule.get("match") or ""
         if not isinstance(match, str) or len(match) > 100:
