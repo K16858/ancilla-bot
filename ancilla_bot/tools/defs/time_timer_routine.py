@@ -41,14 +41,15 @@ register(ToolSpec(
     "interval (needs every_min >= 5), event (needs event; optional match). "
     "An event routine runs when that event happens, at most once per 10 minutes (several events are combined into one run), "
     "and the matching events are appended to `prompt`. Events: "
-    + "; ".join(f"{k} = {v}" for k, v in routine_events().items())
-    + ". match: only events whose subject or payload contains this text.",
+    + "; ".join(f"{k} = {v}" for k, v in routine_events(all_known=True).items())  # import のときに設定を読まない（.env はまだ）
+    + ". Only events of features that are set up can be used (otherwise the error lists the usable ones). "
+    "match: only events whose subject or payload contains this text.",
     _schema(
         {
             "title": {"type": "string", "description": "Short routine title"},
             "prompt": {"type": "string", "description": "What to do each time, written as an instruction to yourself"},
             "kind": {"type": "string", "enum": ["daily", "weekly", "interval", "event"]},
-            "event": {"type": "string", "enum": list(routine_events()), "description": "Event kind (event only)"},
+            "event": {"type": "string", "enum": list(routine_events(all_known=True)), "description": "Event kind (event only)"},
             "match": {"type": "string", "description": "Optional substring filter on the event's subject/payload (event only)"},
             "time": {"type": "string", "description": "Local time HH:MM (daily/weekly)"},
             "weekdays": {
