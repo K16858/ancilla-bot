@@ -9,6 +9,8 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from typing import Any, Callable
 
+from loguru import logger
+
 from ancilla_bot import settings
 from ancilla_bot.packs import Pack
 
@@ -169,6 +171,8 @@ def _revoke_connection(kind: str, host_id: str) -> tuple[int, dict] | None:
 def _bind_hosts() -> dict[str, str]:
     from ancilla_bot.homelab.channel import node_bind
 
+    if not _events_available():  # 起動しない受け口は確かめない
+        return {}
     host, _, ssl = node_bind()
     return {"NODE": host} if ssl is None else {}  # TLS なしの平文 ws はループバック外なら ANCILLA_INSECURE_BIND=1 が必要
 
@@ -182,6 +186,12 @@ def record_incident_event(incident_id: str, reopened: bool) -> None:
 def _start_services(runtime: Any, stop: threading.Event) -> list[threading.Thread]:
     from ancilla_bot.homelab import autoheal, diagnose, events, incidents, status
     from ancilla_bot.homelab import channel as node_channel
+
+    # homelab.yaml が無ければ、機械（Node）も監視の対象も無い（Node のトークンは homelab.yaml の host にだけ出せる）。
+    # 使わない人に受け口を開かず、ポートの衝突で起動を妨げない。作った後は Core の再起動で始まる
+    if not _events_available():
+        logger.info("homelab: homelab.yaml が無いので、Node の受け口と監視を起動しません")
+        return []
 
     node_host, node_port, node_ssl = node_channel.node_bind()
     node_channel.set_telemetry_handler(status.on_telemetry)

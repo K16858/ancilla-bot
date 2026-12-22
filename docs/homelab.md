@@ -26,7 +26,9 @@ ancilla homelab check                       # 検証のみ。壊れていても 
 
 ### 2. homelab.yaml
 
-見本は [`homelab.yaml.example`](../homelab.yaml.example)。要点:
+見本は [`homelab.yaml.example`](../homelab.yaml.example)。`homelab.yaml` が無いあいだ、Core は Node の受け口（8768）も死活の監視も起動しない。作った後に Core を再起動すると始まる（`ancilla restart core`）。
+
+要点:
 
 - ID は小文字 slug（`a-z 0-9 - _`）。YAML 1.1 の都合で `on / off / yes / no` は真偽値になるため、そうした ID は引用符で囲む（`id: "off"`）。
 - Host: `node: true` の Host だけ Node を入れられる。HAOS など専用 OS は `node: false`。
