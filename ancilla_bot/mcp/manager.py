@@ -57,6 +57,7 @@ class McpManager:
         self._servers: dict[str, ServerRuntime] = {}
         self._configs: dict[str, ServerConfig] = {}
         self._lock = threading.Lock()
+        self._reload_lock = threading.Lock()  # reload 全体を1つずつにする（_serve の後始末が取る _lock とは別）
         self._started = False
         self._tasks: dict[str, Any] = {}  # name -> _serve の Future
         self._errors: dict[str, str] = {}  # 直近の接続失敗（成功したら消す）
@@ -74,6 +75,10 @@ class McpManager:
     def reload(self, configs: list[ServerConfig] | None = None) -> dict[str, str]:
         """設定に合わせてサーバーを入れ替える。外れた・設定が変わった・つながっていないものだけ止めて（起動し）直し、
         残りは動かしたまま。レジストリも同期する。戻り値は {名前: 接続できなかった理由}。"""
+        with self._reload_lock:
+            return self._reload(configs)
+
+    def _reload(self, configs: list[ServerConfig] | None) -> dict[str, str]:
         from ancilla_bot.mcp.bridge import sync_registry_from_manager
 
         servers = configs if configs is not None else load_mcp_config()

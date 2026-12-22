@@ -67,6 +67,16 @@ def _names(prefix):
     return sorted(n for n in TOOL_REGISTRY if n.startswith(prefix + "__"))
 
 
+def test_concurrent_reload_starts_each_server_once(mgr):
+    cfgs = [StdioServerConfig("a", "x")]
+    ts = [threading.Thread(target=mgr.reload, args=(cfgs,)) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(10)
+    assert mgr.log["start"] == ["a"] and mgr.list_server_names() == ["a"]
+
+
 def test_reload_touches_only_what_changed(mgr):
     a, b = StdioServerConfig("a", "x"), HttpServerConfig("b", "http://h/mcp")
     mgr.start([a, b])
