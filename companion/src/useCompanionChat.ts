@@ -247,6 +247,8 @@ export function useCompanionChat({
           await playWav(r.wav, (lvl, bands) => audioBus.setOutput(lvl, bands), ctrl.signal).catch(() => {});
         })();
       }, FILLER_DELAY_MS);
+      // 中断（待機に戻る・アンマウント）でも相づちのタイマーを止める
+      ctrl.signal.addEventListener("abort", () => window.clearTimeout(fillerTimer), { once: true });
 
       try {
         const useReset = resetNextTurnRef.current;

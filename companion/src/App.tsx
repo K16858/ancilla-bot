@@ -150,6 +150,7 @@ export default function App() {
     clearAlertMedia();
     audioBus.clearAll();
     clearToken();
+    jobReportQueueRef.current = [];
     setMe(null);
     setState("uninitialized");
     setTimers([]);
@@ -325,12 +326,14 @@ export default function App() {
   useEffect(() => {
     if (state !== "standby" || jobReportQueueRef.current.length === 0) return;
     if (isDndActive(settingsRef.current, new Date())) {
-      jobReportQueueRef.current = []; // おやすみ中は声にしない（バッジとトーストには出ている）
+      jobReportQueueRef.current = []; // おやすみ中は声にしない（バッジだけが残る）
       return;
     }
+    // タイマーのアラート中は取り出さない（triggerNotificationInterrupt が黙って捨てるため）。終わると alertContext が変わって再実行される
+    if (alertContext?.kind === "timer") return;
     const next = jobReportQueueRef.current.shift();
     if (next) void triggerNotificationInterrupt(next);
-  }, [state, triggerNotificationInterrupt]);
+  }, [state, alertContext, triggerNotificationInterrupt]);
 
   useEffect(() => {
     const token = getToken();
