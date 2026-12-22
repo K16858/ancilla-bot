@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Callable
+from urllib.parse import urlsplit, urlunsplit
 
 from ancilla_bot import settings
 from ancilla_bot.heartbeat import db
@@ -40,11 +42,28 @@ def onboarding() -> dict:
     }
 
 
+_URL = re.compile(r"\b[a-zA-Z][\w+.-]*://[^\s'\"<>]+")
+
+
+def _redact_url(m: re.Match) -> str:
+    try:
+        p = urlsplit(m.group(0))
+    except ValueError:
+        return "***"
+    host = p.netloc.rsplit("@", 1)[-1]
+    return urlunsplit((p.scheme, ("***@" if "@" in p.netloc else "") + host, p.path, "***" if p.query else "", ""))
+
+
+def redact_urls(text: str) -> str:
+    """文中の URL の user:pass@ とクエリを伏せる（URL に鍵を書く接続先がある）。"""
+    return _URL.sub(_redact_url, text)
+
+
 def _redact(msg: str) -> str:
     key = os.environ.get("LLM_API_KEY", "").strip()
     if key:
         msg = msg.replace(key, "***")
-    return msg[:300]
+    return redact_urls(msg)[:300]
 
 
 def llm_test(start_loops: Callable[[], bool] | None) -> tuple[int, dict]:

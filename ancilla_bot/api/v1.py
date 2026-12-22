@@ -15,9 +15,10 @@ from ancilla_bot.notifications import store as notif_store
 def route(path: str, q: dict[str, str]) -> tuple[int, Any]:
     parts = [p for p in path[len("/api/v1"):].split("/") if p]
     if parts == ["features"]:
+        from ancilla_bot.api.onboarding_api import redact_urls
         from ancilla_bot.cli.commands.doctor import collect_checks
 
-        return 200, collect_checks(include_core=False)
+        return 200, [{**c, "detail": redact_urls(c["detail"])} for c in collect_checks(include_core=False)]
     if parts == ["approvals"]:
         from ancilla_bot.runtime import approval
         return 200, approval.list_pending()

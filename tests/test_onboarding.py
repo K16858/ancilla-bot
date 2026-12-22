@@ -37,6 +37,9 @@ def test_llm_test_ok_and_failure(api, monkeypatch):
     monkeypatch.setattr(preflight, "run_preflight", lambda: f"LLM inference failed: bad key {KEY}")
     r = httpx.post(f"{url}/api/v1/llm/test", headers=h()).json()
     assert r["ok"] is False and KEY not in r["error"] and "loops_started" not in r
+    monkeypatch.setattr(preflight, "run_preflight", lambda: "endpoint unreachable: http://u:pw1@host:8080/v1?api_key=k2#f")
+    r = httpx.post(f"{url}/api/v1/llm/test", headers=h()).json()
+    assert "pw1" not in r["error"] and "k2" not in r["error"] and "http://***@host:8080/v1?***" in r["error"]
     assert len(calls) == 2  # 失敗では呼ばない
 
 

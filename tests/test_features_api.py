@@ -25,6 +25,15 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(health, "check_health", lambda: pytest.fail("Core health は呼ばない"))
 
 
+def test_features_hide_url_credentials(env, monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("LLM_BASE_URL", "https://u:pw1@llm.example/v1?key=k2")
+    monkeypatch.setenv("LLM_MODEL", "m1")
+    _, body = v1.route("/api/v1/features", {})
+    detail = {c["id"]: c for c in body}["llm"]["detail"]
+    assert "pw1" not in detail and "k2" not in detail and "https://***@llm.example/v1?***" in detail
+
+
 def test_features_route(env):
     status, body = v1.route("/api/v1/features", {})
     assert status == 200
