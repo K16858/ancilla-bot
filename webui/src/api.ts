@@ -177,6 +177,6 @@ export type Onboarding = {
 };
 export type Setting = {
   name: string; group: string; type: "bool" | "int" | "float" | "str"; default: string | number | boolean | null; help: string;
-  secret: boolean; live: boolean; locked: boolean; source: "environment" | ".env" | "default"; set: boolean;
+  secret: boolean; live: boolean; locked: boolean; core_only: boolean; source: "environment" | ".env" | "default"; set: boolean;
   value?: string | null; restart_required: boolean;
 };

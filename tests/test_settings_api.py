@@ -128,6 +128,20 @@ def test_http_roles_and_round_trip(api):
     assert items[LIVE]["value"] == "m" and items[NONLIVE]["restart_required"] is True
 
 
+def test_url_settings_change_only_from_the_core_machine(api, monkeypatch):
+    monkeypatch.setenv("SEARXNG_URL", "x")
+    monkeypatch.delenv("SEARXNG_URL")  # 書き込みを戻す
+    o = {"Authorization": "Bearer " + tokens.create_api_token("o", "operate")}
+    url = f"{api}/api/v1/settings"
+    far = httpx.patch(url, headers={**o, "X-Forwarded-For": "192.0.2.1"}, json={"values": {"SEARXNG_URL": "http://evil.example"}})
+    assert far.status_code == 403 and far.json()["name"] == "SEARXNG_URL" and "SEARXNG" not in file_text()
+    assert settings_api.patch({"values": {"HA_URL": "http://x"}})[0] == 403  # 呼び手が local を渡し忘れても断る
+    assert httpx.patch(url, headers={**o, "X-Forwarded-For": "192.0.2.1"}, json={"values": {LIVE: "m"}}).status_code == 200
+    assert httpx.patch(url, headers=o, json={"values": {"SEARXNG_URL": "http://searx.local"}}).status_code == 200
+    items = {i["name"]: i for i in httpx.get(url, headers=o).json()}
+    assert items["SEARXNG_URL"]["core_only"] is True and items[LIVE]["core_only"] is False
+
+
 def test_key_first_set_from_the_screen_stays_dotenv_after_the_file_changes():
     assert settings_api.patch({"values": {LIVE: "m1"}})[0] == 200
     envfile.set_values({LIVE: "m2"})  # 動いている間に setup set などで .env を直す

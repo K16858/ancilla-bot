@@ -600,7 +600,7 @@ def make_server(
             if u.path == "/api/v1/settings":
                 data = self._parse_json_dict(raw)
                 if data is not None:
-                    status, payload = settings_api.patch(data)
+                    status, payload = settings_api.patch(data, local=_from_core_machine(self))
                     self._json(status, payload)
                 return
             m = re.fullmatch(r"/api/v1/memories/(\d+)", u.path)

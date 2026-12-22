@@ -12,6 +12,12 @@ from ancilla_bot.settings import BY_NAME, DOTENV_KEYS, SETTINGS, _convert
 _lock = threading.Lock()
 # 再起動まで効かない（.env には書いたが os.environ は古いまま）設定名
 _pending: set[str] = set()
+# Core のマシンからだけ変えられる設定。URL は鍵や会話を送る先なので、ほかの機械の operate トークンで差し替えられると秘密が抜ける。
+# ノートのフォルダは、ほかの機械から好きなフォルダを読ませないため
+CORE_ONLY = frozenset({
+    "LLM_BASE_URL", "OLLAMA_BASE_URL", "TTS_BASE_URL", "STT_BASE_URL", "SEARXNG_URL", "HA_URL", "PROMETHEUS_URL", "ANCILLA_NOTES_DIR",
+})
+CORE_ONLY_MSG = "Core のマシンからだけ変えられます（Docker なら .env か docker compose exec の ancilla setup set で変えてください）"
 
 
 def list_settings() -> list[dict]:
@@ -29,6 +35,7 @@ def list_settings() -> list[dict]:
             "secret": s.secret,
             "live": s.live,
             "locked": s.locked,
+            "core_only": s.name in CORE_ONLY,
             "source": envfile.value_source(s.name),
             "set": bool(env_val.strip() or (file_val or "").strip()),
             "restart_required": s.name in _pending,
@@ -43,7 +50,8 @@ def _fail(status: int, msg: str, name: str | None = None) -> tuple[int, dict]:
     return status, {"error": msg, "name": name}
 
 
-def patch(body: dict) -> tuple[int, dict]:
+def patch(body: dict, *, local: bool = False) -> tuple[int, dict]:
+    """local: Core のマシンからの直の要求か（CORE_ONLY を変えてよいか）。"""
     values = body.get("values")
     if not isinstance(values, dict) or not values:
         return _fail(400, "values に {名前: 値} を指定してください")
@@ -54,6 +62,8 @@ def patch(body: dict) -> tuple[int, dict]:
                 return _fail(400, "未登録の設定です", name)
             if s.locked:
                 return _fail(403, "画面からは変えられない設定です", name)
+            if name in CORE_ONLY and not local:
+                return _fail(403, CORE_ONLY_MSG, name)
             if value is not None and not isinstance(value, str):
                 return _fail(400, "値は文字列か null にしてください", name)
             if value is not None:

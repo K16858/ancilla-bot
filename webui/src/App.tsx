@@ -1061,6 +1061,7 @@ function ConnectionsView({ me }: { me?: Me }) {
   );
 }
 
+const CORE_ONLY_NOTE = "鍵や会話を送る先（またはノートのフォルダ）なので、Core のマシンのブラウザからだけ変えられます。";
 const LOCKED_NOTE = "パス・待ち受けアドレス・実行権限（bash / sandbox）などに効くため、画面からは変えられません。.env か環境変数で変えてください。";
 
 function SettingsView({ me }: { me?: Me }) {
@@ -1105,7 +1106,8 @@ function SettingsForm() {
                 <h2>{g}</h2>
                 {shown.filter((s) => s.group === g).map((s) => {
                   const env = s.source === "environment";
-                  const ro = s.locked || env;
+                  const far = s.core_only && !onCore;
+                  const ro = s.locked || env || far;
                   const cur = (s.name in edits ? edits[s.name] : s.value) ?? "";
                   return (
                     <p key={s.name}>
@@ -1124,6 +1126,7 @@ function SettingsForm() {
                       {s.source === ".env" && !ro && s.secret && <button type="button" onClick={() => set(s.name, null)}>消す</button>}
                       {s.name in edits && edits[s.name] === null && <span className="dim"> 保存で既定に戻ります</span>}
                       {s.locked && <span className="dim"> {LOCKED_NOTE}</span>}
+                      {far && !s.locked && !env && <span className="dim"> {CORE_ONLY_NOTE}</span>}
                       {env && !s.locked && <span className="dim"> 環境変数で決まっているので、.env を書いても上書きされません。</span>}
                       {err?.name === s.name && <span role="alert" className="err"> {err.msg}</span>}
                     </p>
@@ -1242,7 +1245,7 @@ function WelcomeLlm({ ob, list, onSaved }: { ob: Onboarding; list: Setting[]; on
         <label>種類 <select value={provider} onChange={(e) => setProvider(e.target.value)}>
           <option value="ollama">ollama</option><option value="openai">openai 互換</option></select></label>
       </p>
-      <p><label>接続先 URL <input type="text" value={base[p]} onChange={(e) => setBase({ ...base, [p]: e.target.value })} /></label></p>
+      <p><label>接続先 URL <input type="text" disabled={!onCore} value={base[p]} onChange={(e) => setBase({ ...base, [p]: e.target.value })} /></label>{!onCore && <span className="dim"> {CORE_ONLY_NOTE}</span>}</p>
       <p><label>モデル名 <input type="text" value={model[p]} onChange={(e) => setModel({ ...model, [p]: e.target.value })} /></label>
         <span className="dim"> auto にするとモデルが1件のときそれを使います</span></p>
       {p === "openai" && (
