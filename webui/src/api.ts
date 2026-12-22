@@ -141,7 +141,7 @@ export type Approval = {
 export type Rule = { id: number; target: string; verdict: "allow" | "ask" | "deny"; note: string; created_by: string; created_at: string };
 export type Permit = { id: number; target: string; scope: string; expires_at: string; created_at: string };
 export type ApprovalMode = "careful" | "standard" | "auto";
-export type Me = { name: string; role: "read" | "operate"; approval_mode: ApprovalMode };
+export type Me = { name: string; role: "read" | "operate"; approval_mode: ApprovalMode; homelab: boolean };
 export type Page = {
   slug: string; title: string; format: "markdown" | "html"; path: string; created_by: string;
   run_id: string | null; created_at: string; updated_at: string;

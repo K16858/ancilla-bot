@@ -297,10 +297,12 @@ def post(url, token, path):
     return httpx.post(f"{url}/api/v1/approvals/{path}", headers=auth(token), timeout=10)
 
 
-def test_approval_list_me_and_read_forbidden(api, tool):
+def test_approval_list_me_and_read_forbidden(api, tool, monkeypatch, tmp_path):
     _pending("r1", args={"x": 1})
     r = tokens.create_api_token("viewer", "read")
-    assert httpx.get(f"{api}/api/v1/me", headers=auth(r)).json() == {"name": "viewer", "role": "read", "approval_mode": approval_mode()}
+    assert httpx.get(f"{api}/api/v1/me", headers=auth(r)).json() == {"name": "viewer", "role": "read", "approval_mode": approval_mode(), "homelab": True}
+    monkeypatch.setenv("ANCILLA_HOMELAB_PATH", str(tmp_path / "none.yaml"))  # homelab.yaml が無ければ画面は HomeLab を出さない
+    assert httpx.get(f"{api}/api/v1/me", headers=auth(r)).json()["homelab"] is False
     [a] = httpx.get(f"{api}/api/v1/approvals", headers=auth(r)).json()
     assert (a["run_id"], a["tool"], a["args"], a["source"]) == ("r1", "demo__write", {"x": 1}, "user")
     assert a["expires_at"] > a["created_at"]

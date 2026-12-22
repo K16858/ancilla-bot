@@ -1285,6 +1285,7 @@ function WelcomeMode({ ob, onSaved }: { ob: Onboarding; onSaved: () => void }) {
   );
 }
 
+const HOMELAB_NAV = new Set(["homelab", "hosts", "services", "incidents", "nodes"]); // homelab.yaml が無いときは出さない
 const NAV: [string, string][] = [["", "受信箱"], ["welcome", "はじめに"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"], ["settings", "設定"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
@@ -1360,7 +1361,7 @@ function Shell({ logout }: { logout: () => void }) {
       <header>
         <strong>Ancilla</strong>
         <nav aria-label="メイン">
-          {NAV.map(([k, label]) => (
+          {NAV.filter(([k]) => me?.homelab !== false || !HOMELAB_NAV.has(k)).map(([k, label]) => (
             <a key={k} href={`#/${k}`} aria-current={k === kind ? "page" : undefined}>{label}{k === "approvals" && pending > 0 ? ` (${pending})` : ""}</a>
           ))}
         </nav>

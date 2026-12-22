@@ -163,7 +163,10 @@ def make_server(
             q = dict(parse_qsl(u.query))
             if u.path == "/api/v1/me":
                 auth = self.headers.get("Authorization", "")
-                self._json(200, {"name": self._token_name, "role": tokens.verify_api_token(auth[7:].strip()), "approval_mode": approval_mode()})
+                from ancilla_bot.homelab.inventory import inventory_path
+
+                self._json(200, {"name": self._token_name, "role": tokens.verify_api_token(auth[7:].strip()), "approval_mode": approval_mode(),
+                                 "homelab": inventory_path().is_file()})  # 画面は homelab.yaml が無ければ HomeLab の項目を出さない
                 return
             if u.path == "/api/v1/stream":
                 self._stream(q)
