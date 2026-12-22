@@ -9,7 +9,8 @@ const Ctx = createContext<Ctx>({ rev: 0, now: 0, logout: () => {} });
 
 // ---- 共通部品 ----
 
-function useGet<T>(path: string) {
+// bump: 同じ path を読み直す（読み直す間も前のデータを出し続けるので、子の入力中の値が消えない）
+function useGet<T>(path: string, bump = 0) {
   const { rev, logout } = useContext(Ctx);
   const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path });
   useEffect(() => {
@@ -22,7 +23,7 @@ function useGet<T>(path: string) {
         else setState((s) => ({ path, data: s.path === path ? s.data : undefined, error: String(e.message ?? e) }));
       });
     return () => ac.abort();
-  }, [path, rev, logout]);
+  }, [path, rev, logout, bump]);
   return state.path === path ? state : { path };
 }
 
@@ -628,12 +629,11 @@ function Memories({ me }: { me?: Me }) {
   const [kind, setKind] = useState("");
   const [editing, setEditing] = useState<{ id: number; text: string }>();
   const [msg, setMsg] = useState<string>();
-  const { rev } = useContext(Ctx);
   const [bump, setBump] = useState(0);
   const params = new URLSearchParams();
   if (q.trim()) params.set("q", q.trim());
   if (kind) params.set("kind", kind);
-  const r = useGet<Memory[]>(`/memories?${params}&_=${rev}.${bump}`);
+  const r = useGet<Memory[]>(`/memories?${params}`, bump);
   const canOperate = me?.role === "operate";
   const run = async (fn: () => Promise<unknown>) => {
     try {
@@ -991,7 +991,7 @@ function ConnectionsView({ me }: { me?: Me }) {
   const [bump, setBump] = useState(0);
   const [msg, setMsg] = useState<string>();
   const [restart, setRestart] = useState(false);
-  const r = useGet<Connections>(`/connections?_=${bump}`);
+  const r = useGet<Connections>("/connections", bump);
   const canOperate = me?.role === "operate";
   const run = async (fn: () => Promise<unknown>) => {
     try {
@@ -1074,7 +1074,7 @@ function SettingsForm() {
   const [q, setQ] = useState("");
   const [err, setErr] = useState<{ name?: string | null; msg: string }>();
   const [done, setDone] = useState<{ applied: string[]; restart: string[] }>();
-  const r = useGet<Setting[]>(`/settings?_=${bump}`);
+  const r = useGet<Setting[]>("/settings", bump);
   const save = async () => {
     try {
       const res = await patch<{ applied: string[]; restart_required: string[] }>("/settings", { values: edits });
@@ -1153,8 +1153,8 @@ function Welcome({ me }: { me?: Me }) {
 
 function WelcomeForm() {
   const [bump, setBump] = useState(0);
-  const o = useGet<Onboarding>(`/onboarding?_=${bump}`);
-  const s = useGet<Setting[]>(`/settings?_=${bump}`);
+  const o = useGet<Onboarding>("/onboarding", bump);
+  const s = useGet<Setting[]>("/settings", bump);
   const [fin, setFin] = useState(false);
   if (fin) {
     return (

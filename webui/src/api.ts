@@ -9,7 +9,7 @@ export class Unauthorized extends Error {
 }
 
 export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const r = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${getToken()}` }, signal });
+  const r = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${getToken()}` }, signal, cache: "no-store" });
   if (r.status === 401) throw new Unauthorized();
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
