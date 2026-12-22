@@ -30,6 +30,8 @@ from ancilla_bot.runtime.policy import approval_mode
 SSE_POLL_SEC = 2.0
 SSE_HEARTBEAT_SEC = 15.0
 MAX_VOICE_AUDIO_BYTES = 10 * 1024 * 1024
+MAX_BODY_BYTES = 64 * 1024 * 1024  # 認証の後に読む本文の上限。画像4枚つきのチャット（base64）が入る大きさ
+DRAIN_ON_REJECT_BYTES = 64 * 1024  # 断るとき、これ以下の本文は読み捨ててから答える（読まずに閉じると RST で答えが届かないことがある）
 MAX_TTS_TEXT_CHARS = 1000
 
 _stream_cond = threading.Condition()
@@ -88,20 +90,25 @@ def make_server(
             except (BrokenPipeError, ConnectionResetError) as e:
                 logger.debug("client closed connection before response was sent: {}", e)
 
-        def _authorized(self, need: str) -> bool:
-            """Bearer トークンを検証し、足りなければ 401 / 403 を返して False。"""
+        def _auth_status(self, need: str) -> int | None:
+            """Bearer トークンを検証する（答えは返さない）。足りれば None、足りなければ 401 / 403。"""
             auth = self.headers.get("Authorization", "")
             info = tokens.verify_api_token_info(auth[7:].strip()) if auth[:7].lower() == "bearer " else None
             role = info[1] if info else None
             self._token_name = info[0] if info else ""
             self._role = role
             if role is None:
-                self._json(401, {"error": "unauthorized"})
-                return False
+                return 401
             if need == "operate" and role != "operate":
-                self._json(403, {"error": "forbidden"})
-                return False
-            return True
+                return 403
+            return None
+
+        def _authorized(self, need: str) -> bool:
+            """Bearer トークンを検証し、足りなければ 401 / 403 を返して False。"""
+            status = self._auth_status(need)
+            if status is not None:
+                self._json(status, {"error": "unauthorized" if status == 401 else "forbidden"})
+            return status is None
 
         def _gate(self, v1_path: bool, need: str) -> bool:
             return self._authorized(need)  # 従来のエンドポイントも v1 と同じ（同じマシンでもトークンが要る）
@@ -271,15 +278,27 @@ def make_server(
             except OSError:  # 切断（BrokenPipe / ConnectionReset / Abort）
                 return
 
-        def _read_raw(self) -> bytes | None:
+        def _read_body(self, need: str, limit: int | None = None, too_big: str = "本文が大きすぎます") -> bytes | None:
+            """見出しだけで認証してから本文を読む（認証の前に大きな本文を読まない）。断ったら答えを返して None。"""
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 if length < 0:
                     raise ValueError
-                return self.rfile.read(length)  # 拒否前に読み切る（RST 回避）
             except ValueError:
+                self.close_connection = True
                 self.send_error(400, "Bad Request")
                 return None
+            status = self._auth_status(need)
+            if status is None and length > (MAX_BODY_BYTES if limit is None else limit):
+                status = 413
+            if status is None:
+                return self.rfile.read(length)
+            if length <= DRAIN_ON_REJECT_BYTES:
+                self.rfile.read(length)
+            else:
+                self.close_connection = True  # 読まずに切る
+            self._json(status, {"error": {401: "unauthorized", 403: "forbidden"}.get(status, too_big)})
+            return None
 
         def _parse_json_dict(self, raw: bytes) -> dict | None:
             try:
@@ -296,12 +315,10 @@ def make_server(
             u = urlsplit(self.path)
             is_v1 = u.path.startswith("/api/v1/")
             if u.path == "/api/v1/voice/stt":
-                self._handle_voice_stt(u, is_v1)
+                self._handle_voice_stt(u)
                 return
-            raw = self._read_raw()
+            raw = self._read_body("operate")
             if raw is None:
-                return
-            if not self._gate(is_v1, "operate"):
                 return
             if u.path == "/api/v1/voice/tts":
                 self._handle_voice_tts(raw)
@@ -533,23 +550,9 @@ def make_server(
             else:
                 self._json(200, {"response": response_text})
 
-        def _handle_voice_stt(self, u, is_v1: bool) -> None:
-            try:
-                length = int(self.headers.get("Content-Length", 0))
-                if length < 0:
-                    raise ValueError
-            except ValueError:
-                self.send_error(400, "Bad Request")
-                return
-            if length > MAX_VOICE_AUDIO_BYTES:
-                if length <= 1024 * 1024:
-                    self.rfile.read(length)
-                if not self._gate(is_v1, "operate"):
-                    return
-                self._json(413, {"error": "音声データが大きすぎます"})
-                return
-            raw = self.rfile.read(length)
-            if not self._gate(is_v1, "operate"):
+        def _handle_voice_stt(self, u) -> None:
+            raw = self._read_body("operate", MAX_VOICE_AUDIO_BYTES, "音声データが大きすぎます")
+            if raw is None:
                 return
             if not raw:
                 self._json(400, {"error": "音声データが空です"})
@@ -592,10 +595,8 @@ def make_server(
         def do_PATCH(self):
             u = urlsplit(self.path)
             is_v1 = u.path.startswith("/api/v1/")
-            raw = self._read_raw()
+            raw = self._read_body("operate")
             if raw is None:
-                return
-            if not self._gate(is_v1, "operate"):
                 return
             if u.path == "/api/v1/settings":
                 data = self._parse_json_dict(raw)
@@ -647,10 +648,8 @@ def make_server(
         def do_PUT(self):
             u = urlsplit(self.path)
             is_v1 = u.path.startswith("/api/v1/")
-            raw = self._read_raw()
+            raw = self._read_body("operate")
             if raw is None:
-                return
-            if not self._gate(is_v1, "operate"):
                 return
             if u.path == "/api/v1/profile/name":
                 data = self._parse_json_dict(raw)
@@ -662,10 +661,8 @@ def make_server(
         def do_DELETE(self):
             u = urlsplit(self.path)
             is_v1 = u.path.startswith("/api/v1/")
-            raw = self._read_raw()
+            raw = self._read_body("operate")
             if raw is None:
-                return
-            if not self._gate(is_v1, "operate"):
                 return
             m = re.fullmatch(r"/api/v1/approval-(rule|permit)s/(\d+)", u.path)
             if m:

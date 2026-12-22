@@ -13,6 +13,7 @@ ancilla api token list
 - `/api/v1/...` は常に `Authorization: Bearer <token>` が必要（ループバックでも）。
 - 401: 無し・不明・失効 / 403: role 不足。`operate` は `read` を含む。
 - DB には SHA-256 hash のみ保存。
+- 本文は認証の後で読む（トークンが無い要求の本文は読まない）。本文の上限は 64 MiB（画像つきのチャットが入る大きさ。STT の音声は 10 MiB）で、超えると 413。
 - 従来のエンドポイント（`/chat` `/cancel` `/threads` `/approvals/...` `/notifications/<id>/feedback`）も、ループバックからでも常にトークンが必要（無ければ 401、`read` だと 403）。`operate` の API トークンか、Core がデータ置き場（`ancilla.db` と同じ場所）に作る `local_api_token` の中身（CLI とチャットボットが使う。初回起動で一度だけ作られ、本人だけが読める権限。WebUI のトークン一覧には出ず、失効もできない）を `Authorization: Bearer` に付ける。`/health` と `/ui/` `/companion/` はトークン不要。
   以前の版でトークン無しに `/chat` などを呼ぶスクリプトを書いていた場合は、トークンを付ける必要がある（破壊的変更）。
   転送の見出し（`X-Forwarded-For`・`Forwarded`・`X-Real-IP`・`Via` など）は、コネクタの資格情報のような「Core のマシンだけ」の操作の判定に今も使う。

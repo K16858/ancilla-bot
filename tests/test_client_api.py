@@ -195,6 +195,28 @@ def test_legacy_paths_need_a_token_even_from_loopback(api):
     assert r.json() == {"response": "echo:hi"}
 
 
+def _head_only(api: str, path: str, length: int, token: str = "") -> bytes:
+    """本文を送らずに見出しだけ送る。先に本文を読む作りなら、答えが来ずに時間切れになる。"""
+    import socket
+
+    host, port = api.removeprefix("http://").split(":")
+    with socket.create_connection((host, int(port)), timeout=5) as s:
+        auth_line = f"Authorization: Bearer {token}\r\n" if token else ""
+        s.sendall(f"POST {path} HTTP/1.1\r\nHost: x\r\n{auth_line}Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n".encode())
+        return s.recv(4096)
+
+
+def test_body_is_not_read_before_auth_and_is_capped(api, monkeypatch):
+    for path in ("/chat", "/api/v1/settings", "/api/v1/voice/stt"):
+        assert _head_only(api, path, 100 * 1024 * 1024).startswith(b"HTTP/1.0 401"), path
+    o = tokens.create_api_token("o", "operate")
+    monkeypatch.setattr(server, "MAX_BODY_BYTES", 16)
+    assert _head_only(api, "/api/v1/chat", 100 * 1024 * 1024, o).startswith(b"HTTP/1.0 413")
+    r = httpx.post(f"{api}/chat", json={"message": "hello world"}, headers=auth(o))  # 16 バイトを超える
+    assert r.status_code == 413
+    assert httpx.post(f"{api}/chat", json={"message": "hi"}, headers=auth(o)).json() == {"response": "echo:hi"}  # ちょうど 16 バイトなら読む
+
+
 def test_local_token_works_on_legacy_and_v1(api):
     t = tokens.read_local_token()
     assert t and httpx.post(f"{api}/chat", json={"message": "hi"}, headers=auth(t)).json() == {"response": "echo:hi"}
