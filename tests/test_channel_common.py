@@ -29,7 +29,7 @@ def _clean(monkeypatch):
 def _capture(monkeypatch, reply):
     sent = []
 
-    def post(url, json=None, timeout=None):
+    def post(url, json=None, headers=None, timeout=None):
         sent.append((url, json))
         return _Resp(reply(url, json))
 

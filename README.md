@@ -97,7 +97,7 @@ ancilla api token create companion --role operate  # Voice Companion Mode & time
 
 First-run setup (LLM connection test, your name, approval mode) can be done in the WebUI's 「はじめに」 page (`#/welcome`).
 
-Open `http://127.0.0.1:8765/ui/` (WebUI) or `http://127.0.0.1:8765/companion/` (Companion Mode) in your browser and sign in with the generated token. For tablet microphone access (`getUserMedia`) over LAN, serve behind an HTTPS reverse proxy (e.g. Caddy / Nginx / Tailscale Serve). Core treats a request from the same machine as local (legacy endpoints skip the token), so the proxy must add `X-Forwarded-For` (Caddy does by default; for Nginx add `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+Open `http://127.0.0.1:8765/ui/` (WebUI) or `http://127.0.0.1:8765/companion/` (Companion Mode) in your browser and sign in with the generated token. For tablet microphone access (`getUserMedia`) over LAN, serve behind an HTTPS reverse proxy (e.g. Caddy / Nginx / Tailscale Serve). Legacy endpoints (`/chat` etc.) always need a token (an `operate` API token, or the local token Core creates in the data directory for the CLI and chat bots). Core treats a request from the same machine as local for "Core machine only" actions such as connector credentials, so the proxy should still add `X-Forwarded-For` (Caddy does by default; for Nginx add `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
 
 ### HomeLab Monitoring & Self-Healing
 

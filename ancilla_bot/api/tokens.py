@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import datetime
+from pathlib import Path
 from typing import Iterator
 
 from ancilla_bot.heartbeat import db
@@ -68,6 +70,9 @@ def revoke_api_token(name: str) -> bool:
 
 def verify_api_token_info(token: str) -> tuple[str, str] | None:
     """有効なトークンなら (name, role)、そうでなければ None（定数時間比較）。"""
+    local = read_local_token()
+    if local and hmac.compare_digest(local.encode(), token.encode()):  # Core が作るローカルトークン（operate・名前は local）
+        return ("local", "operate")
     digest = _hash(token)
     found = None
     with _conn() as c:
@@ -81,6 +86,36 @@ def verify_api_token(token: str) -> str | None:
     """有効なトークンなら role、そうでなければ None。"""
     info = verify_api_token_info(token)
     return info[1] if info else None
+
+
+def local_token_path() -> Path:
+    """Core と同じマシンの CLI・チャットボット用トークンの置き場所（ancilla.db と同じ所）。DB の表には入れない。"""
+    return db.get_db_path().with_name("local_api_token")
+
+
+def read_local_token() -> str:
+    """ローカルトークンを読む。無ければ空文字。"""
+    try:
+        return local_token_path().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def ensure_local_token() -> str:
+    """ローカルトークンが無ければ作る（本人だけが読める権限で、一度だけ。再起動しても変えない）。"""
+    path = local_token_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        if t := read_local_token():
+            return t
+        path.unlink()  # 空（作った直後に落ちた）なら作り直す。放っておくと手で消すまで全員が認証されない
+        return ensure_local_token()
+    token = secrets.token_urlsafe(32)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(token)
+    return token
 
 
 def list_api_tokens() -> list[dict]:

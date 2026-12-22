@@ -109,10 +109,14 @@ def request_core_feedback(notification_id: int, value: str) -> str:
     """Discord 用: 通知への反応を Core に頼む（承認と同じく、DB に書くのは Core だけ）。"""
     import httpx
 
-    from ancilla_bot.cli.health import core_url
+    from ancilla_bot.cli.health import AUTH_FAILED_MSG, core_headers, core_url
 
     try:
-        r = httpx.post(f"{core_url()}/notifications/{int(notification_id)}/feedback", json={"value": value}, timeout=15)
+        r = httpx.post(
+            f"{core_url()}/notifications/{int(notification_id)}/feedback", json={"value": value}, headers=core_headers(), timeout=15
+        )
+        if r.status_code in (401, 403):
+            return AUTH_FAILED_MSG
         r.raise_for_status()
         return "この種類の通知は、まとめに回します。" if value == "less" else "この種類の通知を、元に戻します。"
     except httpx.ConnectError:

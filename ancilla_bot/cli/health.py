@@ -24,6 +24,17 @@ def core_url() -> str:
     return f"http://{host}:{port}"
 
 
+def core_headers() -> dict[str, str]:
+    """従来パスに付ける認証。毎回読む（ボットは別プロセスで、Core がファイルを作るのは後かもしれない）。無ければ空。"""
+    from ancilla_bot.api import tokens
+
+    t = tokens.read_local_token()
+    return {"Authorization": f"Bearer {t}"} if t else {}
+
+
+AUTH_FAILED_MSG = "Core に認証されませんでした（ローカルトークンを読めないか、Core に拒否されました）。Core と同じデータ置き場（ANCILLA_ROOT）で動かしているか確認してください。"
+
+
 def api_bind_host() -> str:
     """Core が listen するホスト。"""
     return settings.get("ANCILLA_API_BIND_HOST").strip() or "127.0.0.1"

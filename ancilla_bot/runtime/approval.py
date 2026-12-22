@@ -86,10 +86,14 @@ def request_core_approval(action: str, run_id: str, via: str) -> str:
     """Discord / Slack / CLI 用: 承認・拒否を Core に頼む（承認したツールは Core 内で動く）。ローカルでは実行しない。"""
     import httpx
 
-    from ancilla_bot.cli.health import core_url
+    from ancilla_bot.cli.health import AUTH_FAILED_MSG, core_headers, core_url
 
     try:
-        r = httpx.post(f"{core_url()}/approvals/{quote(run_id, safe='')}/{action}", json={"via": via}, timeout=90)
+        r = httpx.post(
+            f"{core_url()}/approvals/{quote(run_id, safe='')}/{action}", json={"via": via}, headers=core_headers(), timeout=90
+        )
+        if r.status_code in (401, 403):
+            return AUTH_FAILED_MSG
         r.raise_for_status()
         return str(r.json().get("message", ""))
     except httpx.ConnectError:

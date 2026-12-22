@@ -1,5 +1,7 @@
 import argparse
 import json
+import os
+import stat
 import threading
 import time
 from datetime import datetime
@@ -172,25 +174,58 @@ def test_legacy_gating(api, monkeypatch):
     assert httpx.get(f"{api}/health").status_code == 200  # ループバック
     monkeypatch.setattr(server, "_peer", lambda h: "192.168.1.9")
     assert httpx.get(f"{api}/health").json() == {"ok": True}  # 死活監視用に開放
-    assert httpx.get(f"{api}/chat").status_code == 403
-    assert httpx.post(f"{api}/chat", json={"message": "hi"}).status_code == 403
+    assert httpx.get(f"{api}/chat").status_code == 401
+    assert httpx.post(f"{api}/chat", json={"message": "hi"}).status_code == 401
     r = tokens.create_api_token("r", "read")
     o = tokens.create_api_token("o", "operate")
-    assert httpx.get(f"{api}/chat", headers=auth(r)).status_code == 403
+    assert httpx.post(f"{api}/chat", json={"message": "hi"}, headers=auth(r)).status_code == 403
     assert httpx.get(f"{api}/chat", headers=auth(o)).status_code == 404  # 認証は通る（GET /chat は無い）
     assert httpx.post(f"{api}/chat", json={"message": "hi"}, headers=auth(o)).json() == {"response": "echo:hi"}
     assert httpx.get(f"{api}/chat", headers=auth("bad")).status_code == 401
 
 
-def test_legacy_paths_behind_a_proxy_on_the_core_machine_need_a_token(api):
-    # 同じマシンの逆プロキシ越しは相手がループバックに見えるので、転送の見出しがあれば Core 上とは見なさない
-    assert httpx.post(f"{api}/chat", json={"message": "hi"}).status_code == 200
+def test_legacy_paths_need_a_token_even_from_loopback(api):
+    # 同じマシンの逆プロキシ越しは相手がループバックに見えるので、ループバックでも従来パスにトークンが要る
+    assert httpx.post(f"{api}/chat", json={"message": "hi"}).status_code == 401
     for h in ("X-Forwarded-For", "Forwarded", "X-Real-IP", "X-Forwarded-Proto", "Via"):
         r = httpx.post(f"{api}/chat", json={"message": "hi"}, headers={h: "x"})
-        assert r.status_code == 403, h
+        assert r.status_code == 401, h
     o = tokens.create_api_token("o", "operate")
     r = httpx.post(f"{api}/chat", json={"message": "hi"}, headers={**auth(o), "Via": "1.1 caddy"})
     assert r.json() == {"response": "echo:hi"}
+
+
+def test_local_token_works_on_legacy_and_v1(api):
+    t = tokens.read_local_token()
+    assert t and httpx.post(f"{api}/chat", json={"message": "hi"}, headers=auth(t)).json() == {"response": "echo:hi"}
+    assert httpx.post(f"{api}/api/v1/chat", json={"message": "hi"}, headers=auth(t)).status_code == 200
+    assert httpx.get(f"{api}/api/v1/me", headers=auth(t)).json()["name"] == "local"
+    assert httpx.post(f"{api}/chat", json={"message": "hi"}, headers=auth(t + "x")).status_code == 401
+
+
+def test_local_token_is_created_once_and_private(api):
+    t = tokens.read_local_token()
+    assert tokens.ensure_local_token() == t == tokens.ensure_local_token()
+    assert tokens.local_token_path().parent == db.get_db_path().parent
+    if os.name != "nt":
+        assert stat.S_IMODE(tokens.local_token_path().stat().st_mode) == 0o600
+    tokens.local_token_path().write_text("", encoding="utf-8")  # 作った直後に落ちて空のまま
+    assert len(tokens.ensure_local_token()) > 20 and tokens.read_local_token()
+
+
+def test_local_token_is_not_in_the_token_list(api):
+    o = tokens.create_api_token("o", "operate")
+    names = [x["name"] for x in httpx.get(f"{api}/api/v1/connections", headers=auth(o)).json()["tokens"]]
+    assert names == ["o"]
+    assert [x["name"] for x in tokens.list_api_tokens()] == ["o"]
+
+
+def test_core_headers_reads_the_token_file(api, monkeypatch):
+    from ancilla_bot.cli.health import core_headers
+
+    assert core_headers() == {"Authorization": f"Bearer {tokens.read_local_token()}"}
+    tokens.local_token_path().unlink()
+    assert core_headers() == {}
 
 
 def test_bind_guard_keeps_ws_and_mcp(monkeypatch):
@@ -676,9 +711,15 @@ def test_companion_and_webui_static_serving(api, monkeypatch, tmp_path):
     assert ui_js.status_code == 200 and "immutable" in ui_js.headers["cache-control"]
 
 
-def test_legacy_approval_path_loopback_without_token(api, tool):
+def local_auth():
+    return auth(tokens.read_local_token())
+
+
+def test_legacy_approval_path_needs_the_local_token(api, tool):
     _pending("r1")
-    out = httpx.post(f"{api}/approvals/r1/approve", json={"via": "discord"}, timeout=10)
+    assert httpx.post(f"{api}/approvals/r1/approve", json={"via": "discord"}, timeout=10).status_code == 401
+    assert tool == []
+    out = httpx.post(f"{api}/approvals/r1/approve", json={"via": "discord"}, headers=local_auth(), timeout=10)
     assert out.status_code == 200 and "resumed" in out.json()["message"]
     assert len(tool) == 1
     with db._conn() as c:
@@ -688,14 +729,14 @@ def test_legacy_approval_path_loopback_without_token(api, tool):
 @pytest.mark.parametrize("body", [{"via": "evil"}, {}, None])
 def test_legacy_approval_unknown_via_is_local(api, tool, body):
     _pending("r1")
-    assert httpx.post(f"{api}/approvals/r1/reject", json=body, timeout=10).status_code == 200
+    assert httpx.post(f"{api}/approvals/r1/reject", json=body, headers=local_auth(), timeout=10).status_code == 200
     with db._conn() as c:
         assert c.execute("SELECT resolved_by FROM pending_approvals").fetchone() == ("local",)
 
 
 def test_legacy_approval_empty_body_allowed(api, tool):
     _pending("r1")
-    assert httpx.post(f"{api}/approvals/r1/reject", timeout=10).status_code == 200
+    assert httpx.post(f"{api}/approvals/r1/reject", headers=local_auth(), timeout=10).status_code == 200
 
 
 def test_v1_approval_still_requires_token(api, tool):
@@ -714,13 +755,13 @@ def test_cancel_api_stops_only_interactive_run(api):
     url = f"http://127.0.0.1:{srv.server_address[1]}/cancel"
     reset_cancel()
     try:
-        assert httpx.post(url, json={}).json() == {"ok": True, "cancelled": False}
+        assert httpx.post(url, json={}, headers=local_auth()).json() == {"ok": True, "cancelled": False}
         rt.begin("autonomous")  # 背景の Run は止めない
-        assert httpx.post(url, json={}).json() == {"ok": True, "cancelled": False}
+        assert httpx.post(url, json={}, headers=local_auth()).json() == {"ok": True, "cancelled": False}
         assert not is_cancelled()
         rt.end()
         rt.begin("interactive")
-        assert httpx.post(url, json={}).json() == {"ok": True, "cancelled": True}
+        assert httpx.post(url, json={}, headers=local_auth()).json() == {"ok": True, "cancelled": True}
         assert is_cancelled()
         rt.end()
     finally:
@@ -763,6 +804,7 @@ def test_threads_api(api):
 def test_chat_thread_id(tmp_path, monkeypatch):
     from ancilla_bot.core.conversation import UnknownThread
 
+    monkeypatch.setenv("ANCILLA_CONVERSATION_DIR", str(tmp_path))
     seen = []
 
     def handler(m, i, **kw):
@@ -772,16 +814,17 @@ def test_chat_thread_id(tmp_path, monkeypatch):
         return "ok"
 
     srv = server.make_server("127.0.0.1", 0, handler)
+    h = local_auth()
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
         url = f"http://127.0.0.1:{srv.server_address[1]}/chat"
-        assert httpx.post(url, json={"message": "hi", "thread_id": 5}).status_code == 200
+        assert httpx.post(url, json={"message": "hi", "thread_id": 5}, headers=h).status_code == 200
         assert seen[-1]["thread_id"] == 5
-        assert httpx.post(url, json={"message": "hi"}).status_code == 200
+        assert httpx.post(url, json={"message": "hi"}, headers=h).status_code == 200
         assert "thread_id" not in seen[-1]
         for bad in ("5", True, 1.5):
-            assert httpx.post(url, json={"message": "hi", "thread_id": bad}).status_code == 400
-        r = httpx.post(url, json={"message": "hi", "thread_id": 404})
+            assert httpx.post(url, json={"message": "hi", "thread_id": bad}, headers=h).status_code == 400
+        r = httpx.post(url, json={"message": "hi", "thread_id": 404}, headers=h)
         assert r.status_code == 404 and r.json() == {"error": "thread not found"}
     finally:
         srv.shutdown()
@@ -798,8 +841,8 @@ def test_threads_external_mapping(api):
     assert b.status_code == 200 and b.json()["id"] == a.json()["id"] and b.json()["title"] == "話題"
     c = httpx.post(f"{api}/api/v1/threads", json={"title": "話題", "external": {"channel": "slack", "id": "123"}}, headers=auth(o))
     assert c.status_code == 201 and c.json()["id"] != a.json()["id"]  # channel が違えば別
-    # 従来パスはループバックなら認証なし（Discord / Slack のボット用）
-    d = httpx.post(f"{api}/threads", json={"title": "x", "external": {"channel": "slack", "id": "123"}})
+    # 従来パスはローカルトークンで通る（Discord / Slack のボット用）
+    d = httpx.post(f"{api}/threads", json={"title": "x", "external": {"channel": "slack", "id": "123"}}, headers=local_auth())
     assert d.status_code == 200 and d.json()["id"] == c.json()["id"]
     n = len(httpx.get(f"{api}/api/v1/threads", headers=auth(r)).json()["threads"])
     for bad in (

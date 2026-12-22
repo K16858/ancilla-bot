@@ -13,8 +13,9 @@ ancilla api token list
 - `/api/v1/...` は常に `Authorization: Bearer <token>` が必要（ループバックでも）。
 - 401: 無し・不明・失効 / 403: role 不足。`operate` は `read` を含む。
 - DB には SHA-256 hash のみ保存。
-- 従来のエンドポイント（`/chat` `/cancel` `/threads` `/approvals/...` など）はループバックからは認証なし（`/health` はどこからでも）。ただし転送の見出し（`X-Forwarded-For`・`Forwarded`・`X-Real-IP`・`Via` など）が付いた要求は、同じマシンの逆プロキシ越しと見なしてループバック扱いにしない。
-  ループバック外からは `operate` トークンが必要（無ければ 403）。
+- 従来のエンドポイント（`/chat` `/cancel` `/threads` `/approvals/...` `/notifications/<id>/feedback`）も、ループバックからでも常にトークンが必要（無ければ 401、`read` だと 403）。`operate` の API トークンか、Core がデータ置き場（`ancilla.db` と同じ場所）に作る `local_api_token` の中身（CLI とチャットボットが使う。初回起動で一度だけ作られ、本人だけが読める権限。WebUI のトークン一覧には出ず、失効もできない）を `Authorization: Bearer` に付ける。`/health` と `/ui/` `/companion/` はトークン不要。
+  以前の版でトークン無しに `/chat` などを呼ぶスクリプトを書いていた場合は、トークンを付ける必要がある（破壊的変更）。
+  転送の見出し（`X-Forwarded-For`・`Forwarded`・`X-Real-IP`・`Via` など）は、コネクタの資格情報のような「Core のマシンだけ」の操作の判定に今も使う。
   そのため API を `ANCILLA_API_BIND_HOST=0.0.0.0` 等で公開しても `ANCILLA_INSECURE_BIND` は不要（MCP HTTP / Node の平文 ws は従来どおり必要）。
 
 ## 参照（role: read、JSON）
@@ -51,7 +52,7 @@ ancilla api token list
 
 `POST /api/v1/chat` — `{"message": "...", "images": [...], "channel": "discord"}` → `{"response": "..."}`（409: 会話中）。`/chat` と同じ処理。`channel`（省略可）は呼び出し元の種別で `cli` / `discord` / `slack` / `webui` のどれか。それ以外・省略は `api` として扱う。`thread_id`（省略可、整数）で会話するスレッドを選ぶ。省略はメインスレッド。整数以外は 400、存在しないスレッドは 404（`{"error": "thread not found"}`）。
 
-`POST /api/v1/threads` — `{"title": "..."}` → `201` 作成した話題スレッドの JSON。題が空なら 400。`{"title": "...", "external": {"channel": "discord"|"slack", "id": "..."}}` を付けると、外部のスレッドに対応する話題スレッドを返す（何度呼んでも同じスレッド。無ければ `title` で作って対応を記録し `201`、既にあれば `200`）。`id` は 200 文字以内の文字列で、`channel` / `id` が不正なら 400。Discord / Slack のボットは、同じ処理をループバックから認証なしで使える従来パス `POST /threads` で呼ぶ（`/chat` と同じ）。
+`POST /api/v1/threads` — `{"title": "..."}` → `201` 作成した話題スレッドの JSON。題が空なら 400。`{"title": "...", "external": {"channel": "discord"|"slack", "id": "..."}}` を付けると、外部のスレッドに対応する話題スレッドを返す（何度呼んでも同じスレッド。無ければ `title` で作って対応を記録し `201`、既にあれば `200`）。`id` は 200 文字以内の文字列で、`channel` / `id` が不正なら 400。Discord / Slack のボットは、同じ処理をローカルトークンで使える従来パス `POST /threads` で呼ぶ（`/chat` と同じ）。
 
 Discord / Slack の使い分け: Discord のスレッド（`id` はスレッドの ID）と Slack のスレッド（`id` は `<チャンネル ID>:<親の ts>`）は、それぞれ 1 つの話題スレッドになる。DM とチャンネルのトップレベルの発言はメインスレッド。Slack のトップレベルの発言には、スレッドを作らずトップレベルで返す。
 

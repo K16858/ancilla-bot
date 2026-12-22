@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from ancilla_bot.api import server
+from ancilla_bot.cli.health import core_headers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.state import STATE
@@ -38,7 +39,7 @@ def test_companion_not_selectable_via_http():
     srv = server.make_server("127.0.0.1", 0, lambda m, i, channel="api": seen.append(channel) or "")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        httpx.post(f"http://127.0.0.1:{srv.server_address[1]}/chat", json={"message": "hi", "channel": "companion"})
+        httpx.post(f"http://127.0.0.1:{srv.server_address[1]}/chat", json={"message": "hi", "channel": "companion"}, headers=core_headers())
     finally:
         srv.shutdown()
     assert seen == ["api"]
@@ -55,7 +56,7 @@ def test_api_maps_channel(body, expected):
     srv = server.make_server("127.0.0.1", 0, lambda m, i, channel="api": seen.append(channel) or "")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        httpx.post(f"http://127.0.0.1:{srv.server_address[1]}/chat", json={"message": "hi", **body})
+        httpx.post(f"http://127.0.0.1:{srv.server_address[1]}/chat", json={"message": "hi", **body}, headers=core_headers())
     finally:
         srv.shutdown()
     assert seen == [expected]

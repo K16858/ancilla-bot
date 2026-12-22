@@ -368,7 +368,12 @@ def test_feedback_api(api):
     assert logs == [f"feedback id={nid} value=less", f"feedback id={nid} value=more"]
 
 
-def test_feedback_legacy_path_loopback(api):  # Discord のボタンが使う従来パス
+def test_feedback_legacy_path_needs_local_token(api):  # Discord のボタンが使う従来パス
+    from ancilla_bot.api import tokens
+
     nid = append_notification("a", source="job", category="task")
-    assert httpx.post(f"{api}/notifications/{nid}/feedback", json={"value": "less"}).status_code == 200
+    url = f"{api}/notifications/{nid}/feedback"
+    assert httpx.post(url, json={"value": "less"}).status_code == 401
+    h = {"Authorization": f"Bearer {tokens.read_local_token()}"}
+    assert httpx.post(url, json={"value": "less"}, headers=h).status_code == 200
     assert row(nid)["feedback"] == "less"

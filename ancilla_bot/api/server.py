@@ -76,6 +76,7 @@ def make_server(
     companion_handler: Callable[..., dict[str, Any]] | None = None,
     companion_end_handler: Callable[[str], bool] | None = None,
 ) -> ThreadingHTTPServer:
+    tokens.ensure_local_token()  # CLI・チャットボットが従来パスで使うトークン
     # ThreadingHTTPServer は接続ごとにスレッド（daemon）を使うので、SSE が他のリクエストを塞がない
     class ChatHandler(BaseHTTPRequestHandler):
         def _json(self, status: int, payload) -> None:
@@ -103,14 +104,7 @@ def make_server(
             return True
 
         def _gate(self, v1_path: bool, need: str) -> bool:
-            if v1_path:
-                return self._authorized(need)
-            if _from_core_machine(self):  # 従来のエンドポイントは Core のマシンからの直の要求なら認証なし
-                return True
-            if self.headers.get("Authorization"):
-                return self._authorized("operate")
-            self._json(403, {"error": "forbidden"})
-            return False
+            return self._authorized(need)  # 従来のエンドポイントも v1 と同じ（同じマシンでもトークンが要る）
 
         def _serve_static(self, resolved: tuple[int, str, bytes, str]) -> None:
             status, ctype, body, cache = resolved

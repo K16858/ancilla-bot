@@ -23,7 +23,7 @@ from ancilla_bot.utils.logging_config import init_logging
 
 
 def _run_client(args: argparse.Namespace) -> int:
-    from ancilla_bot.cli.health import check_health, display_endpoint
+    from ancilla_bot.cli.health import AUTH_FAILED_MSG, check_health, core_headers, display_endpoint
     from ancilla_bot.cli.ux import fail
 
     endpoint = display_endpoint()
@@ -56,8 +56,11 @@ def _run_client(args: argparse.Namespace) -> int:
             print("終了コマンドが入力されたため、終了します。")
             break
         try:
-            resp = httpx.post(url, json={"message": user_input, "channel": "cli"}, timeout=60.0)
+            resp = httpx.post(url, json={"message": user_input, "channel": "cli"}, headers=core_headers(), timeout=60.0)
             if resp.status_code == 409:
+                continue
+            if resp.status_code in (401, 403):
+                print(f"Ancilla: {AUTH_FAILED_MSG}")
                 continue
             resp.raise_for_status()
             data = resp.json()

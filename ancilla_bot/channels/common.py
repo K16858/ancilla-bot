@@ -1,6 +1,6 @@
 """Discord / Slack のボットが共有する部分。Core とのやり取りと、返事・通知の整形。
 
-ボットは Core の従来パス（/chat /cancel /threads）を使う。これらはループバックなら認証なしで通る。
+ボットは Core の従来パス（/chat /cancel /threads）を使う。認証は Core が作るローカルトークン（core_headers）。
 """
 
 from __future__ import annotations
@@ -28,7 +28,17 @@ def core_base() -> str:
     return core_url()
 
 
+def core_headers() -> dict[str, str]:
+    from ancilla_bot.cli.health import core_headers
+
+    return core_headers()
+
+
 def _error_text(e: Exception) -> str:
+    if isinstance(e, httpx.HTTPStatusError) and e.response.status_code in (401, 403):
+        from ancilla_bot.cli.health import AUTH_FAILED_MSG
+
+        return f"エラー: {AUTH_FAILED_MSG}"
     if isinstance(e, httpx.ConnectError):
         return "デーモンに接続できません。ancilla start で起動しているか確認してください。"
     if isinstance(e, httpx.TimeoutException):
@@ -45,7 +55,7 @@ def chat(message: str, *, channel: str, thread_id: int | None = None, images: li
     if images:
         payload["images"] = images[:4]
     try:
-        resp = httpx.post(f"{core_base()}/chat", json=payload, timeout=120.0)
+        resp = httpx.post(f"{core_base()}/chat", json=payload, headers=core_headers(), timeout=120.0)
         resp.raise_for_status()
         return resp.json().get("response") or ""
     except httpx.HTTPStatusError as e:
@@ -59,7 +69,7 @@ def chat(message: str, *, channel: str, thread_id: int | None = None, images: li
 def cancel() -> bool | None:
     """実際に止めたら True、止めるものが無ければ False、呼び出し失敗は None。"""
     try:
-        resp = httpx.post(f"{core_base()}/cancel", json={}, timeout=10.0)
+        resp = httpx.post(f"{core_base()}/cancel", json={}, headers=core_headers(), timeout=10.0)
         resp.raise_for_status()
         return bool(resp.json().get("cancelled"))
     except Exception:
@@ -75,6 +85,7 @@ def thread_for(channel: str, external_id: str, title: str | Callable[[], str]) -
             resp = httpx.post(
                 f"{core_base()}/threads",
                 json={"title": name, "external": {"channel": channel, "id": external_id}},
+                headers=core_headers(),
                 timeout=15.0,
             )
             resp.raise_for_status()
