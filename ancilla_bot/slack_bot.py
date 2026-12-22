@@ -55,7 +55,7 @@ def _download_images(files: list[dict[str, Any]], bot_token: str) -> list[str]:
     with httpx.Client(timeout=30.0) as client:
         for f in files:
             mimetype = f.get("mimetype", "")
-            if not mimetype.startswith("image/"):
+            if not mimetype.startswith("image/") or int(f.get("size") or 0) > common.MAX_IMAGE_BYTES:
                 continue
             url = f.get("url_private_download") or f.get("url_private", "")
             if not url:
@@ -63,7 +63,8 @@ def _download_images(files: list[dict[str, Any]], bot_token: str) -> list[str]:
             try:
                 r = client.get(url, headers=headers)
                 r.raise_for_status()
-                out.append(base64.b64encode(r.content).decode("ascii"))
+                if len(r.content) <= common.MAX_IMAGE_BYTES:
+                    out.append(base64.b64encode(r.content).decode("ascii"))
             except Exception:
                 continue
             if len(out) >= 4:

@@ -14,6 +14,8 @@ import httpx
 from ancilla_bot import settings
 
 PENDING_FILE = "pending.jsonl"
+# 1枚の画像の上限。4枚を base64 にしても Core の本文の上限（64 MiB）に収まる大きさ
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
 _SOURCE_PREFIX = {"system": "[システム] ", "report": "[報告] ", "email": "[メール] "}
 _thread_cache: dict[tuple[str, str], int] = {}
 

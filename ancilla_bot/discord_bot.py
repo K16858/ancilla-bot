@@ -129,12 +129,13 @@ async def _download_images(attachments: list[discord.Attachment]) -> list[str]:
     out: list[str] = []
     async with httpx.AsyncClient(timeout=30.0) as client:
         for att in attachments:
-            if not att.content_type or not att.content_type.startswith("image/"):
+            if not att.content_type or not att.content_type.startswith("image/") or att.size > common.MAX_IMAGE_BYTES:
                 continue
             try:
                 r = await client.get(att.url)
                 r.raise_for_status()
-                out.append(base64.b64encode(r.content).decode("ascii"))
+                if len(r.content) <= common.MAX_IMAGE_BYTES:
+                    out.append(base64.b64encode(r.content).decode("ascii"))
             except Exception:
                 continue
     return out[:4]
