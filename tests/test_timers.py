@@ -209,6 +209,37 @@ def test_process_due_timers_fires_once_and_notifies(monkeypatch):
     assert [x["id"] for x in fired2] == [t2["id"]]
 
 
+def test_firing_timer_auto_stops_after_10_minutes(monkeypatch):
+    t0 = datetime(2026, 11, 24, 14, 0, 0, tzinfo=JST)
+    monkeypatch.setattr(timers, "_now", lambda: t0)
+    old = timers.create_timer(10, label="古い")
+    manual = timers.create_timer(10, label="手動")
+    timers.process_due_timers(now=t0 + timedelta(seconds=10))
+    timers.stop_timer(manual["id"])
+    new_t0 = t0 + timedelta(seconds=300)
+    monkeypatch.setattr(timers, "_now", lambda: new_t0)
+    recent = timers.create_timer(5, label="新しい")
+    timers.process_due_timers(now=new_t0 + timedelta(seconds=5))
+
+    pending = Path(os.environ["ANCILLA_NOTIFICATIONS_DIR"]) / "pending.jsonl"
+    count = lambda: len(pending.read_text(encoding="utf-8").splitlines())
+    before = count()
+
+    # 古いほうが鳴り始めて 10 分未満なら鳴り続ける
+    timers.process_due_timers(now=t0 + timedelta(seconds=609))
+    assert timers.get_timer(old["id"])["status"] == "firing"
+    assert count() == before
+
+    # 10 分経ったので止まり、通知は 1 回だけ。手動で止めたものは通知しない
+    timers.process_due_timers(now=t0 + timedelta(seconds=610))
+    timers.process_due_timers(now=t0 + timedelta(seconds=700))
+    assert timers.get_timer(old["id"])["status"] == "stopped"
+    assert timers.get_timer(recent["id"])["status"] == "firing"
+    assert count() == before + 1
+    last = json.loads(pending.read_text(encoding="utf-8").splitlines()[-1])
+    assert "古い" in last["message"] and "10分" in last["message"]
+
+
 def test_next_due_delay_sec(monkeypatch):
     t0 = datetime(2026, 11, 24, 14, 0, 0, tzinfo=JST)
     monkeypatch.setattr(timers, "_now", lambda: t0)

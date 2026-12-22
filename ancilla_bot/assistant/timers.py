@@ -19,6 +19,8 @@ from ancilla_bot.notifications import append_notification
 MAX_DURATION_SEC = 86400 * 7
 ACTIVE_STATUSES = ("running", "firing")
 FINISHED_STATUSES = ("stopped", "cancelled")
+# 鳴り始めてからこの秒数たっても誰も止めなければ自動で止める（スマホのアラームと同じ）
+FIRING_AUTO_STOP_SEC = 600
 
 _SCHEMA_TIMERS = """
 CREATE TABLE IF NOT EXISTS timers (
@@ -393,7 +395,37 @@ def process_due_timers(*, now: datetime | None = None) -> list[dict[str, Any]]:
         except Exception as exc:
             logger.warning("timer notify failed ({}): {}", item["id"], exc)
 
+    _auto_stop_stale_firing(ref)
     return fired_items
+
+
+def _auto_stop_stale_firing(ref: datetime) -> None:
+    """鳴り続けて FIRING_AUTO_STOP_SEC 経ったタイマーを stop_timer と同じ状態にして通知する。"""
+    stopped: list[dict[str, Any]] = []
+    with _conn() as c:
+        rows = c.execute("SELECT id, fired_at FROM timers WHERE status='firing'").fetchall()
+        for r in rows:
+            if not r["fired_at"] or (ref - _parse_dt(str(r["fired_at"]))).total_seconds() < FIRING_AUTO_STOP_SEC:
+                continue
+            cur = c.execute(
+                "UPDATE timers SET status='stopped', stopped_at=? WHERE id=? AND status='firing'",
+                (_iso(ref.replace(microsecond=0)), int(r["id"])),
+            )
+            if cur.rowcount == 1:
+                stopped.append(_row_to_dict(c.execute("SELECT * FROM timers WHERE id=?", (r["id"],)).fetchone(), now=ref))
+    for item in stopped:
+        _emit("changed", item)
+        name = item["label"] or item["id"]
+        try:
+            append_notification(
+                message=f"タイマー「{name}」は10分鳴り続けたので止めました",
+                source="system",
+                level="info",
+                title=item["id"],
+                category="timer",
+            )
+        except Exception as exc:
+            logger.warning("timer notify failed ({}): {}", item["id"], exc)
 
 
 def next_due_delay_sec(*, now: datetime | None = None) -> float | None:
