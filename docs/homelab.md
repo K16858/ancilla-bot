@@ -26,7 +26,7 @@ ancilla homelab check                       # 検証のみ。壊れていても 
 
 ### 2. homelab.yaml
 
-見本は [`homelab.yaml.example`](../homelab.yaml.example)。`homelab.yaml` が無いあいだ、Core は Node の受け口（8768）も死活の監視も起動しない。作った後に Core を再起動すると始まる（`ancilla restart core`）。
+見本は [`homelab.yaml.example`](../homelab.yaml.example)。`homelab.yaml` が無いあいだ、Core は Node の受け口（8768）も死活の監視も起動しない。作ると、動いている Core が 10 秒ほどのうちに見つけて始める（再起動は要らない）。
 
 要点:
 

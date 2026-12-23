@@ -130,7 +130,7 @@ def test_node_code_command(monkeypatch, capsys):
     assert len(out.strip().splitlines()) == 1
     assert out.startswith("ancilla install node --core ws://192.0.2.5:8768 --host-id host1 --code ")
     code = out.split("--code ")[1].strip()
-    assert len(code) == 9 and "10 分" in err and "再起動" in err
+    assert len(code) == 9 and "10 分" in err and "再起動" not in err  # Core は homelab.yaml ができたら自分で始める
     assert tokens.redeem_node_code(code, "host1")
     audit = " ".join(r[0] for r in db._conn().execute("SELECT args_summary FROM audit_log").fetchall())
     assert "code issued host=host1" in audit and code not in audit

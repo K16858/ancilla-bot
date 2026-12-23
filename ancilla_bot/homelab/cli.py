@@ -71,7 +71,6 @@ def cmd_homelab(args: argparse.Namespace) -> int:
             print(f"ancilla install node --core {url} --host-id {h.id} --code {code}")
             print(f"(Node の機械で実行します。コードは 1 回だけ・{tokens.CODE_TTL_SEC // 60} 分間有効。"
                   "--allow-restart / --allow-logs を後ろに足せます)", file=sys.stderr)
-            print("(homelab.yaml を作ったあとに Core を再起動していないと、Node 用の待ち受けが始まっていません)", file=sys.stderr)
             if note:
                 print(f"(注意: {note})", file=sys.stderr)
         elif action == "node-revoke":
