@@ -42,7 +42,7 @@ PRESETS: dict[str, tuple[str, str, str]] = {  # 名前 -> (IMAP, SMTP, 受け取
     # （https://docs.fortinet.com/document/fortimail/6.4.0/cookbook/697073/testing-email-signing-and-verification ）
     "gmail": ("imap.gmail.com:993", "smtp.gmail.com:465", "mx.google.com"),
     # https://support.microsoft.com/en-us/office/pop-imap-and-smtp-settings-for-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040
-    # authserv-id: Outlook.com は名前を書かない（https://learn.microsoft.com/en-us/answers/questions/4635330/ ）ので、メールの依頼は受けられない
+    # authserv-id: Outlook.com は名前を書かないという報告がある（https://learn.microsoft.com/en-us/answers/questions/4635330/ 、確かめていない）ので空
     "outlook": ("outlook.office365.com:993", "smtp-mail.outlook.com:587", ""),
     # https://support.apple.com/en-us/102525 （authserv-id は確かめられていない。受け取ったメールのヘッダで確かめて設定する）
     "icloud": ("imap.mail.me.com:993", "smtp.mail.me.com:587", ""),

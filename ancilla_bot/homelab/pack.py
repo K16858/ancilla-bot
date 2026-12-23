@@ -196,6 +196,19 @@ def _start_services(runtime: Any, stop: threading.Event) -> list[threading.Threa
     def wait() -> None:
         while not stop.wait(_WAIT_SEC):
             if _events_available():
+                from ancilla_bot.cli.health import check_bind_hosts
+
+                try:  # 起動のときと同じ確かめ（ループバック外の平文の待ち受けは ANCILLA_INSECURE_BIND が要る）
+                    check_bind_hosts(_bind_hosts())
+                except SystemExit as e:
+                    logger.error("homelab: Node の受け口を始めません: {}", e)
+                    try:
+                        from ancilla_bot.notifications import append_notification
+
+                        append_notification(f"Node の受け口を始めませんでした: {e}", source="homelab", level="warning", category="system")
+                    except Exception:
+                        pass
+                    return
                 logger.info("homelab: homelab.yaml ができたので、Node の受け口と監視を始めます")
                 _start_now()
                 return

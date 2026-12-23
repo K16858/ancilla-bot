@@ -27,7 +27,42 @@ MAX_PER_ROUND = 20
 MAX_BODY = 4000
 MIN_POLL = 30
 MAX_BACKOFF = 900  # 失敗が続いたときの待ちの上限（15 分）
-_AUTH_OK = tuple(re.compile(rf"(?<![\w-]){k}=pass\b", re.I) for k in ("dkim", "spf", "dmarc"))
+_METHOD = re.compile(r"(dkim|spf|dmarc)(?:/\d+)?=([a-z]+)", re.I)  # 各結果の頭の method[/version]=result
+
+
+def _strip_cfws(s: str) -> str:
+    """コメント（入れ子あり）と引用符の文字列を消す。送り手が書ける文字（MAIL FROM の local part など）はここに入る。"""
+    out, depth, quoted, esc = [], 0, False, False
+    for ch in s:
+        if esc:
+            esc = False
+        elif ch == "\\" and (quoted or depth):
+            esc = True
+        elif quoted:
+            quoted = ch != '"'
+        elif ch == "(":
+            depth += 1
+        elif depth:
+            depth -= ch == ")"
+        elif ch == '"':
+            quoted = True
+            out.append('""')
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _results(top: str) -> tuple[str, dict[str, set[str]]]:
+    """(authserv-id, {method: {result}})。RFC 8601 の形どおり、; で区切った各部分の頭の method=result だけを読む
+    （smtp.mailfrom=dmarc=pass@… のような、値の中の文字は数えない）。"""
+    parts = _strip_cfws(top).split(";")
+    head = parts[0].split()
+    found: dict[str, set[str]] = {}
+    for part in parts[1:]:
+        tok = part.split()
+        if tok and (m := _METHOD.fullmatch(tok[0])):
+            found.setdefault(m.group(1).lower(), set()).add(m.group(2).lower())
+    return (head[0].lower() if head else ""), found
 
 
 def poll_sec() -> int:
@@ -55,8 +90,9 @@ def _authenticated(msg) -> bool:
         top = " ".join(str(hdrs[0]).split()) if hdrs else ""
     except Exception:  # 壊れたヘッダ
         return False
-    head = top.split(";", 1)[0].split()  # authserv-id [version]
-    return bool(head) and head[0].lower() == pinned and all(p.search(top) for p in _AUTH_OK)
+    aid, found = _results(top)
+    # dkim は署名ごとに結果が出るので、1 つ pass があればよい（送り手が別の署名を足せても、揃うかは dmarc が見る）
+    return aid == pinned and all("pass" in found.get(k, ()) for k in ("dkim", "spf")) and found.get("dmarc") == {"pass"}
 
 
 def _auto_reply(msg) -> bool:

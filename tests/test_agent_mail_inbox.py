@@ -255,6 +255,37 @@ def test_forged_header_that_is_the_only_one_gives_no_job(box):
     assert _jobs() == [] and [n[1] for n in box] == ["warning", "warning"]
 
 
+@pytest.mark.parametrize("auth", [
+    # 送り手が決められる MAIL FROM の local part に「dmarc=pass」を入れても数えない（値の中・コメントの中）
+    "mx.example.org; dkim=pass header.d=evil.example; spf=pass (domain of dmarc=pass@evil.example designates 192.0.2.1) "
+    "smtp.mailfrom=dmarc=pass@evil.example; dmarc=fail header.from=example.org",
+    "mx.example.org; dkim=pass header.d=evil.example; spf=pass smtp.mailfrom=dmarc=pass@evil.example",  # dmarc の結果が無い
+    'mx.example.org; dkim=pass header.d=example.org; spf=pass smtp.mailfrom="x; dmarc=pass"@evil.example',  # 引用符の中の ;
+    "mx.example.org; dkim=pass; spf=pass (a (nested; dmarc=pass) comment); dmarc=none",
+    "mx.example.org; dkim=pass; spf=pass; dmarc=pass; dmarc=fail",  # 食い違う dmarc
+])
+def test_pass_words_inside_values_or_comments_do_not_count(box, auth):
+    FakeIMAP.messages["1"] = _mail(auth=(auth,))
+    inbox.poll_once()
+    assert _jobs() == []
+
+
+def test_real_style_header_with_comments_passes(box):
+    auth = ("mx.example.org; dkim=pass header.i=@example.org header.s=s1 header.b=AbC; "
+            "spf=pass (example: domain of owner@example.org designates 192.0.2.1 as permitted sender) smtp.mailfrom=owner@example.org; "
+            "dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=example.org")
+    FakeIMAP.messages["1"] = _mail(auth=(auth,))
+    inbox.poll_once()
+    assert len(_jobs()) == 1
+
+
+def test_stranger_notice_is_stored_as_digest():
+    inbox._notify("Ancilla 宛てにメールが届きました: eve@example.net・やあ", "info", "Ancilla 宛てのメール", category="mail-inbox")
+    with closing(db._conn()) as c:
+        rows = c.execute("SELECT category, delivery FROM notification_events WHERE source = 'email'").fetchall()
+    assert rows == [("mail-inbox", "digest")]
+
+
 def test_unset_authserv_id_never_makes_a_job(box, monkeypatch):
     monkeypatch.setenv("ANCILLA_AGENT_MAIL_AUTHSERV_ID", "")
     FakeIMAP.messages["1"] = _mail()
