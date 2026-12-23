@@ -243,6 +243,18 @@ _MORNING_BRIEF_V2 = (
     "期限を過ぎたものは、過ぎていると書く。最後に、見出しと箇条書きで、全体を10行くらいにまとめて答える。"
     "何も無い項目は書かない。どれも無ければ「今日の予定や気になる点はありません」と一言で答える。"
 )
+_MORNING_BRIEF_V3 = (
+    "利用者への朝のまとめを作る。次の順に、使えるツールを1回ずつ呼んで確かめる。\n"
+    "1. manage_state で reminders を select する（今日までが期限で、completed が 0 のもの）。\n"
+    "2. manage_state で user_tasks を select する（completed が 0 の行。kind=job は頼まれた仕事で status と progress も添え、"
+    "kind=todo はユーザー自身のToDo）。\n"
+    "3. timer_list で、動いているタイマーを見る。\n"
+    "4. calendar_events がツールの一覧にあるときだけ、今日の予定を見る（時刻順に、時刻とタイトルを短く書く）。\n"
+    "5. homelab_list_incidents がツールの一覧にあるときだけ、未解決の Incident を見る。未解決のものがあるときだけ書く。\n"
+    "6. notification_digest で、まとめに回した通知を受け取る。あるときだけ、1件ずつ短く書く。\n"
+    "期限を過ぎたものは、過ぎていると書く。最後に、見出しと箇条書きで、全体を10行くらいにまとめて答える。"
+    "何も無い項目は書かない。どれも無ければ「今日の予定や気になる点はありません」と一言で答える。"
+)
 
 
 def _v15_morning_brief_prompt(conn: sqlite3.Connection) -> None:
@@ -268,6 +280,13 @@ def _v17_vault_items(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v18_morning_brief_mail(conn: sqlite3.Connection) -> None:
+    """朝のまとめにメールの項目を足す（文を変えていないルーチンだけ）。"""
+    from ancilla_bot.autonomy.routines import TEMPLATES
+
+    conn.execute("UPDATE routines SET prompt = ? WHERE prompt = ?", (TEMPLATES["morning-brief"]["prompt"], _MORNING_BRIEF_V3))
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -285,6 +304,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v15_morning_brief_prompt,
     _v16_job_result,
     _v17_vault_items,
+    _v18_morning_brief_mail,
 ]
 BASELINE = 1
 

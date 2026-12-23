@@ -15,7 +15,7 @@ from typing import Any
 from dotenv import dotenv_values
 from loguru import logger
 
-GROUPS = ("llm", "agent", "tools", "paths", "server", "channels", "voice", "homelab", "plugins", "logging")
+GROUPS = ("llm", "agent", "tools", "paths", "server", "channels", "voice", "mail", "homelab", "plugins", "logging")
 
 
 @dataclass(frozen=True)
@@ -79,6 +79,10 @@ SETTINGS: tuple[Setting, ...] = (
     _s("SEARXNG_TIMEOUT", float, 10.0, "tools", "SearXNG 検索のタイムアウト（秒）", "live"),
     _s("ANCILLA_NOTES_DIR", str, "", "tools", "ノート（Obsidian の vault）のフォルダ。空なら notes ツールは使わない。検索・読み取り・追記だけ行う", "live"),
     _s("ANCILLA_CALENDAR_URLS", str, "", "tools", "カレンダーの秘密の共有 URL（iCal / ICS 形式）。複数はスペースか改行で区切る。webcal:// も可。空なら calendar ツールは使わない。読むだけ", "secret", "live"),
+    # mail
+    _s("ANCILLA_MAIL_HOST", str, "", "mail", "メールの IMAP サーバー（例: imap.example.com、ポートを変えるときは imap.example.com:993）。TLS（993）だけ。空ならメールのツールは使わない。パスワードは `ancilla vault set mail-imap --for imap://host:993` で保管庫に入れる", "live"),
+    _s("ANCILLA_MAIL_USER", str, "", "mail", "IMAP のログイン名（多くは自分のメールアドレス）", "live"),
+    _s("ANCILLA_MAIL_DRAFTS", bool, False, "mail", "返信などの下書きを Drafts フォルダに置くツール（mail_draft）を使う。送りはしない", "live"),
     _s("HA_URL", str, "", "tools", "Home Assistant の URL（例: http://homeassistant.local:8123）。空なら ha ツールは使わない", "live"),
     _s("HA_TOKEN", str, "", "tools", "Home Assistant の長期アクセストークン（プロフィール画面で作る）", "secret", "live"),
     _s("HA_EVENT_ENTITIES", str, "", "tools", "状態の変化をルーチンの引き金にする機器。entity_id か binary_sensor.*_door のような * 付きの指定を、スペースかカンマで区切る。空なら引き金にしない。常駐の受信は起動時に決まるので、空から設定したときは再起動が要る（接続先やトークンの変更は再接続で反映）", "live"),

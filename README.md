@@ -113,6 +113,10 @@ Set `ANCILLA_NOTES_DIR` to your vault folder (WebUI settings, or `ancilla setup 
 
 Set `ANCILLA_CALENDAR_URLS` to your calendar's secret iCalendar address (WebUI settings, or `ancilla setup set ANCILLA_CALENDAR_URLS=<url>`) and today's events show up in the morning brief (`calendar_events`). Most calendars (Google, iCloud, Outlook, Nextcloud, ...) offer a "secret address in iCal format" / ICS subscription link; separate several with spaces, `webcal://` is accepted. The URL contains a secret token, so Ancilla stores it as a secret and never prints it. Events are only read, never changed. Leave it empty to turn the feature off.
 
+### Mail (read-only, drafts only)
+
+Set `ANCILLA_MAIL_HOST` and `ANCILLA_MAIL_USER` (WebUI settings, or `ancilla setup set ANCILLA_MAIL_HOST=imap.example.com`) and put the password in the vault with `ancilla vault set mail-imap --for imap://imap.example.com:993`. Ancilla can then list and read your inbox (`mail_list` / `mail_read`; mail is not marked as read), and with `ANCILLA_MAIL_DRAFTS` on it can save reply drafts in your Drafts folder (`mail_draft`). It never sends mail, and messages with one-time codes or password-reset links are never shown to the model (you only get a notification). TLS only. See [`docs/mail.md`](docs/mail.md).
+
 ### Home Assistant (smart home)
 
 In Home Assistant, open your profile and create a long-lived access token. Set `HA_URL` (e.g. `http://homeassistant.local:8123`) and `HA_TOKEN` in the WebUI settings (or `ancilla setup set HA_URL=<url>`, `ancilla setup set HA_TOKEN=<token>`). Ancilla can then read device states (`ha_states`) and control devices (`ha_call_service`, e.g. `light.turn_on`). Reading is free; control follows your approval mode (in the default `standard` mode it asks first in conversations). The token is stored as a secret and never printed.
@@ -208,4 +212,4 @@ cd ../companion && npm ci && npm run build
 - [`docs/routines.md`](docs/routines.md) — Routines and the morning brief _(Japanese)_
 - [`docs/models.md`](docs/models.md) — Reference model, tool-calling requirement, and measuring a model on your machine _(Japanese)_
 - [`docs/client_api.md`](docs/client_api.md) — Client HTTP/SSE API (`/api/v1`) and WebUI reference _(Japanese)_
-- [`docs/packs.md`](docs/packs.md) — Packs (HomeLab, notes, calendar, Home Assistant) and how to add one _(Japanese)_
+- [`docs/packs.md`](docs/packs.md) — Packs (HomeLab, notes, calendar, mail, Home Assistant) and how to add one _(Japanese)_

@@ -7,6 +7,8 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 2つ目は notes（`ancilla_bot/notes/pack.py`。`register_tools` と `tool_available` だけ使う最小の例）。
 3つ目は calendar（`ancilla_bot/calendar/pack.py`。ICS の共有 URL から予定を読む `calendar_events`。`ANCILLA_CALENDAR_URLS` が空なら隠れる）。
 
+メールは mail（`ancilla_bot/mail/pack.py`。IMAP の受信箱を読む `mail_list` / `mail_read` と、下書きを置く `mail_draft`。`ANCILLA_MAIL_HOST`・`ANCILLA_MAIL_USER`・保管庫の `mail-imap` がそろうまで隠れる）。
+
 4つ目は homeassistant（`ancilla_bot/homeassistant/pack.py`。`ha_states` / `ha_call_service` と、WebSocket の `state_changed` をイベント `homeassistant.state_changed` にする `start_services`。`HA_URL` と `HA_TOKEN` が空なら隠れる）。
 
 最初の Pack は HomeLab（`ancilla_bot/homelab/pack.py` の `PACK`）。Node エージェント（`ancilla_bot/node/`）は HomeLab の一部なので、`ancilla_bot.homelab` を直接使ってよい。
