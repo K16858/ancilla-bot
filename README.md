@@ -124,7 +124,23 @@ To use state changes as routine triggers, list the entities in `HA_EVENT_ENTITIE
 - **As an MCP Client**: Add connectors from the WebUI's 接続 page (read-only or read-write; credentials and stdio connectors only from the Core machine), or ask in chat (`connector_propose`, approval required). They load live without a restart. You can also copy `.mcp.json.example` to `mcp.json` (or set `ANCILLA_MCP_CONFIG`) to attach external stdio or Streamable HTTP MCP servers, or the bundled read-only plugins:
   - `ancilla plugin prometheus`
   - `ancilla plugin wazuh`
-- **As an MCP Server**: Ancilla exposes `ask_ancilla` over stdio (`ancilla mcp`) and Streamable HTTP (`http://127.0.0.1:8767/mcp`) while Core is running.
+- **As an MCP Server (task board)**: other agents on the same machine (Claude Code, Claude Desktop, ...) can ask Ancilla for work and pick up the results later. Create a token for each agent, then register `ancilla mcp` in the MCP client:
+
+  ```bash
+  ancilla api token create claude-code --role agent   # shown once; the token name is the agent's name
+  ```
+
+  ```json
+  {
+    "mcpServers": {
+      "ancilla": { "command": "ancilla", "args": ["mcp"], "env": { "ANCILLA_TOKEN": "<the token>" } }
+    }
+  }
+  ```
+
+  Tools: `job_create`, `job_list`, `job_get`, `job_cancel` (jobs run in the background; fetch the result later with `job_get`) and `thread_post`, `thread_read` (a private chat thread per agent). Core must be running. Streamable HTTP (`http://127.0.0.1:8767/mcp`) works too: send the token as `Authorization: Bearer <token>`.
+  **Breaking change:** `ask_ancilla` is gone (it ran the agent loop inside the MCP process with no authentication). Use `job_create` or `thread_post`.
+  An agent token works only for `/api/v1/agent/` and sees only its own jobs and thread. Its requests run as a separate principal: Ancilla does not give them your main conversation, USER.md or memory recall, and lets them use only the job tools, workspace files (subfolders only, not the top-level files), web search and page fetching, and skills; every other tool (memory, notes, calendar, notifications, routines, connectors, host commands, external writes, and any tool added later) is denied. They are treated as having read external content. Anything the agent can read in the workspace subdirectories (not the top-level files) is available to it. Approvals cannot be granted by an agent token.
 
 ### Additional CLI Commands
 

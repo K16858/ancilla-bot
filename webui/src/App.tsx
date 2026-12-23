@@ -719,7 +719,7 @@ function Inbox({ me, onChanged }: { me?: Me; onChanged: () => void }) {
   const agentBadge = <span className="badge">{AGENT_LABEL}</span>;
   const jobCard = (j: Job, waiting: boolean) => (
     <li key={j.id} className="card">
-      <strong>#{j.id}</strong> {j.content} {j.owner === "agent" && agentBadge}{" "}
+      <strong>#{j.id}</strong> {j.content} {j.owner === "agent" && agentBadge}{j.owner.startsWith("agent:") && <span className="badge">{j.owner.slice(6)} から</span>}{" "}
       <span className="dim">予定 <Time at={ts(j.scheduled_at)} /></span>
       {j.progress && <pre className="wrap">{waiting ? tail(j.progress) : j.progress}</pre>}
       {waiting && canOperate && (

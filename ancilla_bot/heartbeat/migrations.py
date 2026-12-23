@@ -254,6 +254,11 @@ def _v15_morning_brief_prompt(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE routines SET prompt = ? WHERE prompt = ?", (new, old))
 
 
+def _v16_job_result(conn: sqlite3.Connection) -> None:
+    """job の最終の答え（外のエージェントが job_get で受け取る。利用者には従来どおり通知で届く）。"""
+    conn.execute("ALTER TABLE user_tasks ADD COLUMN result TEXT NOT NULL DEFAULT ''")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -269,6 +274,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v13_routine_steps,
     _v14_channel_threads,
     _v15_morning_brief_prompt,
+    _v16_job_result,
 ]
 BASELINE = 1
 

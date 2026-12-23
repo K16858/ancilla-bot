@@ -13,7 +13,7 @@ from ancilla_bot.core.agent_loop import SUSPENDED_REPLY, run_agent_loop_with_too
 from ancilla_bot.core import events
 from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.resume_prompt import step_line
-from ancilla_bot.core.run_context import run_task_id
+from ancilla_bot.core.run_context import run_agent, run_task_id
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import db
 from ancilla_bot.memory.conversation_store import load_active_history
@@ -40,6 +40,11 @@ def _build_message(job: dict) -> str:
             parts.append(f"progress: {job['progress']}")
         if artifacts:
             parts.append("artifacts: " + ", ".join(artifacts))
+    if str(job.get("owner") or "").startswith("agent:"):
+        parts.append(
+            "これは別のエージェントからの依頼で、利用者には質問できない（waiting_input にしない）。"
+            "不明な点は仮定を書いて進める。ワークスペース直下のファイルは使えないので、成果物は agent/ 以下に置く。"
+        )
     steps = db.list_task_run_steps(job["id"])  # 中断・落ちた Run を含む全 Run の記録を1か所にまとめて渡す
     if steps:
         omitted = max(0, len(steps) - JOB_MAX_TOOL_TURNS)
@@ -65,6 +70,8 @@ def settle_job(task_id: int, response: str) -> None:
         return
     response = (response or "").strip()
     head = job["content"][:80]
+    if job["status"] in ("completed", "failed"):
+        db.set_job_result(task_id, response)
     if job["status"] == "completed":
         arts = ", ".join(json.loads(job.get("artifacts") or "[]"))
         _notify(response or job["progress"] or "完了しました", "info", head + (f"\n成果物: {arts}" if arts else ""), head)
@@ -93,21 +100,27 @@ def run_next_job(runtime: AgentRuntime, now: datetime | None = None) -> bool:
         if not db.start_job(job["id"]):  # 手元で取り消されたなど。取り損ねた
             return False
         token = run_task_id.set(job["id"])
+        agent = str(job.get("owner") or "")[6:] if str(job.get("owner") or "").startswith("agent:") else ""
+        agent_token = run_agent.set(agent)  # 外のエージェントの依頼: 会話の履歴も記憶も渡さず、外のものを読んだ扱いで走らせる
         response = ""
         try:
-            history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
+            if agent:
+                history = []
+            else:
+                history = STATE.shared_history if STATE.shared_history is not None else load_active_history()
             response, _emotion = run_agent_loop_with_tools(
                 _build_message(job),
                 history,
                 on_turn=None,
                 source="job",
                 max_turns=JOB_MAX_TOOL_TURNS,
-                read_external=db.task_read_external(job["id"]),  # 前の Run の記録に外で読んだ内容が入る
+                read_external=bool(agent) or db.task_read_external(job["id"]),  # 前の Run の記録に外で読んだ内容が入る
             )
         except Exception as e:
             logger.warning("job {} failed: {}", job["id"], e)
             response = f"内部エラー: {e}"
         finally:
+            run_agent.reset(agent_token)
             run_task_id.reset(token)
             settle_job(job["id"], response)
         return True

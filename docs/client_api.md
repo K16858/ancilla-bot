@@ -10,9 +10,9 @@ ancilla api token revoke webui
 ancilla api token list
 ```
 
-- トークンの代わりにワンタイムコードでサインインできる（長いトークンを打てない端末向け）。`ancilla api code --role read|operate [--name 名前]` か、Core のマシンの WebUI の接続ページで出す（`XXXX-XXXX`、10 分・1 回だけ）。ログイン画面に入れると `POST /api/v1/login` でトークンに換わる。同名の有効なトークンがあるときはコードを出せない（他の端末のトークンを作り直さない）。
+- トークンの代わりにワンタイムコードでサインインできる（長いトークンを打てない端末向け）。`ancilla api code --role read|operate|agent [--name 名前]` か、Core のマシンの WebUI の接続ページで出す（`XXXX-XXXX`、10 分・1 回だけ）。ログイン画面に入れると `POST /api/v1/login` でトークンに換わる。同名の有効なトークンがあるときはコードを出せない（他の端末のトークンを作り直さない）。
 - `/api/v1/...` は常に `Authorization: Bearer <token>` が必要（ループバックでも）。
-- 401: 無し・不明・失効 / 403: role 不足。`operate` は `read` を含む。
+- 401: 無し・不明・失効 / 403: role 不足。`operate` は `read` を含む。`agent` は別枠で、`/api/v1/agent/` だけに使える（ほかはすべて 403。逆に read / operate のトークンは `/api/v1/agent/` に入れない）。
 - DB には SHA-256 hash のみ保存。
 - 本文は認証の後で読む（トークンが無い要求の本文は読まない）。本文の上限は 64 MiB（画像つきのチャットが入る大きさ。STT の音声は 10 MiB）で、超えると 413。
 - 従来のエンドポイント（`/chat` `/cancel` `/threads` `/approvals/...` `/notifications/<id>/feedback`）も、ループバックからでも常にトークンが必要（無ければ 401、`read` だと 403）。`operate` の API トークンか、Core がデータ置き場（`ancilla.db` と同じ場所）に作る `local_api_token` の中身（CLI とチャットボットが使う。初回起動で一度だけ作られ、本人だけが読める権限。WebUI のトークン一覧には出ず、失効もできない）を `Authorization: Bearer` に付ける。`/health` と `/ui/` `/companion/` はトークン不要。
@@ -131,6 +131,21 @@ stdio のコネクタ（Core のマシンでプログラムを動かす）と `e
 `POST /api/v1/approval-rules`（operate） — `{"target", "verdict", "note"?}` → 201 で行を返す。`target` が登録済みのツール名でも `effect:` + 既知の effect でもない、または `verdict` が不正なら 400。`DELETE /api/v1/approval-rules/{id}` / `DELETE /api/v1/approval-permits/{id}`（operate）は 200 / 404。ルールと許可を変えられるのは利用者だけで、ツール（LLM）からは触れない。作成・削除は監査ログ（`approval_rules`）に残る。deny は常に拒否、ask は毎回カード（自律の Run は拒否）、allow は会話・job などの Run で承認なしになる（heartbeat・アイドル・event の Run と、外のものを読んだ Run では効かない）。ツール名のルールは `effect:` より優先し、同じ段で重なれば厳しい方（deny > ask > allow）が勝つ。
 
 `POST /api/v1/approvals/{run_id}/approve` / `/reject` — `{"message": "..."}`。CLI（`ancilla approve`）・Discord・Slack と同じ `approve_run` / `reject_run` を呼ぶので、期限（TTL）と Policy の再検査も同一。承認は同期実行で、homelab の再起動は Node の応答待ち（最大 約 60 秒）でブロックする（接続ごとのスレッドなので他は塞がれない）。拒否・期限切れ・Policy DENY も 200 でメッセージに入る。承認待ちの確保は DB の `UPDATE ... WHERE status='pending'` で原子的に行うため、同時に承認しても実行は 1 回。承認の body に `{"remember": "always"}` を付けると、そのツールの allow ルールを作る。`{"remember": "task", "hours": N}`（1〜168）は、その Run のスコープ（job の Run なら `task:<id>`、それ以外は `conversation`）で N 時間の許可を作る（標準モードの external_write だけに効く）。承認が成功したときだけ残り、不正な値は承認せずに 400。ホストでの実行（privileged）のツールは `always` にできない（400）。allow ルールでも、ホストでの実行を通すのは会話だけ（仕事・ルーチン・自律では拒否）。承認者は `pending_approvals.resolved_by` と `action_log.approved_by` に `webui:<token名>` / `cli` / `discord` / `slack` で残る。
+
+## 外のエージェント（role: agent、JSON）
+
+同じマシンの別のエージェント（Claude Code・Claude Desktop など）が Ancilla に仕事を頼み、あとで結果を受け取るための入口。`ancilla api token create claude-code --role agent` で発行する（トークン名が依頼元の名前になる）。エージェントが見られるのは自分の job と自分のスレッドだけで、他のエージェントの id は 404。MCP の道具（`job_create` など）はこの API の薄いクライアント（README の MCP の節）。
+
+| エンドポイント | 内容 |
+|---|---|
+| `POST /api/v1/agent/jobs` | `{"content": 1〜4000文字}` → `201 {"id", "status": "pending"}`。job（持ち主 `agent:<名前>`、`source=mcp`）を作る。終わっていない job が 20 件あれば 429。不正な本文は 400 |
+| `GET /api/v1/agent/jobs` | 自分の job（新しい順）。未完了と、作成から7日以内の終わったもの。`{"jobs": [{id, content, status, progress, artifacts, created_at, completed, result}]}`。`result` は終わった job の最後の答え（完了・失敗のとき） |
+| `GET /api/v1/agent/jobs/{id}` | 1 件（同じ項目）。自分のでなければ 404 |
+| `POST /api/v1/agent/jobs/{id}/cancel` | `/api/v1/tasks/{id}/cancel` と同じ（動いていれば止める。終わっていれば 409） |
+| `POST /api/v1/agent/thread` | `{"text": 1〜4000文字}` → `200 {"reply", "thread_id"}`。自分専用の話題スレッド（外部 `{channel: "mcp", id: トークン名}` に対応）で話す。答えが出るまで待つ。会話が使用中なら 409 |
+| `GET /api/v1/agent/thread?after=N` | そのスレッドの N 番目より後のメッセージ。`{"messages": [{role, content, ts}], "next": N}`。`next` を次の `after` に渡す |
+
+外のエージェントの依頼で動く Run（job とスレッド）は、別の主体として扱う。会話の履歴（メイン）・USER.md・記憶の想起は渡さず、使えるツールは決まったものだけ（`finish` `task_update` `load_skill` `get_time` `tool_schema`、ワークスペースのファイル、`web_search` `fetch_page` `search_arxiv`）。記憶・メモ・予定・家電・通知・ルーチン・コネクタ（`<server>__<tool>`）・ホストでの実行など、ほかの道具はすべて断る（後から足した道具も）。外のものを読んだ Run として始まり、ホストでの実行・外への書き込み・送信は自律の Run と同じく拒否される。ワークスペースは直下のファイルを読み書きできず、サブディレクトリ（`agent/` など）だけ使える。承認は agent のトークンでは操作できない。job の完了は、利用者には通常の job と同じ通知で届く。
 
 ## SSE: `GET /api/v1/stream`（role: read）
 

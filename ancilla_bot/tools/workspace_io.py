@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ancilla_bot.cli.paths import get_workspace
+from ancilla_bot.core.run_context import run_agent
 
 _USER_MD_NAME = "user.md"
 
@@ -37,6 +38,8 @@ def _resolve(path_str: str) -> Path | None:
     try:
         p.relative_to(root)
     except ValueError:
+        return None
+    if run_agent.get() and p.parent == root:  # 外のエージェントの依頼は、直下の USER.md・NOTE.md・AGENT.native.md などを読み書きさせない（成果物はサブディレクトリへ）
         return None
     return p
 

@@ -17,6 +17,7 @@ from ancilla_bot.core.run_context import (
     has_read_external,
     is_autonomous,
     mark_read_external,
+    run_agent,
     run_source,
     run_task_id,
 )
@@ -147,7 +148,7 @@ def compose_run_system(user_input: str, *, task_key: str = "", source: str = "")
     system = build_tools_system_prompt()
     if source == "companion":
         system = system + "\n\n" + _COMPANION_VOICE_INSTRUCTIONS
-    if source == "idle_reflection":
+    if source == "idle_reflection" or run_agent.get():  # 外のエージェントの依頼には、記憶の想起も入れない
         return system
     memory = retrieve_context(user_input, MemoryContext(task_id=task_key))
     if not memory:
@@ -183,7 +184,7 @@ def run_agent_loop_with_tools(
     logger.info("user_input={!r}", user_input[:100] + "..." if len(user_input) > 100 else user_input)
     token = run_source.set(source)
     # 親の Run（中断の再開）が外を読んでいたなら、記録を引き継ぐ新しい Run も印付きで始める
-    ext_token = _read_external_var.set(read_external or run_read_external(parent_run_id))
+    ext_token = _read_external_var.set(read_external or bool(run_agent.get()) or run_read_external(parent_run_id))
     from ancilla_bot.runtime.persona import _temporary_persona
 
     persona_token = _temporary_persona.set(_temporary_persona.get())

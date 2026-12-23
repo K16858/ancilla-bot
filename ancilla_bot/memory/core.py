@@ -38,9 +38,9 @@ def build_core_memory(tools_block: str = "") -> str:
     prompts = Path(settings.get("ANCILLA_PROMPTS_DIR"))
     workspace = get_workspace()
     agent = _load_file(workspace / "AGENT.native.md")
-    from ancilla_bot.core.run_context import run_source
+    from ancilla_bot.core.run_context import run_agent, run_source
 
-    include_user = run_source.get() != "idle_reflection"
+    include_user = run_source.get() != "idle_reflection" and not run_agent.get()  # 外のエージェントには利用者の情報を渡さない
     user = _load_file(workspace / "USER.md") if include_user else ""
     character = _load_file(prompts / "CHARACTER.md")
 

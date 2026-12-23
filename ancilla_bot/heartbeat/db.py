@@ -1033,6 +1033,13 @@ def next_pending_job(at: datetime) -> dict[str, Any] | None:
         return _row_to_dict(cur, row) if row else None
 
 
+def set_job_result(task_id: int, result: str) -> None:
+    """job の最終の答えを書く。"""
+    ensure_schema()
+    with _conn() as c:
+        c.execute("UPDATE user_tasks SET result = ? WHERE id = ?", (result, int(task_id)))
+
+
 def settle_running_job(task_id: int, status: str, progress: str | None = None) -> bool:
     """in_progress の job だけ status（と progress）を書く。手元で取り消された job は書き換えない。"""
     if status not in USER_TASK_STATUSES:

@@ -47,7 +47,7 @@ def test_companion_not_selectable_via_http():
 
 def test_unknown_channel_raises(isolated):
     with pytest.raises(ValueError):
-        conversation.handle_chat("hi", channel="mcp")
+        conversation.handle_chat("hi", channel="nope")
 
 
 @pytest.mark.parametrize("body,expected", [({}, "api"), ({"channel": "bogus"}, "api"), ({"channel": "discord"}, "discord")])

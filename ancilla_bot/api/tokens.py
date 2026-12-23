@@ -14,7 +14,7 @@ from typing import Iterator
 
 from ancilla_bot.heartbeat import db
 
-# クライアント API（WebUI / Companion）用トークン。role: read | operate（operate は read を含む）
+# クライアント API（WebUI / Companion）用トークン。role: read | operate（operate は read を含む）| agent（/api/v1/agent/ だけ。ほかのエージェント用）
 _SCHEMA_API_TOKENS = """
 CREATE TABLE IF NOT EXISTS api_tokens (
     name TEXT PRIMARY KEY,
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS login_codes (
 )
 """
 
-API_ROLES = ("read", "operate")
+API_ROLES = ("read", "operate", "agent")
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 0/O・1/I/L のような紛らわしい字を含めない
 CODE_TTL_SEC = 600
 

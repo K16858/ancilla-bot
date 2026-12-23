@@ -109,6 +109,7 @@ class ChatReply:
 CHANNELS: dict[str, Channel] = {
     **{name: Channel() for name in TEXT_CHANNELS},
     "companion": Channel(approval_commands=False, closes_session=True, voice=True, detach=False),
+    "mcp": Channel(approval_commands=False, detach=False),  # 外のエージェントの話題スレッド。承認コマンドなし・同期で返す
 }
 
 # 終了済みスレッドの印。再起動で消えてよい（次の1ターンの注意書きが無くなるだけ）

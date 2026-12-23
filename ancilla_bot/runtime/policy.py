@@ -7,7 +7,7 @@ from typing import Any
 from loguru import logger
 
 from ancilla_bot import settings
-from ancilla_bot.core.run_context import has_read_external, is_autonomous, run_source, run_task_id
+from ancilla_bot.core.run_context import has_read_external, is_autonomous, run_agent, run_source, run_task_id
 from ancilla_bot.runtime.capability import get_capability
 
 ALLOW = "allow"
@@ -93,8 +93,19 @@ def _permit_allows(tool_name: str, effect: str) -> bool:
     return active_permit(tool_name, f"task:{tid}" if tid is not None else "conversation")
 
 
+# 外のエージェント（MCP）の依頼で動く Run に使わせてよいツール。これ以外はすべて断る（後から足した道具や、コネクタの道具 <server>__<tool> も）。
+# 利用者の記憶・メモ・予定・家電・通知・ルーチン・接続先など、本人の権限で見る・動かすものは入れない
+_AGENT_ALLOWED = frozenset({
+    "finish", "load_skill", "get_time", "tool_schema", "task_update",
+    "read_file", "list_workspace", "write_file", "edit_file_safe", "move_file",
+    "web_search", "fetch_page", "search_arxiv",
+})
+
+
 def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
     """args は引数を見て判定するツール（homelab_run_action）用。args なしは fail closed で DENY。"""
+    if run_agent.get() and tool_name not in _AGENT_ALLOWED:
+        return Decision(DENY, f"Error: capability '{tool_name}' is denied for requests from other agents.")
     from ancilla_bot.runtime.persona import (
         tool_denied_by_persona,
         tool_requires_approval_by_persona,

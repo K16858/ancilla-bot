@@ -14,7 +14,7 @@ from loguru import logger
 from ancilla_bot import pages
 from ancilla_bot import packs
 from ancilla_bot.api.voice_common import VoiceError
-from ancilla_bot.api import activity_api, connections_api, inbox_api, onboarding_api, settings_api, stt_client, tokens, tts_client, v1, webui
+from ancilla_bot.api import activity_api, agent_api, connections_api, inbox_api, onboarding_api, settings_api, stt_client, tokens, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
@@ -33,6 +33,7 @@ MAX_VOICE_AUDIO_BYTES = 10 * 1024 * 1024
 MAX_BODY_BYTES = 64 * 1024 * 1024  # 認証の後に読む本文の上限。画像4枚つきのチャット（base64）が入る大きさ
 DRAIN_ON_REJECT_BYTES = 64 * 1024  # 断るとき、これ以下の本文は読み捨ててから答える（読まずに閉じると RST で答えが届かないことがある）
 MAX_TTS_TEXT_CHARS = 1000
+AGENT_BODY_LIMIT = 64 * 1024  # 外のエージェントの本文（4000 文字まで）には十分な大きさ
 
 _stream_cond = threading.Condition()
 _stream_gen = 0
@@ -125,8 +126,8 @@ def make_server(
             self._role = role
             if role is None:
                 return 401
-            if need == "operate" and role != "operate":
-                return 403
+            if role not in {"read": ("read", "operate"), "operate": ("operate",), "agent": ("agent",)}.get(need, ()):
+                return 403  # agent ロールは /api/v1/agent/ だけ。read / operate は agent の入口に入れない
             return None
 
         def _authorized(self, need: str) -> bool:
@@ -169,6 +170,10 @@ def make_server(
                 return
             if u.path == "/health":  # 生存確認だけ（{"ok": true}）。外部の死活監視用にトークン不要
                 self._json(200, {"ok": True})
+                return
+            if u.path.startswith("/api/v1/agent/"):  # 外のエージェント用。ほかの入口とは別の role で守る
+                if self._authorized("agent"):
+                    self._json(*agent_api.get(self._token_name, u.path, dict(parse_qsl(u.query))))
                 return
             if not self._gate(is_v1, "read"):
                 return
@@ -348,6 +353,12 @@ def make_server(
                 return
             if u.path == "/api/v1/login":  # トークン不要（本文を読む前に認証する他の経路とは別に、小さな上限で読む）
                 self._handle_login()
+                return
+            if u.path.startswith("/api/v1/agent/"):
+                raw = self._read_body("agent", AGENT_BODY_LIMIT)
+                data = self._parse_json_dict(raw) if raw is not None else None
+                if data is not None:
+                    self._json(*agent_api.post(self._token_name, u.path, data, chat=handler, stop_running=job_cancel_handler))
                 return
             raw = self._read_body("operate")
             if raw is None:
