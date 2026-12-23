@@ -59,16 +59,25 @@ services:
 
 ### 3. Node のインストール
 
-Core 側で Host ごとにトークンを発行する（1 回だけ表示。再発行すると古いものは失効）。
+Core 側で Host ごとにペアリングコード入りの 1 行を出す。
 
 ```bash
-ancilla homelab node-token node-1
+ancilla homelab node-code node-1
+# ancilla install node --core wss://core.home.arpa:8768 --host-id node-1 --code ABCD-2345
 ```
 
-**Linux（systemd 常駐）**: Node を入れるホストで実行する。
+出た 1 行を Node を入れるホストにそのまま貼って実行する。コードは **1 回だけ使え、10 分で切れる**（長いトークンを写す必要はない。使うと、その Host の古いトークンは失効する）。コードの検証は Node 用の待ち受け（下記 4 の保護と同じ経路）で行うので、`homelab.yaml` を作ったあとに Core を再起動してあることが前提。自己署名の証明書なら `--ca-file <CA 証明書>` を足す（`ANCILLA_NODE_CA_FILE` にも書かれる）。
+
+コードの代わりに、長いトークンを自分で渡すこともできる（1 回だけ表示。再発行すると古いものは失効）。
 
 ```bash
-ancilla install node --core wss://core.home.arpa:8768 --host-id node-1 --token <token> \
+ancilla homelab node-token node-1   # 出たトークンを --code の代わりに --token <token> で渡す
+```
+
+**Linux（systemd 常駐）**: Node を入れるホストで実行する。`--allow-restart` / `--allow-logs` は `node-code` が出した 1 行の後ろに足す。
+
+```bash
+ancilla install node --core wss://core.home.arpa:8768 --host-id node-1 --code ABCD-2345 \
   --allow-restart wazuh-manager,prometheus --allow-logs wazuh-manager,prometheus
 ```
 
@@ -170,7 +179,7 @@ ancilla api token create webui --role read # 1 回だけ表示
 | `ANCILLA_APPROVAL_TTL_HOURS`                             | `24`                               | 承認待ちの有効期限（Core）                                                                                                                                   |
 | `ANCILLA_NODE_CORE_URL`                                  | 空                                 | Core の Node 用 URL（例 `wss://core.home.arpa:8768`）（Node）                                                                                                |
 | `ANCILLA_NODE_HOST_ID`                                   | 空                                 | この Node の Host ID（Node）                                                                                                                                 |
-| `ANCILLA_NODE_TOKEN`                                     | 空                                 | `node-token` で発行したトークン。秘密（Node）                                                                                                                |
+| `ANCILLA_NODE_TOKEN`                                     | 空                                 | `node-code` で入れたトークン（`node-token` でも可）。秘密（Node）                                                                                                                |
 | `ANCILLA_NODE_CA_FILE`                                   | 空                                 | 自己署名 Core の CA 証明書（Node）                                                                                                                           |
 | `ANCILLA_NODE_ALLOW_RESTART` / `ANCILLA_NODE_ALLOW_LOGS` | 空                                 | Node のローカル許可リスト（カンマ区切り unit）。空は全拒否。通常は `install node` が書く（Node）                                                             |
 

@@ -223,6 +223,8 @@ def _cli(subparsers: Any) -> None:
     homelab_sub.add_parser("check", help="homelab.yaml の検証のみ")
     nt_p = homelab_sub.add_parser("node-token", help="Node 用トークンを発行（1 回だけ表示）")
     nt_p.add_argument("host", help="Host ID（node: true のもの）")
+    nc_p = homelab_sub.add_parser("node-code", help="Node を足す 1 行のコマンドを出す（1 回だけ使える 10 分のコード入り）")
+    nc_p.add_argument("host", help="Host ID（node: true のもの）")
     nr_p = homelab_sub.add_parser("node-revoke", help="Node のトークンを失効（接続中なら切断）")
     nr_p.add_argument("host", help="Host ID")
     homelab_sub.add_parser("nodes", help="登録済み Node と接続状態")

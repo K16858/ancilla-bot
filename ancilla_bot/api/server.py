@@ -69,30 +69,8 @@ def _from_core_machine(handler: BaseHTTPRequestHandler) -> bool:
     return _is_loopback(_peer(handler)) and not any(h in handler.headers for h in _PROXY_HEADERS)
 
 
-# ログインコードの連続失敗の数。10 回続いたら出ているコードをすべて無効にする
-# ponytail: 数えるのは全体で 1 つ（逆プロキシ越しだと相手の IP では分けられない）。攻撃者に本人のコードを無効にされうるが、新しく出し直せばよい
-_LOGIN_MAX_FAILS = 10
+# コードの連続失敗の数え方は tokens.code_fail（Node 用コードと共通）
 _LOGIN_BODY_LIMIT = 4096
-_login_fails = 0
-_login_lock = threading.Lock()
-
-
-def _login_fail() -> bool:
-    """失敗を数える。上限に達してコードを無効にしたら True。"""
-    global _login_fails
-    with _login_lock:
-        _login_fails += 1
-        if _login_fails < _LOGIN_MAX_FAILS:
-            return False
-        _login_fails = 0
-    tokens.void_login_codes()
-    return True
-
-
-def _login_ok() -> None:
-    global _login_fails
-    with _login_lock:
-        _login_fails = 0
 
 
 def make_server(
@@ -659,12 +637,12 @@ def make_server(
             code = data.get("code")
             got = tokens.redeem_login_code(code) if isinstance(code, str) else None
             if got is None:
-                if _login_fail():
+                if tokens.code_fail():
                     self._json(429, {"error": "失敗が続いたので、出ていたコードをすべて無効にしました。新しいコードを出してください"})
                 else:
                     self._json(401, {"error": "コードが違うか、期限が切れています"})
                 return
-            _login_ok()
+            tokens.code_ok()
             name, role, token = got
             db.append_audit_log("login", f"code redeemed name={name}")
             self._json(200, {"token": token, "name": name, "role": role})

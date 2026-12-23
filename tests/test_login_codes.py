@@ -9,9 +9,9 @@ from ancilla_bot.api import server, tokens
 
 @pytest.fixture(autouse=True)
 def reset_fails():
-    server._login_fails = 0
+    tokens._code_fails = 0
     yield
-    server._login_fails = 0
+    tokens._code_fails = 0
 
 
 @pytest.fixture

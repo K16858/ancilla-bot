@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 from xml.sax.saxutils import escape as xml_escape
 
+from ancilla_bot import settings
 from ancilla_bot.cli import envfile, ux
 from ancilla_bot.cli.paths import ensure_runtime_dirs, ensure_workspace, get_root
 UNIT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.@-]{0,99}$")  # homelab/actions.py の UNIT_RE と同じ（汎用層から機能を import しないため複製）
@@ -188,12 +189,41 @@ def _sudo(cmd: list[str], **kw) -> None:
     subprocess.run(["sudo", *cmd], check=True, **kw)
 
 
+def _pair_with_core(core: str, host_id: str, code: str, ca_file: str) -> str:
+    """ペアリングコードを Core に渡して Node トークンを受け取る。失敗は RuntimeError（メッセージは利用者向け。トークンは含めない）。"""
+    import httpx
+
+    url = ("https" if core.startswith("wss://") else "http") + core[core.index("://"):].rstrip("/") + "/pair"
+    try:
+        r = httpx.get(url, params={"host": host_id}, headers={"Authorization": f"Pairing {code}"}, timeout=15,
+                      verify=ca_file if ca_file and url.startswith("https://") else True)
+    except httpx.ConnectError as e:
+        if "CERTIFICATE_VERIFY_FAILED" in str(e):
+            raise RuntimeError("Core の TLS 証明書を検証できません。自己署名なら --ca-file で CA 証明書を指定してください。") from None
+        raise RuntimeError(f"Core に繋がりません（{core}）。アドレス・ポート・FW と、Core を再起動済みか確認してください。") from None
+    except (httpx.HTTPError, OSError) as e:
+        raise RuntimeError(f"Core との通信に失敗しました: {type(e).__name__}") from None
+    if r.status_code == 429:
+        raise RuntimeError("失敗が続いたため、Core が出していたコードをすべて無効にしました。新しいコードを出してください。")
+    if r.status_code == 401:
+        raise RuntimeError("ペアリングコードが違うか、期限が切れているか、使用済みか、--host-id と違う Host 宛てです。Core で ancilla homelab node-code を実行し直してください。")
+    try:
+        got = r.json()
+        got_host, token = got["host_id"], got["token"]
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError(f"Core の応答が想定と違います（HTTP {r.status_code}）。--core が Node 用のアドレスか確認してください。") from None
+    if got_host != host_id:
+        raise RuntimeError(f"コードの対象の Host（{got_host}）が --host-id（{host_id}）と違います。")
+    return token
+
+
 def _install_node(args: argparse.Namespace) -> int:
-    core, host_id, token = args.core, args.host_id, args.token
-    if not (core and host_id and token):
+    core, host_id, token, code = args.core, args.host_id, args.token, getattr(args, "code", None)
+    ca_file = (getattr(args, "ca_file", None) or settings.get("ANCILLA_NODE_CA_FILE")).strip()
+    if not (core and host_id) or bool(token) == bool(code):
         return ux.fail(
-            "install node には --core, --host-id, --token が必要です。",
-            next_cmds=["ancilla install node --core wss://core.home.arpa:8768 --host-id node-1 --token <token>"],
+            "install node には --core, --host-id と、--code か --token のどちらか一方が必要です。",
+            next_cmds=["ancilla install node --core wss://core.home.arpa:8768 --host-id node-1 --code XXXX-XXXX"],
         )
     if not core.startswith(("ws://", "wss://")):
         return ux.fail("--core は ws:// か wss:// で始まる URL を指定してください。")
@@ -201,10 +231,17 @@ def _install_node(args: argparse.Namespace) -> int:
     for u in allow_restart + allow_logs:
         if not UNIT_RE.fullmatch(u):
             return ux.fail(f"--allow-restart / --allow-logs の unit 名が不正です: {u}")
+    if code:
+        try:
+            token = _pair_with_core(core, host_id, code, ca_file)
+        except RuntimeError as e:
+            return ux.fail(str(e))
+        print("ペアリングできました。")
     root = get_root()
     envfile.ensure_env_file(root)
     envfile.set_values(
         {"ANCILLA_NODE_CORE_URL": core, "ANCILLA_NODE_HOST_ID": host_id, "ANCILLA_NODE_TOKEN": token,
+         **({"ANCILLA_NODE_CA_FILE": ca_file} if getattr(args, "ca_file", None) else {}),
          # Node 側のローカル許可リスト（Core が乗っ取られてもここにない unit は触れない）。毎回上書きする
          "ANCILLA_NODE_ALLOW_RESTART": ",".join(allow_restart), "ANCILLA_NODE_ALLOW_LOGS": ",".join(allow_logs)},
         path=envfile.env_path(root),

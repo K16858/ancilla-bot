@@ -173,6 +173,8 @@ def main() -> int:
     install_parser.add_argument("--core", help="node: Core の Node 用 URL（例: wss://core.home.arpa:8768）")
     install_parser.add_argument("--host-id", help="node: homelab.yaml の Host ID")
     install_parser.add_argument("--token", help="node: ancilla homelab node-token で発行したトークン")
+    install_parser.add_argument("--code", help="node: ancilla homelab node-code で出したペアリングコード（--token の代わり）")
+    install_parser.add_argument("--ca-file", help="node: 自己署名の Core に wss:// で繋ぐときの CA 証明書（ANCILLA_NODE_CA_FILE に書く）")
     install_parser.add_argument("--allow-restart", help="node: Node が再起動を許す unit/コンテナ名（カンマ区切り）")
     install_parser.add_argument("--allow-logs", help="node: Node がログ取得を許す unit/コンテナ名（カンマ区切り）")
 

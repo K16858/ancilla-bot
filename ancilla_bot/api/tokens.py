@@ -7,6 +7,7 @@ import hmac
 import os
 import secrets
 import sqlite3
+import threading
 from contextlib import closing, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -39,6 +40,13 @@ CREATE TABLE IF NOT EXISTS login_codes (
 API_ROLES = ("read", "operate", "agent")
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 0/O・1/I/L のような紛らわしい字を含めない
 CODE_TTL_SEC = 600
+NODE_CODE_ROLE = "node"  # login_codes の role。HomeLab Node の接続用コード（name が host_id）。ログイン用とは交換できない
+
+# コードの連続失敗の数。10 回続いたら出ているコード（ログイン用も Node 用も）をすべて無効にする
+# ponytail: 数えるのは全体で 1 つ（逆プロキシ越しだと相手の IP では分けられない）。攻撃者に本人のコードを無効にされうるが、新しく出し直せばよい
+_CODE_MAX_FAILS = 10
+_code_fails = 0
+_code_lock = threading.Lock()
 
 
 @contextmanager
@@ -102,13 +110,52 @@ def redeem_login_code(code: str) -> tuple[str, str, str] | None:
     now = _now()
     h = _code_hash(code)
     with _conn() as c:
-        cur = c.execute("UPDATE login_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL AND expires_at > ?", (now, h, now))
+        cur = c.execute("UPDATE login_codes SET used_at=? WHERE code_hash=? AND role != ? AND used_at IS NULL AND expires_at > ?", (now, h, NODE_CODE_ROLE, now))
         if cur.rowcount != 1:
             return None
         name, role = c.execute("SELECT name, role FROM login_codes WHERE code_hash=?", (h,)).fetchone()
         if _name_active(c, name):  # 発行のあとに同名のトークンができたなら、ローテーションせず断る
             return None
     return name, role, create_api_token(name, role)
+
+
+def create_node_code(host_id: str) -> str:
+    """HomeLab Node 用のコードを出す（10 分・1 回だけ、XXXX-XXXX）。使うと host_id の Node トークンができる。"""
+    code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+    expires = (datetime.now() + timedelta(seconds=CODE_TTL_SEC)).isoformat(timespec="seconds")
+    with _conn() as c:
+        c.execute("INSERT INTO login_codes (code_hash, name, role, expires_at) VALUES (?, ?, ?, ?)", (_code_hash(code), host_id, NODE_CODE_ROLE, expires))
+    return f"{code[:4]}-{code[4:]}"
+
+
+def redeem_node_code(code: str, host_id: str) -> bool:
+    """host_id 宛ての Node 用コードを使う（トークンの発行は呼び出し側）。違う・期限切れ・使用済み・ログイン用・別の Host 宛ては False。
+    Host が違うときは使わずに残す（使うと、その Host で動いている Node のトークンが失効してしまう）。"""
+    now = _now()
+    with _conn() as c:
+        cur = c.execute(
+            "UPDATE login_codes SET used_at=? WHERE code_hash=? AND role=? AND name=? AND used_at IS NULL AND expires_at > ?",
+            (now, _code_hash(code), NODE_CODE_ROLE, host_id, now),
+        )
+        return cur.rowcount == 1
+
+
+def code_fail() -> bool:
+    """コードの失敗を数える。上限に達して出ているコードを無効にしたら True。"""
+    global _code_fails
+    with _code_lock:
+        _code_fails += 1
+        if _code_fails < _CODE_MAX_FAILS:
+            return False
+        _code_fails = 0
+    void_login_codes()
+    return True
+
+
+def code_ok() -> None:
+    global _code_fails
+    with _code_lock:
+        _code_fails = 0
 
 
 def void_login_codes() -> int:

@@ -13,11 +13,14 @@ import json
 import ssl
 from collections.abc import Callable
 from http import HTTPStatus
+from urllib.parse import parse_qs
 
 from loguru import logger
 from websockets.asyncio.server import ServerConnection, serve
 
 from ancilla_bot import settings
+from ancilla_bot.api import tokens
+from ancilla_bot.heartbeat import db
 from ancilla_bot.homelab import inventory as inv
 from ancilla_bot.homelab import store
 
@@ -74,9 +77,35 @@ def send_command(host_id: str, cmd: dict, timeout: float = 60) -> dict:
         _pending.pop(cid, None)
 
 
+def _json_response(connection: ServerConnection, status: HTTPStatus, body: dict):
+    resp = connection.respond(status, json.dumps(body, ensure_ascii=False) + "\n")
+    del resp.headers["Content-Type"]
+    resp.headers["Content-Type"] = "application/json; charset=utf-8"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _pair(connection: ServerConnection, code: str, host_id: str):
+    """ペアリングコードを Node トークンに換える（WebSocket にはせず、その場で HTTP の返事を返す）。host_id は Node が名乗る Host。"""
+    if not (code and host_id and tokens.redeem_node_code(code, host_id)):
+        logger.warning("node: ペアリング失敗 peer={}", connection.remote_address)
+        if tokens.code_fail():
+            return _json_response(connection, HTTPStatus.TOO_MANY_REQUESTS,
+                                  {"error": "失敗が続いたので、出ていたコードをすべて無効にしました。新しいコードを出してください"})
+        return _json_response(connection, HTTPStatus.UNAUTHORIZED, {"error": "コードが違うか、期限が切れているか、別の Host 宛てです"})
+    tokens.code_ok()
+    token = store.issue_token(host_id)  # 古いトークンは失効する
+    db.append_audit_log("node_pair", f"code redeemed host={host_id}")  # コードもトークンも残さない
+    logger.info("node: ペアリング成功 host={}", host_id)
+    return _json_response(connection, HTTPStatus.OK, {"host_id": host_id, "token": token})
+
+
 def _authenticate(connection: ServerConnection, request):
     auth = request.headers.get("Authorization", "")
     scheme, _, token = auth.partition(" ")
+    path, _, query = request.path.partition("?")
+    if scheme.lower() == "pairing" and path == "/pair":
+        return _pair(connection, token.strip(), (parse_qs(query).get("host") or [""])[0].strip())
     host_id = store.verify_token(token.strip()) if scheme.lower() == "bearer" and token else None
     if host_id is None:
         logger.warning("node: 認証失敗 peer={}", connection.remote_address)
