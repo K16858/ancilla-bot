@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Unauthorized, clearToken, del, get, getToken, patch, post, put, setToken, stream,
+  Unauthorized, clearToken, del, get, getToken, patch, post, put, redeemCode, setToken, stream,
   type ActivityItem, type AgentTask, type Approval, type Connections, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type Onboarding, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Setting, type Summary,
 } from "./api";
 
@@ -884,7 +884,11 @@ function Login({ onLogin }: { onLogin: () => void }) {
   const [err, setErr] = useState("");
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setToken(v.trim());
+    let t = v.trim();
+    if (/^[A-Za-z0-9]{4}[- ]?[A-Za-z0-9]{4}$/.test(t)) { // 8 文字ならワンタイムコード
+      try { t = await redeemCode(t); } catch (x) { setErr((x as Error).message); return; }
+    }
+    setToken(t);
     try {
       await get("/me"); // HomeLab の設定が無くても通る
       onLogin();
@@ -897,11 +901,11 @@ function Login({ onLogin }: { onLogin: () => void }) {
     <main className="login">
       <h1>Ancilla</h1>
       <form onSubmit={submit}>
-        <label htmlFor="tok">API トークン（read 以上）</label>
+        <label htmlFor="tok">API トークン、またはワンタイムコード</label>
         <input id="tok" type="password" autoComplete="off" value={v} onChange={(e) => setV(e.target.value)} required />
         <button type="submit">ログイン</button>
         {err && <p role="alert" className="err">{err}</p>}
-        <p className="dim">発行: <code>ancilla api token create webui --role read</code></p>
+        <p className="dim">コード: <code>ancilla api code --role read</code>（10 分・1 回だけ）。トークン: <code>ancilla api token create webui --role read</code></p>
       </form>
     </main>
   );
@@ -987,6 +991,34 @@ function AddMcpForm({ run, setMsg }: { run: (fn: () => Promise<unknown>) => Prom
   );
 }
 
+function LoginCodeForm({ setMsg }: { setMsg: (m?: string) => void }) {
+  const [role, setRole] = useState("operate");
+  const [code, setCode] = useState<string>();
+  if (!onCore) return <><h2>ほかの端末をつなぐ</h2><p className="dim">ログイン用のコードは Core のマシンの画面か、<code>ancilla api code --role read</code> で出します。</p></>;
+  const issue = async () => {
+    try {
+      setCode((await post<{ code: string }>("/connections/codes", { role })).code);
+      setMsg(undefined);
+    } catch (e) {
+      setCode(undefined);
+      setMsg(String((e as Error).message));
+    }
+  };
+  return (
+    <>
+      <h2>ほかの端末をつなぐ</h2>
+      <p>
+        <select aria-label="権限" value={role} onChange={(e) => setRole(e.target.value)}>
+          <option value="read">read</option>
+          <option value="operate">operate</option>
+        </select>{" "}
+        <button type="button" onClick={() => void issue()}>コードを出す</button>
+      </p>
+      {code && <p role="status"><strong style={{ fontSize: "2em", letterSpacing: ".1em" }}>{code}</strong><br />10 分以内に、その端末のログイン画面で入力（1 回だけ）</p>}
+    </>
+  );
+}
+
 function ConnectionsView({ me }: { me?: Me }) {
   const [bump, setBump] = useState(0);
   const [msg, setMsg] = useState<string>();
@@ -1025,6 +1057,7 @@ function ConnectionsView({ me }: { me?: Me }) {
               </ul>
             )}
             {canOperate && <AddMcpForm run={run} setMsg={setMsg} />}
+            {canOperate && <LoginCodeForm setMsg={setMsg} />}
             <h2>Node（機械）</h2>
             {d.nodes.length === 0 ? <p>Node は登録されていません。</p> : (
               <ul>

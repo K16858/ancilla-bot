@@ -238,7 +238,11 @@ def main() -> int:
     packs.add_cli(subparsers)  # HomeLab など Pack のサブコマンド
 
     api_parser = subparsers.add_parser("api", help="クライアント API（WebUI / Companion）のトークン管理")
-    api_tok = api_parser.add_subparsers(dest="api_command", required=True).add_parser("token", help="トークン操作")
+    api_sub = api_parser.add_subparsers(dest="api_command", required=True)
+    api_code = api_sub.add_parser("code", help="ログイン用のワンタイムコードを出す（10 分・1 回だけ）")
+    api_code.add_argument("--role", choices=("read", "operate"), required=True)
+    api_code.add_argument("--name", help="端末の名前（省略時は device-日時）")
+    api_tok = api_sub.add_parser("token", help="トークン操作")
     api_tok_sub = api_tok.add_subparsers(dest="token_command", required=True)
     atc = api_tok_sub.add_parser("create", help="トークンを発行（1 回だけ表示。同名は再発行=ローテーション）")
     atc.add_argument("name")

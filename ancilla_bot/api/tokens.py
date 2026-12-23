@@ -8,7 +8,7 @@ import os
 import secrets
 import sqlite3
 from contextlib import closing, contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Iterator
 
@@ -25,7 +25,20 @@ CREATE TABLE IF NOT EXISTS api_tokens (
 )
 """
 
+# ワンタイムのログインコード（長いトークンを打てない端末向け）。コードは sha256 だけ保存する
+_SCHEMA_LOGIN_CODES = """
+CREATE TABLE IF NOT EXISTS login_codes (
+    code_hash TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+)
+"""
+
 API_ROLES = ("read", "operate")
+CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 0/O・1/I/L のような紛らわしい字を含めない
+CODE_TTL_SEC = 600
 
 
 @contextmanager
@@ -33,6 +46,7 @@ def _conn() -> Iterator[sqlite3.Connection]:
     with closing(db._conn()) as c:
         c.row_factory = sqlite3.Row
         c.execute(_SCHEMA_API_TOKENS)
+        c.execute(_SCHEMA_LOGIN_CODES)
         with c:
             yield c
 
@@ -58,6 +72,49 @@ def create_api_token(name: str, role: str) -> str:
             (name, role, _hash(token), _now()),
         )
     return token
+
+
+def _code_hash(code: str) -> str:
+    return _hash("".join(code.upper().split()).replace("-", ""))
+
+
+def _name_active(c: sqlite3.Connection, name: str) -> bool:
+    return c.execute("SELECT 1 FROM api_tokens WHERE name=? AND revoked_at IS NULL", (name,)).fetchone() is not None
+
+
+def create_login_code(name: str, role: str) -> str:
+    """10 分・1 回だけ使えるコードを出す（XXXX-XXXX）。使うと name のトークンができる。"""
+    if role not in API_ROLES:
+        raise ValueError(f"role は {' / '.join(API_ROLES)} のいずれか")
+    if not name.strip() or len(name) > 100:
+        raise ValueError("name は 1〜100 文字で指定してください")
+    code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+    with _conn() as c:
+        if _name_active(c, name):  # コードで他の端末のトークンを作り直させない
+            raise ValueError(f"{name} という名前の有効なトークンがあります。別の名前にするか、先に失効させてください")
+        expires = (datetime.now() + timedelta(seconds=CODE_TTL_SEC)).isoformat(timespec="seconds")
+        c.execute("INSERT INTO login_codes (code_hash, name, role, expires_at) VALUES (?, ?, ?, ?)", (_code_hash(code), name, role, expires))
+    return f"{code[:4]}-{code[4:]}"
+
+
+def redeem_login_code(code: str) -> tuple[str, str, str] | None:
+    """コードをトークンに換える (name, role, token)。違う・期限切れ・使用済みは None。"""
+    now = _now()
+    h = _code_hash(code)
+    with _conn() as c:
+        cur = c.execute("UPDATE login_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL AND expires_at > ?", (now, h, now))
+        if cur.rowcount != 1:
+            return None
+        name, role = c.execute("SELECT name, role FROM login_codes WHERE code_hash=?", (h,)).fetchone()
+        if _name_active(c, name):  # 発行のあとに同名のトークンができたなら、ローテーションせず断る
+            return None
+    return name, role, create_api_token(name, role)
+
+
+def void_login_codes() -> int:
+    """未使用のコードをすべて無効にする。"""
+    with _conn() as c:
+        return c.execute("UPDATE login_codes SET used_at=? WHERE used_at IS NULL", (_now(),)).rowcount
 
 
 def revoke_api_token(name: str) -> bool:

@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { fetchMe, setToken, Unauthorized } from "../api";
+import { fetchMe, redeemCode, setToken, Unauthorized } from "../api";
 import type { Me } from "../types";
 import { AncillaBrand } from "./AncillaBrand";
 
@@ -14,14 +14,15 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const token = input.trim();
+    let token = input.trim();
     if (!token) {
-      setError("Bearer トークンを入力してください");
+      setError("トークンかワンタイムコードを入力してください");
       return;
     }
     setBusy(true);
     setError("");
     try {
+      if (/^[A-Za-z0-9]{4}[- ]?[A-Za-z0-9]{4}$/.test(token)) token = await redeemCode(token); // 8 文字ならワンタイムコード
       const me = await fetchMe(token);
       setToken(token);
       onLoggedIn(me);
@@ -49,13 +50,13 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
         <form onSubmit={handleSubmit} className="login-form">
           <div className="field-block">
             <label htmlFor="companion-token" className="field-label">
-              アクセストークン
+              アクセストークン、またはワンタイムコード
             </label>
             <input
               id="companion-token"
               type="password"
               className="text-input"
-              placeholder="トークン文字列を貼り付け"
+              placeholder="トークンを貼り付け、またはコード（XXXX-XXXX）"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               autoComplete="current-password"
@@ -73,6 +74,7 @@ export function LoginView({ onLoggedIn }: LoginViewProps) {
         </form>
         <footer className="panel-footer-note">
           <p className="muted">音声対話・タイマー操作には operate ロールが必要です。</p>
+          <code className="mono-meta">ancilla api code --role operate</code>
           <code className="mono-meta">ancilla api token create companion --role operate</code>
         </footer>
       </section>

@@ -10,6 +10,7 @@ ancilla api token revoke webui
 ancilla api token list
 ```
 
+- トークンの代わりにワンタイムコードでサインインできる（長いトークンを打てない端末向け）。`ancilla api code --role read|operate [--name 名前]` か、Core のマシンの WebUI の接続ページで出す（`XXXX-XXXX`、10 分・1 回だけ）。ログイン画面に入れると `POST /api/v1/login` でトークンに換わる。同名の有効なトークンがあるときはコードを出せない（他の端末のトークンを作り直さない）。
 - `/api/v1/...` は常に `Authorization: Bearer <token>` が必要（ループバックでも）。
 - 401: 無し・不明・失効 / 403: role 不足。`operate` は `read` を含む。
 - DB には SHA-256 hash のみ保存。
@@ -101,6 +102,10 @@ Discord / Slack の使い分け: Discord のスレッド（`id` はスレッド�
 `POST /api/v1/connections/mcp/{name}/disable` / `.../enable`（operate） — `mcp.json`（設定 `ANCILLA_MCP_CONFIG`）のそのサーバーに `"disabled": true` を付ける・外す（原子的に書き直し、ほかのサーバーと項目は変えない。ただし整形は 2 スペース字下げになる）。`disabled` のサーバーは `load_mcp_config` が読み飛ばす。Core が動いている間はその場で読み直す（止める・つなぎ直すのはそのサーバーだけで、ほかは動かしたまま）ので、`restart_required` は `false`。マネージャがまだ起動していないときだけ `true`（再起動で効く）。無い名前は 404。→ `{"ok": true, "name", "disabled", "restart_required"}`
 
 `POST /api/v1/connections/nodes/{host_id}/revoke`（operate） — Node のトークンを失効させる。つながっている接続があれば閉じる（すぐ切れる。取りこぼしても数十秒ごとの再確認で切れる）。再び使うには `ancilla` の Node 発行をやり直す。無い・失効済みの Host は 404。
+
+`POST /api/v1/login`（トークン不要） — `{"code": "XXXX-XXXX"}`（大文字小文字・`-` は問わない）。成功は `200 {"token", "name", "role"}`（新しいトークンを 1 つ作る）。違う・期限切れ・使用済みは `401 {"error"}`。本文は 4 KiB まで（超えたら 413）。連続 10 回失敗すると、出ているコードをすべて無効にして `429`（失敗の数は全体で 1 つ。IP では分けない）。コード自体は監査ログに残さない。
+
+`POST /api/v1/connections/codes`（operate） — `{"role": "read"|"operate", "name"?: str}` → `201 {"code", "name", "expires_in": 600}`。`name` を省くと `device-YYYYMMDD-HHMMSS`。Core のマシンからの直の要求だけ（それ以外は 403。ほかの機械の operate トークンで新しいトークンを作らせないため）。不正な role・name、同名の有効なトークンがあるときは 400。
 
 `DELETE /api/v1/connections/tokens/{name}`（operate） — API トークンを失効させる。リクエストに使っているトークン自身は締め出しになるので 409。無い・失効済みは 404。
 

@@ -67,6 +67,32 @@ def _from_core_machine(handler: BaseHTTPRequestHandler) -> bool:
     return _is_loopback(_peer(handler)) and not any(h in handler.headers for h in _PROXY_HEADERS)
 
 
+# ログインコードの連続失敗の数。10 回続いたら出ているコードをすべて無効にする
+# ponytail: 数えるのは全体で 1 つ（逆プロキシ越しだと相手の IP では分けられない）。攻撃者に本人のコードを無効にされうるが、新しく出し直せばよい
+_LOGIN_MAX_FAILS = 10
+_LOGIN_BODY_LIMIT = 4096
+_login_fails = 0
+_login_lock = threading.Lock()
+
+
+def _login_fail() -> bool:
+    """失敗を数える。上限に達してコードを無効にしたら True。"""
+    global _login_fails
+    with _login_lock:
+        _login_fails += 1
+        if _login_fails < _LOGIN_MAX_FAILS:
+            return False
+        _login_fails = 0
+    tokens.void_login_codes()
+    return True
+
+
+def _login_ok() -> None:
+    global _login_fails
+    with _login_lock:
+        _login_fails = 0
+
+
 def make_server(
     host: str,
     port: int,
@@ -320,6 +346,9 @@ def make_server(
             if u.path == "/api/v1/voice/stt":
                 self._handle_voice_stt(u)
                 return
+            if u.path == "/api/v1/login":  # トークン不要（本文を読む前に認証する他の経路とは別に、小さな上限で読む）
+                self._handle_login()
+                return
             raw = self._read_body("operate")
             if raw is None:
                 return
@@ -379,6 +408,26 @@ def make_server(
                     data = self._parse_json_dict(raw)
                     if data is not None:
                         self._json(*inbox_api.reply(int(m[1]), data.get("text")))
+                return
+            if u.path == "/api/v1/connections/codes":
+                data = self._parse_json_dict(raw)
+                if data is None:
+                    return
+                if not _from_core_machine(self):
+                    self._json(403, {"error": "コードは Core のマシンからだけ出せます（ほかの機械の operate トークンで新しいトークンを作らせないため）"})
+                    return
+                name, role = data.get("name"), data.get("role")
+                if name is None:
+                    name = time.strftime("device-%Y%m%d-%H%M%S")
+                try:
+                    if not isinstance(name, str) or not isinstance(role, str):
+                        raise ValueError("name と role は文字列で指定してください")
+                    code = tokens.create_login_code(name, role)
+                except ValueError as e:
+                    self._json(400, {"error": str(e)})
+                    return
+                db.append_audit_log("login", f"code issued name={name} role={role}")  # コード自体は残さない
+                self._json(201, {"code": code, "name": name, "expires_in": tokens.CODE_TTL_SEC})
                 return
             if u.path == "/api/v1/connections/mcp":
                 data = self._parse_json_dict(raw)
@@ -552,6 +601,35 @@ def make_server(
                 self._json(404, {"error": "thread not found"})
             else:
                 self._json(200, {"response": response_text})
+
+        def _handle_login(self) -> None:
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if length < 0:
+                    raise ValueError
+            except ValueError:
+                self.close_connection = True
+                self.send_error(400, "Bad Request")
+                return
+            if length > _LOGIN_BODY_LIMIT:
+                self.close_connection = True  # 読まずに切る
+                self._json(413, {"error": "本文が大きすぎます"})
+                return
+            data = self._parse_json_dict(self.rfile.read(length))
+            if data is None:
+                return
+            code = data.get("code")
+            got = tokens.redeem_login_code(code) if isinstance(code, str) else None
+            if got is None:
+                if _login_fail():
+                    self._json(429, {"error": "失敗が続いたので、出ていたコードをすべて無効にしました。新しいコードを出してください"})
+                else:
+                    self._json(401, {"error": "コードが違うか、期限が切れています"})
+                return
+            _login_ok()
+            name, role, token = got
+            db.append_audit_log("login", f"code redeemed name={name}")
+            self._json(200, {"token": token, "name": name, "role": role})
 
         def _handle_voice_stt(self, u) -> None:
             raw = self._read_body("operate", MAX_VOICE_AUDIO_BYTES, "音声データが大きすぎます")

@@ -26,6 +26,15 @@ export async function post<T>(path: string, json?: unknown): Promise<T> {
   return body as T;
 }
 
+/** ワンタイムコードをトークンに換える（トークン不要） */
+export async function redeemCode(code: string): Promise<string> {
+  const r = await fetch("/api/v1/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+  const body = await r.json().catch(() => ({}));
+  if (r.status === 401) throw new Error("コードが違うか、期限が切れています");
+  if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+  return body.token as string;
+}
+
 export async function patch<T>(path: string, json: unknown): Promise<T> {
   const r = await fetch(`/api/v1${path}`, {
     method: "PATCH", headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" }, body: JSON.stringify(json),

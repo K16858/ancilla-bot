@@ -63,6 +63,19 @@ export async function fetchMe(tokenOverride?: string, signal?: AbortSignal): Pro
   return handleJsonResponse<Me>(r);
 }
 
+/** ワンタイムコードをトークンに換える（トークン不要） */
+export async function redeemCode(code: string): Promise<string> {
+  const r = await fetch("/api/v1/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  const body = (await r.json().catch(() => ({}))) as { error?: string; token?: string };
+  if (r.status === 401) throw new Error("コードが違うか、期限が切れています");
+  if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
+  return body.token ?? "";
+}
+
 export async function fetchTimers(all = false, signal?: AbortSignal): Promise<TimersPayload> {
   const qs = all ? "?all=1" : "";
   const r = await fetch(`/api/v1/timers${qs}`, {
