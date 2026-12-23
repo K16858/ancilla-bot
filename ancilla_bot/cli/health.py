@@ -35,9 +35,44 @@ def core_headers() -> dict[str, str]:
 AUTH_FAILED_MSG = "Core に認証されませんでした（ローカルトークンを読めないか、Core に拒否されました）。Core と同じデータ置き場（ANCILLA_ROOT）で動かしているか確認してください。"
 
 
+def lan_enabled() -> bool:
+    return bool(settings.get("ANCILLA_LAN"))
+
+
 def api_bind_host() -> str:
-    """Core が listen するホスト。"""
-    return settings.get("ANCILLA_API_BIND_HOST").strip() or "127.0.0.1"
+    """Core が listen するホスト。LAN を開いていて、決まったアドレスを指定していなければ全部のアドレス。"""
+    host = settings.get("ANCILLA_API_BIND_HOST").strip() or "127.0.0.1"
+    if lan_enabled() and host in ("127.0.0.1", "localhost", "::1"):
+        return "0.0.0.0"
+    return host
+
+
+_CGNAT = ipaddress.ip_network("100.64.0.0/10")  # Tailscale などが使う
+
+
+def lan_peer(host: str) -> bool:
+    """LAN を開いたときに受け付ける相手か（ループバック、プライベート、リンクローカル、CGNAT）。"""
+    try:
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+    except ValueError:
+        return False
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or ip.is_private or ip.is_link_local or (ip.version == 4 and ip in _CGNAT)
+
+
+def lan_urls(path: str = "/") -> list[str]:
+    """LAN を開いているとき、この機械の LAN の URL（タブレットで開く先の案内）。開いていなければ空。"""
+    if not lan_enabled():
+        return []
+    import socket
+
+    try:
+        addrs = socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        return []
+    port = api_bind_port()
+    return [f"http://{a}:{port}{path}" for a in dict.fromkeys(addrs) if lan_peer(a) and not ipaddress.ip_address(a).is_loopback]
 
 
 def check_bind_hosts(hosts: dict[str, str]) -> None:

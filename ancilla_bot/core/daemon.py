@@ -69,7 +69,7 @@ def run_core(args: argparse.Namespace) -> None:
     stop = threading.Event()
     conversation_history = load_active_history()
     STATE.shared_history = conversation_history  # 全スレッドで共有
-    from ancilla_bot.cli.health import api_bind_host, api_bind_port, check_bind_hosts
+    from ancilla_bot.cli.health import api_bind_host, api_bind_port, check_bind_hosts, lan_enabled, lan_urls
     from ancilla_bot.cli.preflight import run_preflight
     from ancilla_bot.cli.process import reclaim_listen_port, write_pid
 
@@ -109,7 +109,9 @@ def run_core(args: argparse.Namespace) -> None:
     } | packs.bind_hosts()
     check_bind_hosts(bind_hosts)
     if api_host.strip().strip("[]").lower() not in ("localhost", "127.0.0.1", "::1"):
-        logger.info("API をループバック外 ({}) で待ち受けます。/api/v1 と非ループバックからの操作にはトークンが必要です", api_host)
+        logger.info("API をループバック外 ({}) で待ち受けます。API にはトークンが必要です", api_host)
+    if lan_enabled():
+        logger.info("LAN を開いています（プライベートなアドレスからだけ）: {}", ", ".join(lan_urls("/ui/")) or "この機械の LAN のアドレスが見つかりません")
     write_pid("core", os.getpid())
 
     def chat_handler(msg: str, imgs: list[str] | None = None, channel: str = "api", thread_id: int = 1) -> str:

@@ -100,6 +100,7 @@ SETTINGS: tuple[Setting, ...] = (
     _s("ANCILLA_COMPANION_DIR", str, None, "paths", "Companion のビルド成果物（省略時は <ROOT>/companion/dist）", "locked"),
     # server
     _s("ANCILLA_API_BIND_HOST", str, "127.0.0.1", "server", "Core が bind するアドレス", "locked"),
+    _s("ANCILLA_LAN", bool, False, "server", "家の LAN の端末（タブレットなど）から WebUI と Companion を使う（1）。API をすべてのアドレスで待ち受け、プライベートなアドレスからの接続だけを受け付ける。MCP と Node は変えない。平文の HTTP なので、トークンは LAN を平文で流れる。再起動で効く"),
     _s("ANCILLA_API_PORT", int, 8765, "server", "Core API のポート", "locked"),
     _s("ANCILLA_CORE_URL", str, None, "server", "Client/Adapter が接続する Core URL（未設定なら bind から組み立てる）"),
     _s("ANCILLA_INSTANCE_NAME", str, "", "server", "インスタンス表示名（CLI 接続先表示用）"),

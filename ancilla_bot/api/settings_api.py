@@ -16,6 +16,7 @@ _pending: set[str] = set()
 # ノートのフォルダは、ほかの機械から好きなフォルダを読ませないため
 CORE_ONLY = frozenset({
     "LLM_BASE_URL", "OLLAMA_BASE_URL", "TTS_BASE_URL", "STT_BASE_URL", "SEARXNG_URL", "HA_URL", "PROMETHEUS_URL", "ANCILLA_NOTES_DIR",
+    "ANCILLA_LAN",  # 待ち受けを LAN に開く
 })
 CORE_ONLY_MSG = "Core のマシンからだけ変えられます（Docker なら .env か docker compose exec の ancilla setup set で変えてください）"
 

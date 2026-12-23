@@ -993,11 +993,11 @@ function AddMcpForm({ run, setMsg }: { run: (fn: () => Promise<unknown>) => Prom
 
 function LoginCodeForm({ setMsg }: { setMsg: (m?: string) => void }) {
   const [role, setRole] = useState("operate");
-  const [code, setCode] = useState<string>();
+  const [code, setCode] = useState<{ code: string; urls: string[] }>();
   if (!onCore) return <><h2>ほかの端末をつなぐ</h2><p className="dim">ログイン用のコードは Core のマシンの画面か、<code>ancilla api code --role read</code> で出します。</p></>;
   const issue = async () => {
     try {
-      setCode((await post<{ code: string }>("/connections/codes", { role })).code);
+      setCode(await post<{ code: string; urls: string[] }>("/connections/codes", { role }));
       setMsg(undefined);
     } catch (e) {
       setCode(undefined);
@@ -1014,7 +1014,7 @@ function LoginCodeForm({ setMsg }: { setMsg: (m?: string) => void }) {
         </select>{" "}
         <button type="button" onClick={() => void issue()}>コードを出す</button>
       </p>
-      {code && <p role="status"><strong style={{ fontSize: "2em", letterSpacing: ".1em" }}>{code}</strong><br />10 分以内に、その端末のログイン画面で入力（1 回だけ）</p>}
+      {code && <p role="status"><strong style={{ fontSize: "2em", letterSpacing: ".1em" }}>{code.code}</strong><br />10 分以内に、その端末のログイン画面で入力（1 回だけ）{code.urls.length > 0 ? <>。その端末で開く: {code.urls.join(" / ")}</> : <>。ほかの端末から開くには、設定の ANCILLA_LAN を有効にして Core を再起動します</>}</p>}
     </>
   );
 }
@@ -1094,7 +1094,7 @@ function ConnectionsView({ me }: { me?: Me }) {
   );
 }
 
-const CORE_ONLY_NOTE = "鍵や会話を送る先（またはノートのフォルダ）なので、Core のマシンのブラウザからだけ変えられます。";
+const CORE_ONLY_NOTE = "鍵や会話を送る先・ノートのフォルダ・LAN への公開に関わるので、Core のマシンのブラウザからだけ変えられます。";
 const LOCKED_NOTE = "パス・待ち受けアドレス・実行権限（bash / sandbox）などに効くため、画面からは変えられません。.env か環境変数で変えてください。";
 
 function SettingsView({ me }: { me?: Me }) {

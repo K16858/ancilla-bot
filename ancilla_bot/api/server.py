@@ -427,7 +427,9 @@ def make_server(
                     self._json(400, {"error": str(e)})
                     return
                 db.append_audit_log("login", f"code issued name={name} role={role}")  # コード自体は残さない
-                self._json(201, {"code": code, "name": name, "expires_in": tokens.CODE_TTL_SEC})
+                from ancilla_bot.cli.health import lan_urls
+
+                self._json(201, {"code": code, "name": name, "expires_in": tokens.CODE_TTL_SEC, "urls": lan_urls("/companion/")})
                 return
             if u.path == "/api/v1/connections/mcp":
                 data = self._parse_json_dict(raw)
@@ -793,7 +795,12 @@ def make_server(
 
     timers.subscribe_changes(notify_stream_change)
     notif_store.subscribe_notifications(notify_stream_change)
-    return ThreadingHTTPServer((host, port), ChatHandler)
+    srv = ThreadingHTTPServer((host, port), ChatHandler)
+    from ancilla_bot.cli.health import lan_enabled, lan_peer
+
+    if lan_enabled():  # LAN を開いたときは、プライベートなアドレスの相手だけ（ほかは答えずに切る）
+        srv.verify_request = lambda request, client_address: lan_peer(client_address[0])
+    return srv
 
 
 def run_server(

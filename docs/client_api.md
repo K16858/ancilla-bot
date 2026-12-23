@@ -19,6 +19,7 @@ ancilla api token list
   以前の版でトークン無しに `/chat` などを呼ぶスクリプトを書いていた場合は、トークンを付ける必要がある（破壊的変更）。
   転送の見出し（`X-Forwarded-For`・`Forwarded`・`X-Real-IP`・`Via` など）は、コネクタの資格情報のような「Core のマシンだけ」の操作の判定に今も使う。
   そのため API を `ANCILLA_API_BIND_HOST=0.0.0.0` 等で公開しても `ANCILLA_INSECURE_BIND` は不要（MCP HTTP / Node の平文 ws は従来どおり必要）。
+- LAN の端末から使うときは `ANCILLA_LAN=1`（Core のマシンからだけ変えられ、再起動で効く）。API だけをすべてのアドレスで待ち受け（`ANCILLA_API_BIND_HOST` に決まったアドレスがあればそれ）、プライベート・リンクローカル・ループバック・CGNAT（`100.64.0.0/10`、Tailscale など）以外の相手は答えずに切る。MCP HTTP と Node の待ち受けは変えない。`ANCILLA_API_BIND_HOST=0.0.0.0` を手で設定した場合は、相手のアドレスを絞らない（今まで通り）。平文の HTTP なので、コードとトークンは LAN を平文で流れる。
 
 ## 参照（role: read、JSON）
 
@@ -105,7 +106,7 @@ Discord / Slack の使い分け: Discord のスレッド（`id` はスレッド�
 
 `POST /api/v1/login`（トークン不要） — `{"code": "XXXX-XXXX"}`（大文字小文字・`-` は問わない）。成功は `200 {"token", "name", "role"}`（新しいトークンを 1 つ作る）。違う・期限切れ・使用済みは `401 {"error"}`。本文は 4 KiB まで（超えたら 413）。連続 10 回失敗すると、出ているコードをすべて無効にして `429`（失敗の数は全体で 1 つ。IP では分けない）。コード自体は監査ログに残さない。
 
-`POST /api/v1/connections/codes`（operate） — `{"role": "read"|"operate", "name"?: str}` → `201 {"code", "name", "expires_in": 600}`。`name` を省くと `device-YYYYMMDD-HHMMSS`。Core のマシンからの直の要求だけ（それ以外は 403。ほかの機械の operate トークンで新しいトークンを作らせないため）。不正な role・name、同名の有効なトークンがあるときは 400。
+`POST /api/v1/connections/codes`（operate） — `{"role": "read"|"operate", "name"?: str}` → `201 {"code", "name", "expires_in": 600, "urls": [...]}`（`urls` は `ANCILLA_LAN` のとき、この機械の LAN の Companion の URL。ほかは空）。`name` を省くと `device-YYYYMMDD-HHMMSS`。Core のマシンからの直の要求だけ（それ以外は 403。ほかの機械の operate トークンで新しいトークンを作らせないため）。不正な role・name、同名の有効なトークンがあるときは 400。
 
 `DELETE /api/v1/connections/tokens/{name}`（operate） — API トークンを失効させる。リクエストに使っているトークン自身は締め出しになるので 409。無い・失効済みは 404。
 

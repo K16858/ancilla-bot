@@ -17,6 +17,10 @@ def cmd_api(args: argparse.Namespace) -> int:
             print(f"Error: {e}")
             return 1
         print("10 分以内に WebUI か Companion のログイン画面で入力してください（1 回だけ使えます）", file=sys.stderr)
+        from ancilla_bot.cli.health import lan_urls
+
+        for url in lan_urls("/companion/"):  # LAN を開いていれば、タブレットで開く先
+            print(f"  {url}", file=sys.stderr)
         return 0
     action = args.token_command
     if action == "create":

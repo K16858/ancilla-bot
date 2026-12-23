@@ -168,6 +168,7 @@ Values set in this `.env` are passed by Compose and cannot be changed through th
   - `8765` — HTTP API (`/health`, `/chat`, `/cancel`, `/api/v1/...`), WebUI (`/ui/`), and Companion (`/companion/`)
   - `8767` — MCP Streamable HTTP server (`/mcp`)
   - `8768` — HomeLab Node WebSocket server (supports `wss://` via `ANCILLA_NODE_TLS_CERT` / `ANCILLA_NODE_TLS_KEY`)
+- Using Ancilla from a tablet or phone on your home network: run `ancilla setup set ANCILLA_LAN=1` and restart Core (`ancilla restart core`). Core then accepts connections to port `8765` from private addresses only (MCP and Node stay on loopback). `ancilla api code --role operate` prints a one-time code and the address to open on the device. This is plain HTTP: the code and tokens cross your LAN unencrypted, and browsers allow the microphone only over HTTPS (use a reverse proxy, see above).
 - Binding unauthenticated or plaintext endpoints (`MCP HTTP` or non-TLS `NODE`) to non-loopback interfaces requires `ANCILLA_INSECURE_BIND=1`. (Every HTTP API request except `/health` and the static WebUI / Companion files needs a token from `ancilla api token`; the CLI and chat bots on the Core machine use the local token Core creates in the data folder.).
 
 ## Development & Tests
