@@ -955,17 +955,22 @@ function Activity() {
 const onCore = ["localhost", "127.0.0.1", "[::1]", "::1"].includes(location.hostname);
 
 function AddMcpForm({ run, setMsg }: { run: (fn: () => Promise<unknown>) => Promise<void>; setMsg: (m?: string) => void }) {
-  const [f, setF] = useState({ name: "", transport: onCore ? "stdio" : "http", command: "", args: "", url: "", access: "read", secrets: "" });
+  const [f, setF] = useState({ name: "", transport: onCore ? "stdio" : "http", command: "", args: "", url: "", access: "read", secrets: "", plain: "" });
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
   const submit = () => {
-    // 秘密は「KEY=値」を1行ずつ（stdio は環境変数、http はヘッダー）
-    const lines = f.secrets.split("\n").map((l) => l.trim()).filter(Boolean);
-    // KEY の無い行を送ると、値がキーの名前として一覧に出てしまう
-    if (lines.some((l) => l.indexOf("=") < 1)) { setMsg("資格情報は KEY=値 の形で1行ずつ書いてください（KEY の無い行があります）"); return; }
-    const kv = Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()]));
+    // 「KEY=値」を1行ずつ（stdio は環境変数、http はヘッダー）。資格情報は保管庫へ、設定の値は mcp.json へそのまま
+    const parse = (text: string) => {
+      const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+      // KEY の無い行を送ると、値がキーの名前として一覧に出てしまう
+      if (lines.some((l) => l.indexOf("=") < 1)) return null;
+      return Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()]));
+    };
+    const kv = parse(f.secrets), plain = parse(f.plain);
+    if (!kv || !plain) { setMsg("KEY=値 の形で1行ずつ書いてください（KEY の無い行があります）"); return; }
     const body: Record<string, unknown> = { name: f.name, transport: f.transport, access: f.access };
     if (f.transport === "stdio") { body.command = f.command; body.args = f.args.split(/\s+/).filter(Boolean); } else body.url = f.url;
     if (Object.keys(kv).length) body[f.transport === "stdio" ? "env" : "headers"] = kv;
+    if (Object.keys(plain).length) body.plain = plain;
     let res: { tools: string[]; error?: string } | undefined;
     void run(async () => (res = await post("/connections/mcp", body))).then(() => {
       if (res) setMsg(res.error ? `追加しましたが起動できませんでした: ${res.error}` : `追加しました。道具: ${res.tools.join(", ") || "なし"}`);
@@ -983,8 +988,12 @@ function AddMcpForm({ run, setMsg }: { run: (fn: () => Promise<unknown>) => Prom
           <label>引数（空白区切り） <input value={f.args} onChange={(e) => set("args", e.target.value)} placeholder="-y @modelcontextprotocol/server-github" /></label></p>
         : <p><label>URL <input value={f.url} onChange={(e) => set("url", e.target.value)} placeholder="https://example.com/mcp" /></label></p>}
       {onCore
-        ? <p><label>{f.transport === "stdio" ? "環境変数" : "ヘッダー"}（KEY=値を1行ずつ。保存後は見られません）<br />
-          <textarea rows={3} value={f.secrets} onChange={(e) => set("secrets", e.target.value)} /></label></p>
+        ? <>
+          <p><label>{f.transport === "stdio" ? "環境変数" : "ヘッダー"}の資格情報（API キーなど。KEY=値を1行ずつ。保管庫に入り、保存後は見られません）<br />
+            <textarea rows={3} value={f.secrets} onChange={(e) => set("secrets", e.target.value)} /></label></p>
+          <p><label>{f.transport === "stdio" ? "環境変数" : "ヘッダー"}の設定（秘密でない値。KEY=値を1行ずつ。mcp.json にそのまま書きます）<br />
+            <textarea rows={2} value={f.plain} onChange={(e) => set("plain", e.target.value)} /></label></p>
+        </>
         : <p className="dim">APIキーなどの資格情報は、Core を動かしているマシンでこの画面を開いたときだけ入力できます。</p>}
       <button type="button" onClick={submit}>追加する</button>
     </details>

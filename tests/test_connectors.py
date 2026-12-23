@@ -195,6 +195,51 @@ def test_secrets_only_from_core_machine(api, mgr, tmp_path):
     assert connections_api.add_mcp({"name": "gh", "transport": "stdio", "command": "x"}, local=False, allow_stdio=True)[0] == 200
 
 
+def test_plain_values_stay_in_mcp_json_and_are_not_scrubbed(api, mgr, tmp_path):
+    base, o = api
+    body = {"name": "app", "transport": "stdio", "command": "x", "env": {"TOKEN": "s3cret-tok"}, "plain": {"LOG_LEVEL": "info", "READ_ONLY": "true"}}
+    assert connections_api.add_mcp({**body, "name": "far"}, local=False)[0] == 400  # 設定の値も Core のマシンからだけ
+    assert connections_api.add_mcp({**body, "plain": {"TOKEN": "x"}}, local=True)[0] == 400  # 資格情報と同じキー
+    assert connections_api.add_mcp({**body, "plain": ["no"]}, local=True)[0] == 400
+    assert connections_api.add_mcp(body, local=True)[0] == 200
+    env = _file(tmp_path)["mcpServers"]["app"]["env"]
+    assert env == {"LOG_LEVEL": "info", "READ_ONLY": "true", "TOKEN": "vault:mcp-app-token"}
+    assert mgr._resolve_refs("app", env) == {"LOG_LEVEL": "info", "READ_ONLY": "true", "TOKEN": "s3cret-tok"}
+    # 秘密でない値は伏せ字の対象にならない（ほかのコネクタのふつうの結果を壊さない）
+    assert vault.scrub("information: true, token s3cret-tok") == "information: true, token ***"
+
+
+def test_vault_names_never_overwrite_and_partial_failure_leaves_nothing(api, mgr, tmp_path, monkeypatch):
+    assert connections_api.add_mcp({"name": "foo", "transport": "http", "url": "http://x/", "headers": {"X-Api-Key": "one-secret"}}, local=True)[0] == 200
+    r = connections_api.add_mcp({"name": "foo-x", "transport": "http", "url": "http://y/", "headers": {"Api-Key": "two-secret"}}, local=True)
+    assert r[0] == 409 and "mcp-foo-x-api-key" in r[1]["error"]  # foo の X-Api-Key と同じ名前になる
+    assert vault.resolve("mcp-foo-x-api-key", "mcp:foo") == "one-secret"  # foo の値は上書きされない
+    assert "foo-x" not in _file(tmp_path)["mcpServers"]
+
+    real_put, calls = vault.put, []
+
+    def flaky_put(*a, **kw):
+        calls.append(a[0])
+        if len(calls) == 2:
+            raise vault.VaultError("だめ")
+        return real_put(*a, **kw)
+
+    monkeypatch.setattr(vault, "put", flaky_put)
+    r = connections_api.add_mcp({"name": "bar", "transport": "stdio", "command": "x", "env": {"A": "aaaa1", "B": "bbbb2"}}, local=True)
+    assert r[0] == 400 and len(calls) == 2
+    assert [i["name"] for i in vault.list_items()] == ["mcp-foo-x-api-key"]  # bar の 1 つ目も残らない
+    assert "bar" not in _file(tmp_path)["mcpServers"]
+
+
+def test_remove_keeps_items_the_user_made(api, mgr, tmp_path):
+    vault.put("my-token", "mine-secret", "自分で入れた", ["mcp:gh"])
+    assert connections_api.add_mcp({"name": "gh", "transport": "stdio", "command": "x", "plain": {"GH_TOKEN": "vault:my-token"},
+                                    "env": {"OTHER": "other-secret"}}, local=True)[0] == 200
+    assert mgr._resolve_refs("gh", _file(tmp_path)["mcpServers"]["gh"]["env"])["GH_TOKEN"] == "mine-secret"
+    assert connections_api.remove_mcp("gh")[0] == 200
+    assert [i["name"] for i in vault.list_items()] == ["my-token"]  # コネクタのために作った mcp-gh-other だけ消える
+
+
 def test_disable_enable_reload_live(api, mgr, tmp_path):
     base, o = api
     (tmp_path / "mcp.json").write_text(json.dumps({"mcpServers": {"a": {"command": "x"}}}), encoding="utf-8")

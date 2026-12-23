@@ -84,7 +84,8 @@ def _str_map(v: Any) -> dict[str, str] | None:
 
 
 def add_mcp(body: dict, *, local: bool, allow_stdio: bool | None = None) -> tuple[int, dict]:
-    """コネクタを足して live で読み込む。env / headers は Core のマシン上（local）からだけ受ける。"""
+    """コネクタを足して live で読み込む。env / headers（資格情報。保管庫に入る）と plain（秘密でない値。mcp.json にそのまま）は
+    Core のマシン上（local）からだけ受ける。plain は stdio なら環境変数、http ならヘッダーになる。"""
     name, transport = body.get("name"), body.get("transport")
     access = body.get("access", "read")  # 省略は厳しい側
     if not isinstance(name, str) or not _NAME.fullmatch(name) or "__" in name:
@@ -92,10 +93,11 @@ def add_mcp(body: dict, *, local: bool, allow_stdio: bool | None = None) -> tupl
     if access not in ("read", "write"):
         return 400, {"error": "access は read か write"}
     secrets = {k: _str_map(body.get(k)) for k in ("env", "headers") if body.get(k)}
-    if secrets and not local:
-        return 400, {"error": "env / headers（資格情報）は Core を動かしているマシンの WebUI からだけ入力できます"}
-    if None in secrets.values():
-        return 400, {"error": "env / headers は文字列どうしのオブジェクト"}
+    plain = _str_map(body.get("plain") or {})
+    if (secrets or plain) and not local:
+        return 400, {"error": "env / headers / plain（資格情報と設定の値）は Core を動かしているマシンの WebUI からだけ入力できます"}
+    if None in secrets.values() or plain is None:
+        return 400, {"error": "env / headers / plain は文字列どうしのオブジェクト"}
     # stdio は Core のマシンでプログラムを動かす。Core 上の画面からか、承認カードを通った提案（allow_stdio）だけ
     if transport == "stdio" and not (local if allow_stdio is None else allow_stdio):
         return 400, {"error": "stdio のコネクタ（Core のマシンでプログラムを動かす）は、Core を動かしているマシンの WebUI からだけ足せます"}
@@ -115,6 +117,9 @@ def add_mcp(body: dict, *, local: bool, allow_stdio: bool | None = None) -> tupl
     else:
         return 400, {"error": "transport は stdio か http"}
     entry["access"] = access
+    field = "env" if transport == "stdio" else "headers"
+    if set(plain) & set(secrets.get(field, {})):
+        return 400, {"error": "同じキーが資格情報と設定の値の両方にあります"}
     refs = {f: {k: _vault_name(name, k) for k in m} for f, m in secrets.items()}  # mcp.json には保管庫への参照だけを書く
     names = [n for m in refs.values() for n in m.values()]
     if len(set(names)) != len(names):
@@ -129,13 +134,23 @@ def add_mcp(body: dict, *, local: bool, allow_stdio: bool | None = None) -> tupl
             data["mcpServers"] = servers
         if name in servers:
             return 409, {"error": f"{name} はもうあります"}
+        taken = sorted(set(names) & {i["name"] for i in vault.list_items()})
+        if taken:  # 別のコネクタ（foo の X-Api-Key と foo-x の Api-Key）や手で入れた項目を上書きしない
+            return 409, {"error": f"保管庫に同じ名前の項目があります: {', '.join(taken)}。使っていなければ保管庫から消してください"}
+        done: list[str] = []
         try:
             for f, m in secrets.items():
                 for k, v in m.items():
                     vault.put(refs[f][k], v, f"コネクタ {name} の {k}", [f"mcp:{name}"])
+                    done.append(refs[f][k])
         except vault.VaultError as e:
+            for n in done:  # 途中で失敗したら、この呼び出しで入れた分を残さない
+                vault.delete(n)
             return 400, {"error": str(e)}
-        entry.update({f: {k: _VAULT_REF + n for k, n in m.items()} for f, m in refs.items()})
+        if plain:
+            entry[field] = dict(plain)
+        for f, m in refs.items():
+            entry.setdefault(f, {}).update({k: _VAULT_REF + n for k, n in m.items()})
         servers[name] = entry
         envfile._atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     append_audit_log("connections", f"add mcp {name} access={access}")
@@ -157,9 +172,9 @@ def remove_mcp(name: str) -> tuple[int, dict]:
             return 404, {"error": "mcp server not found"}
         removed = servers.pop(name)
         access = removed.get("access", "write")
-        for f in ("env", "headers"):  # 参照していた保管庫の項目も消す
+        for f in ("env", "headers"):  # このコネクタのために作った保管庫の項目も消す（手で入れて参照させた項目は残す）
             for v in (removed.get(f) or {}).values():
-                if isinstance(v, str) and v.startswith(_VAULT_REF):
+                if isinstance(v, str) and v.startswith(_VAULT_REF + f"mcp-{name}-"):
                     vault.delete(v[len(_VAULT_REF):])
         envfile._atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     append_audit_log("connections", f"remove mcp {name} access={access}")

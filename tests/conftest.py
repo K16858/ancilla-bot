@@ -45,3 +45,6 @@ def _isolate_data(tmp_path_factory, monkeypatch):
     from ancilla_bot.tools import sandbox
 
     monkeypatch.setattr(sandbox, "_cache", (float("inf"), False))
+    from ancilla_bot import vault
+
+    monkeypatch.setattr(vault, "_seen", set())  # 取り出した値の記憶はプロセス全体なので、テストごとに空にする
