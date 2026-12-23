@@ -612,7 +612,10 @@ def make_server(
                 self.send_error(400, "Bad Request")
                 return
             if length > _LOGIN_BODY_LIMIT:
-                self.close_connection = True  # 読まずに切る
+                if length <= DRAIN_ON_REJECT_BYTES:
+                    self.rfile.read(length)
+                else:
+                    self.close_connection = True  # 読まずに切る
                 self._json(413, {"error": "本文が大きすぎます"})
                 return
             data = self._parse_json_dict(self.rfile.read(length))
