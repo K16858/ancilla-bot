@@ -120,6 +120,14 @@ stdio のコネクタ（Core のマシンでプログラムを動かす）と `e
 
 チャットからはツール `connector_propose(name, transport, access, command?, args?, url?)`（effect `privileged`）で足せる。承認カードが出て、承認されたら資格情報なしで追加して読み込み直す（自律実行では拒否）。資格情報が要るときは、Core のマシンの WebUI で入れる。※資格情報は今は `mcp.json` に平文で置く。保管庫（vault）ができたらそちらへ移す。
 
+`GET /api/v1/vault`（operate） — 保管庫の項目の一覧 `[{name, purpose, destinations, created_at, used_at}]`。値は返さない。agent トークンは入れない。
+
+`POST /api/v1/vault`（operate、**Core を動かしているマシン自身からの直の要求だけ**。それ以外は 403） — `{"name", "value", "purpose", "destinations": ["https://example.com" | "imap://host:993" | "mcp:<コネクタ名>", ...]}`。本文は 16 KiB まで、値は 8 KiB まで。同名は上書き。名前・値・送り先が不正、または項目があるのに鍵（`vault.key`）が無い・合わないときは 400。→ `{"ok": true, "name"}`
+
+`DELETE /api/v1/vault/{name}`（operate） — 項目をすぐ消す。無い名前は 404。
+
+保管庫の使用・拒否・追加・削除は監査ログ（`vault`）に残る。値は残さない。詳しくは [vault.md](vault.md)。
+
 接続の操作は監査ログ（`connections`、`<disable|enable|revoke> <mcp|node|token> <名前>`、コネクタの追加・削除は `<add|remove> mcp <名前> access=<read|write>`）に残る。秘密は残さない。
 
 受信箱の操作（reply / cancel / enable / disable / delete）は監査ログ（`inbox`、`<操作> <task|todo|job|routine> <id>`）に残る。

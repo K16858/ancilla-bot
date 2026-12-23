@@ -11,7 +11,7 @@ from ancilla_bot.runtime.capability import Capability, get_capability
 # ponytail: コマンド文字列の照合なので、書き方を変えれば回避できる（`.e""nv` など）。bash はもともと毎回カードなので、
 # これは見落としを止める柵。確実に止めるには、Core のファイルを bash から見えない所（別のユーザー、サンドボックス）に置く。
 _PROTECTED = re.compile(
-    r"(?<!\w)\.env(?!\w)|ancilla\.db|local_api_token|mcp\.json|homelab\.yaml|active_persona|personas/",
+    r"(?<!\w)\.env(?!\w)|ancilla\.db|vault\.key|local_api_token|mcp\.json|homelab\.yaml|active_persona|personas/",
     re.IGNORECASE,
 )
 _RISKY_EFFECTS = {"external_write", "send", "destructive"}

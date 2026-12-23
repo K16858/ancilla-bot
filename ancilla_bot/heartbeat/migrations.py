@@ -259,6 +259,15 @@ def _v16_job_result(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE user_tasks ADD COLUMN result TEXT NOT NULL DEFAULT ''")
 
 
+def _v17_vault_items(conn: sqlite3.Connection) -> None:
+    """保管庫（資格情報）。値は暗号文だけ。鍵は DB とは別のファイル（vault.key）。"""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS vault_items ("
+        "name TEXT PRIMARY KEY, purpose TEXT NOT NULL DEFAULT '', destinations TEXT NOT NULL, "
+        "ciphertext TEXT NOT NULL, created_at TEXT NOT NULL, used_at TEXT)"
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -275,6 +284,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v14_channel_threads,
     _v15_morning_brief_prompt,
     _v16_job_result,
+    _v17_vault_items,
 ]
 BASELINE = 1
 

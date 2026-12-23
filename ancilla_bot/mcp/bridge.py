@@ -7,6 +7,7 @@ from typing import Any, Callable
 from loguru import logger
 
 from ancilla_bot.mcp.manager import McpManager, get_manager
+from ancilla_bot.vault import scrub
 
 _MCP_TOOL_NAMES: set[str] = set()
 _META_REGISTERED = False
@@ -35,7 +36,7 @@ def _tool_schema(tool_input_schema: dict[str, Any] | None) -> dict[str, Any]:
 
 def _make_mcp_tool(server: str, tool_name: str) -> Callable[..., str]:
     def _call(**kwargs: Any) -> str:
-        return get_manager().call_tool(server, tool_name, dict(kwargs))
+        return scrub(get_manager().call_tool(server, tool_name, dict(kwargs)))  # 保管庫の値をエコーするサーバーでもモデルには渡さない
 
     _call.__name__ = namespaced_tool_name(server, tool_name)
     return _call
@@ -48,7 +49,7 @@ def mcp_list_resources(**kwargs: Any) -> str:
 
 def mcp_read_resource(server: str, uri: str, **kwargs: Any) -> str:
     _ = kwargs
-    return get_manager().read_resource(server, uri)
+    return scrub(get_manager().read_resource(server, uri))
 
 
 def mcp_list_prompts(**kwargs: Any) -> str:
@@ -63,7 +64,7 @@ def mcp_get_prompt(
     **kwargs: Any,
 ) -> str:
     _ = kwargs
-    return get_manager().get_prompt(server, name, arguments)
+    return scrub(get_manager().get_prompt(server, name, arguments))
 
 
 _META_DESCRIPTIONS: dict[str, str] = {

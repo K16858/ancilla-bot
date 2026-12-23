@@ -250,6 +250,15 @@ def main() -> int:
     api_tok_sub.add_parser("revoke", help="トークンを失効").add_argument("name")
     api_tok_sub.add_parser("list", help="トークン一覧")
 
+    vault_parser = subparsers.add_parser("vault", help="保管庫（コネクタの API キーなどの資格情報）")
+    vault_sub = vault_parser.add_subparsers(dest="vault_command", required=True)
+    vs = vault_sub.add_parser("set", help="値を保管（値は標準入力か、画面に出さない入力で受ける。同名は上書き）")
+    vs.add_argument("name")
+    vs.add_argument("--purpose", default="", help="何のための値か")
+    vs.add_argument("--for", dest="destinations", action="append", required=True, metavar="DEST", help="使ってよい先（https://example.com / imap://host:993 / mcp:名前）。複数可")
+    vault_sub.add_parser("list", help="一覧（値は出ません）")
+    vault_sub.add_parser("rm", help="項目を消す").add_argument("name")
+
     timer_parser = subparsers.add_parser("timer", help="カウントダウンタイマーの操作")
     timer_sub = timer_parser.add_subparsers(dest="timer_command", required=True)
     tl_p = timer_sub.add_parser("list", help="タイマー一覧")
@@ -353,6 +362,10 @@ def main() -> int:
         from ancilla_bot.cli.commands.api import cmd_api
 
         return cmd_api(args)
+    if args.command == "vault":
+        from ancilla_bot.cli.commands.vault import cmd_vault
+
+        return cmd_vault(args)
     if args.command == "timer":
         from ancilla_bot.cli.commands.timer import cmd_timer
 

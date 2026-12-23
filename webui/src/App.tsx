@@ -1019,6 +1019,51 @@ function LoginCodeForm({ setMsg }: { setMsg: (m?: string) => void }) {
   );
 }
 
+type VaultItem = { name: string; purpose: string; destinations: string[]; created_at: string; used_at: string | null };
+
+// 保管庫。値は Core のマシンで開いたときだけ入れられ、保存後はどこにも表示されない
+function VaultSection({ setMsg }: { setMsg: (m?: string) => void }) {
+  const [bump, setBump] = useState(0);
+  const [f, setF] = useState({ name: "", value: "", purpose: "", dest: "" });
+  const r = useGet<VaultItem[]>("/vault", bump);
+  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const act = async (fn: () => Promise<unknown>, after?: () => void) => {
+    try { await fn(); setMsg(undefined); after?.(); setBump((x) => x + 1); } catch (e) { setMsg(String((e as Error).message)); }
+  };
+  const save = () => act(
+    () => post("/vault", { name: f.name, value: f.value, purpose: f.purpose, destinations: f.dest.split(/[\s,]+/).filter(Boolean) }),
+    () => setF({ name: "", value: "", purpose: "", dest: "" }), // 入れた値を画面に残さない
+  );
+  return (
+    <>
+      <h2>保管庫</h2>
+      <p className="dim">API キーなどの資格情報。暗号化して置き、使ってよい先にだけ Core が直接渡します。AI には名前・用途・使ってよい先しか見えず、値は誰にも再表示されません。</p>
+      <Async r={r}>
+        {(items) => items.length === 0 ? <p>保管している項目はありません。</p> : (
+          <ul>
+            {items.map((i) => (
+              <li key={i.name}>
+                <strong>{i.name}</strong> <span className="dim">{i.purpose && `${i.purpose}・`}使ってよい先 {i.destinations.join(", ")}・保管 {i.created_at}・最後に使用 {i.used_at ?? "まだ"}</span>{" "}
+                <button type="button" onClick={() => { if (confirm(`保管庫の ${i.name} を消します。使っているコネクタはつながらなくなります`)) void act(() => del(`/vault/${encodeURIComponent(i.name)}`)); }}>削除</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Async>
+      {onCore
+        ? <details>
+          <summary>値を保管する</summary>
+          <p><label>名前 <input value={f.name} onChange={(e) => set("name", e.target.value)} placeholder="weather-api-key" /></label>{" "}
+            <label>用途 <input value={f.purpose} onChange={(e) => set("purpose", e.target.value)} /></label></p>
+          <p><label>使ってよい先（空白区切り） <input value={f.dest} onChange={(e) => set("dest", e.target.value)} placeholder="https://api.example.com mcp:github" /></label></p>
+          <p><label>値 <input type="password" autoComplete="off" value={f.value} onChange={(e) => set("value", e.target.value)} /></label>{" "}
+            <button type="button" onClick={() => void save()}>保管する</button></p>
+        </details>
+        : <p className="dim">値は、Core を動かしているマシンでこの画面を開くか、そのマシンで <code>ancilla vault set</code> を実行して入れます（Docker なら <code>docker compose exec</code> 経由）。</p>}
+    </>
+  );
+}
+
 function ConnectionsView({ me }: { me?: Me }) {
   const [bump, setBump] = useState(0);
   const [msg, setMsg] = useState<string>();
@@ -1057,6 +1102,7 @@ function ConnectionsView({ me }: { me?: Me }) {
               </ul>
             )}
             {canOperate && <AddMcpForm run={run} setMsg={setMsg} />}
+            {canOperate && <VaultSection setMsg={setMsg} />}
             {canOperate && <LoginCodeForm setMsg={setMsg} />}
             <h2>Node（機械）</h2>
             {d.nodes.length === 0 ? <p>Node は登録されていません。</p> : (

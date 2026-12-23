@@ -8,7 +8,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from ancilla_bot import packs, settings
+from ancilla_bot import packs, settings, vault
 from ancilla_bot.cli import envfile
 from ancilla_bot.heartbeat.db import append_audit_log
 from ancilla_bot.api import tokens
@@ -70,6 +70,11 @@ def _reload() -> dict[str, str] | None:
 
 
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+_VAULT_REF = "vault:"
+
+
+def _vault_name(server: str, key: str) -> str:
+    return f"mcp-{server}-{re.sub(r'[^a-z0-9_-]', '_', key.lower())}"[:64]
 
 
 def _str_map(v: Any) -> dict[str, str] | None:
@@ -110,7 +115,10 @@ def add_mcp(body: dict, *, local: bool, allow_stdio: bool | None = None) -> tupl
     else:
         return 400, {"error": "transport は stdio か http"}
     entry["access"] = access
-    entry.update(secrets)  # ponytail: 資格情報は今は mcp.json に平文で置く。vault ができたら参照（vault://名前）だけをここに書く
+    refs = {f: {k: _vault_name(name, k) for k in m} for f, m in secrets.items()}  # mcp.json には保管庫への参照だけを書く
+    names = [n for m in refs.values() for n in m.values()]
+    if len(set(names)) != len(names):
+        return 400, {"error": "env / headers のキーが、大文字小文字や記号を除くと重なっています"}
     path = _mcp_path()
     with _lock:
         data, servers = _mcp_servers(path)
@@ -121,6 +129,13 @@ def add_mcp(body: dict, *, local: bool, allow_stdio: bool | None = None) -> tupl
             data["mcpServers"] = servers
         if name in servers:
             return 409, {"error": f"{name} はもうあります"}
+        try:
+            for f, m in secrets.items():
+                for k, v in m.items():
+                    vault.put(refs[f][k], v, f"コネクタ {name} の {k}", [f"mcp:{name}"])
+        except vault.VaultError as e:
+            return 400, {"error": str(e)}
+        entry.update({f: {k: _VAULT_REF + n for k, n in m.items()} for f, m in refs.items()})
         servers[name] = entry
         envfile._atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     append_audit_log("connections", f"add mcp {name} access={access}")
@@ -140,7 +155,12 @@ def remove_mcp(name: str) -> tuple[int, dict]:
         data, servers = _mcp_servers(path)
         if data is None or not isinstance(servers.get(name), dict):
             return 404, {"error": "mcp server not found"}
-        access = servers.pop(name).get("access", "write")
+        removed = servers.pop(name)
+        access = removed.get("access", "write")
+        for f in ("env", "headers"):  # 参照していた保管庫の項目も消す
+            for v in (removed.get(f) or {}).values():
+                if isinstance(v, str) and v.startswith(_VAULT_REF):
+                    vault.delete(v[len(_VAULT_REF):])
         envfile._atomic_write(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     append_audit_log("connections", f"remove mcp {name} access={access}")
     errors = _reload()

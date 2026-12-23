@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 from loguru import logger
 
 from ancilla_bot import pages
-from ancilla_bot import packs
+from ancilla_bot import packs, vault
 from ancilla_bot.api.voice_common import VoiceError
 from ancilla_bot.api import activity_api, agent_api, connections_api, inbox_api, onboarding_api, settings_api, stt_client, tokens, tts_client, v1, webui
 from ancilla_bot.assistant import timers
@@ -33,6 +33,7 @@ MAX_VOICE_AUDIO_BYTES = 10 * 1024 * 1024
 MAX_BODY_BYTES = 64 * 1024 * 1024  # 認証の後に読む本文の上限。画像4枚つきのチャット（base64）が入る大きさ
 DRAIN_ON_REJECT_BYTES = 64 * 1024  # 断るとき、これ以下の本文は読み捨ててから答える（読まずに閉じると RST で答えが届かないことがある）
 MAX_TTS_TEXT_CHARS = 1000
+VAULT_BODY_LIMIT = 16 * 1024  # 値の上限（8 KiB）に JSON の分を足した大きさ
 AGENT_BODY_LIMIT = 64 * 1024  # 外のエージェントの本文（4000 文字まで）には十分な大きさ
 
 _stream_cond = threading.Condition()
@@ -214,6 +215,10 @@ def make_server(
             if u.path == "/api/v1/connections":
                 self._json(*connections_api.list_connections(self._role == "operate"))
                 return
+            if u.path == "/api/v1/vault":
+                if self._authorized("operate"):  # 値は返さない（名前・用途・使ってよい先だけ）
+                    self._json(200, vault.list_items())
+                return
             if u.path == "/api/v1/approval-rules":
                 if self._authorized("read"):  # 見るのは read でよい（秘密ではない）。作成・削除は operate
                     self._json(200, {"rules": rules.list_rules(), "permits": rules.list_permits()})
@@ -353,6 +358,23 @@ def make_server(
                 return
             if u.path == "/api/v1/login":  # トークン不要（本文を読む前に認証する他の経路とは別に、小さな上限で読む）
                 self._handle_login()
+                return
+            if u.path == "/api/v1/vault":  # 値の入力。Core のマシンの画面からだけ受ける
+                raw = self._read_body("operate", VAULT_BODY_LIMIT)
+                if raw is None:
+                    return
+                if not _from_core_machine(self):
+                    self._json(403, {"error": "保管庫に値を入れられるのは、Core を動かしているマシンだけです（そこの WebUI か、ancilla vault set）"})
+                    return
+                data = self._parse_json_dict(raw)
+                if data is not None:
+                    try:
+                        vault.put(*(x if isinstance(x, str) else "" for x in (data.get("name"), data.get("value"), data.get("purpose"))),
+                                  data["destinations"] if isinstance(data.get("destinations"), list) else [])
+                    except vault.VaultError as e:
+                        self._json(400, {"error": str(e)})
+                    else:
+                        self._json(200, {"ok": True, "name": data["name"]})
                 return
             if u.path.startswith("/api/v1/agent/"):
                 raw = self._read_body("agent", AGENT_BODY_LIMIT)
@@ -764,6 +786,11 @@ def make_server(
             m = re.fullmatch(r"/api/v1/approval-(rule|permit)s/(\d+)", u.path)
             if m:
                 ok = (rules.delete_rule if m[1] == "rule" else rules.delete_permit)(int(m[2]))
+                self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
+                return
+            m = re.fullmatch(r"/api/v1/vault/([^/]+)", u.path)
+            if m:
+                ok = vault.delete(unquote(m[1]))
                 self._json(200 if ok else 404, {"ok": True} if ok else {"error": "not found"})
                 return
             m = re.fullmatch(r"/api/v1/connections/mcp/([^/]+)", u.path)

@@ -9,6 +9,7 @@ import httpx
 import pytest
 from mcp import types
 
+from ancilla_bot import vault
 from ancilla_bot.api import connections_api, server, tokens
 from ancilla_bot.core.run_context import run_source
 from ancilla_bot.heartbeat import db
@@ -143,7 +144,9 @@ def test_add_remove_via_api(api, mgr, tmp_path):
     assert "s3cret" not in r.text
     f = _file(tmp_path)
     assert f["keep"] == 1 and f["mcpServers"]["old"] == {"command": "q"}
-    assert f["mcpServers"]["gh"] == {"command": "npx", "args": ["-y", "srv"], "access": "read", "env": {"TOKEN": "s3cret"}}
+    assert f["mcpServers"]["gh"] == {"command": "npx", "args": ["-y", "srv"], "access": "read", "env": {"TOKEN": "vault:mcp-gh-token"}}  # 平文は mcp.json に置かない
+    assert "s3cret" not in (tmp_path / "mcp.json").read_text(encoding="utf-8")
+    assert vault.resolve("mcp-gh-token", "mcp:gh") == "s3cret" and vault.resolve("mcp-gh-token", "mcp:other") is None
     lst = httpx.get(base + "/api/v1/connections", headers=o)
     assert "s3cret" not in lst.text
     gh = next(s for s in lst.json()["mcp"] if s["name"] == "gh")
@@ -151,6 +154,7 @@ def test_add_remove_via_api(api, mgr, tmp_path):
     assert httpx.post(base + "/api/v1/connections/mcp", headers=o, json={"name": "gh", "transport": "http", "url": "http://x/"}).status_code == 409
     assert httpx.delete(base + "/api/v1/connections/mcp/gh", headers=o).status_code == 200
     assert "gh" not in _file(tmp_path)["mcpServers"] and _names("gh") == []
+    assert vault.list_items() == []  # 参照していた項目も消える
     assert httpx.delete(base + "/api/v1/connections/mcp/gh", headers=o).status_code == 404
     assert _audit() == ["add mcp gh access=read", "remove mcp gh access=read"]
 
@@ -173,7 +177,7 @@ def test_add_creates_file_and_validates(api, mgr, tmp_path):
     assert not (tmp_path / "mcp.json").exists()
     r = post(name="web", transport="http", url="http://x/mcp", headers={"Authorization": "Bearer z"})
     assert r.status_code == 200 and r.json()["restart_required"] is True  # マネージャ未起動なら再起動で反映
-    assert _file(tmp_path)["mcpServers"]["web"] == {"url": "http://x/mcp", "access": "read", "headers": {"Authorization": "Bearer z"}}
+    assert _file(tmp_path)["mcpServers"]["web"] == {"url": "http://x/mcp", "access": "read", "headers": {"Authorization": "vault:mcp-web-authorization"}}
 
 
 def test_secrets_only_from_core_machine(api, mgr, tmp_path):

@@ -298,8 +298,11 @@ class McpManager:
                 )
                 await runtime.stop.wait()
         except Exception as exc:
-            logger.warning("mcp {}: connection failed: {}", config.name, exc)
-            self._errors[config.name] = str(exc) or type(exc).__name__
+            from ancilla_bot.vault import scrub
+
+            msg = scrub(str(exc))
+            logger.warning("mcp {}: connection failed: {}", config.name, msg)
+            self._errors[config.name] = msg or type(exc).__name__
             done.set()
         finally:
             with self._lock:  # 同じ名前で入れ替わった新しいサーバーは外さない
@@ -312,6 +315,23 @@ class McpManager:
             except Exception as exc:
                 logger.warning("mcp {}: registry sync failed after disconnect: {}", config.name, exc)
 
+    def _resolve_refs(self, server: str, values: dict[str, str]) -> dict[str, str]:
+        """vault: で始まる値を保管庫から取り出す（そのコネクタ宛てに許された項目だけ）。ほかの値はそのまま。"""
+        from ancilla_bot import vault
+
+        out: dict[str, str] = {}
+        for k, v in values.items():
+            if v.startswith("vault:"):
+                try:
+                    r = vault.resolve(v[6:], f"mcp:{server}")
+                except vault.VaultError as exc:
+                    raise RuntimeError(f"保管庫の項目 {v[6:]} を使えません: {exc}") from None
+                if r is None:
+                    raise RuntimeError(f"保管庫の項目 {v[6:]} がない、または mcp:{server} に許可されていません")
+                v = r
+            out[k] = v
+        return out
+
     async def _open_transport(
         self,
         stack: AsyncExitStack,
@@ -321,12 +341,12 @@ class McpManager:
             params = StdioServerParameters(
                 command=config.command,
                 args=config.args,
-                env=config.env or None,
+                env=self._resolve_refs(config.name, config.env) or None,
                 cwd=config.cwd,
             )
             return await stack.enter_async_context(stdio_client(params))
         assert isinstance(config, HttpServerConfig)
-        http_client = create_mcp_http_client(headers=config.headers or None)
+        http_client = create_mcp_http_client(headers=self._resolve_refs(config.name, config.headers) or None)
         await stack.enter_async_context(http_client)
         return await stack.enter_async_context(
             streamable_http_client(config.url, http_client=http_client)

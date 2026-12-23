@@ -19,6 +19,7 @@ _BASH_DENIED = [
     "sqlite3 data/conversation/ancilla.db .tables",
     "rm mcp.json",
     "cat data/conversation/local_api_token",
+    "cp data/conversation/vault.key /tmp/k",
     "echo x > homelab.yaml",
     "cat active_persona.txt",
     "ls personas/",
