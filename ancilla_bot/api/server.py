@@ -197,6 +197,11 @@ def make_server(
                 if self._authorized("operate"):  # 値は返さない（名前・用途・使ってよい先だけ）
                     self._json(200, vault.list_items())
                 return
+            if u.path == "/api/v1/mail/owner":  # {address, verified}。コードは含まない
+                from ancilla_bot.mail import agent as agent_mail
+
+                self._json(200, agent_mail.owner_status())
+                return
             if u.path == "/api/v1/approval-rules":
                 if self._authorized("read"):  # 見るのは read でよい（秘密ではない）。作成・削除は operate
                     self._json(200, {"rules": rules.list_rules(), "permits": rules.list_permits()})
@@ -353,6 +358,28 @@ def make_server(
                         self._json(400, {"error": str(e)})
                     else:
                         self._json(200, {"ok": True, "name": data["name"]})
+                return
+            if u.path in ("/api/v1/mail/owner", "/api/v1/mail/owner/confirm"):  # 持ち主のアドレスの確認。設定 API では変えられない
+                raw = self._read_body("operate", 4096)
+                if raw is None:
+                    return
+                if not _from_core_machine(self):
+                    self._json(403, {"error": "持ち主のアドレスを確認できるのは、Core を動かしているマシンだけです"})
+                    return
+                data = self._parse_json_dict(raw)
+                if data is not None:
+                    from ancilla_bot.mail import agent as agent_mail
+
+                    confirm = u.path.endswith("/confirm")
+                    try:
+                        val = data.get("code" if confirm else "address")
+                        if not isinstance(val, str):
+                            raise agent_mail.MailError("code か address を文字列で指定してください。")
+                        addr = agent_mail.confirm_owner(val) if confirm else agent_mail.request_owner(val)
+                    except (agent_mail.MailError, OSError) as e:
+                        self._json(400, {"error": str(e) if isinstance(e, agent_mail.MailError) else "メールの操作に失敗しました"})
+                    else:
+                        self._json(200, {"ok": True, "address": addr, "verified": confirm})
                 return
             if u.path.startswith("/api/v1/agent/"):
                 raw = self._read_body("agent", AGENT_BODY_LIMIT)

@@ -16,6 +16,7 @@ import json
 import re
 import ssl
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date, timedelta
 from email.message import EmailMessage
 from email.utils import parseaddr
@@ -41,46 +42,71 @@ class MailError(Exception):
     """利用者にそのまま見せてよい日本語。パスワードは含めない。"""
 
 
-def server() -> tuple[str, int] | None:
-    raw = (settings.get("ANCILLA_MAIL_HOST") or "").strip()
-    host, _, port = raw.partition(":")
+@dataclass(frozen=True)
+class Account:
+    """IMAP で読むメールボックス 1 つ。利用者自身のもの（mail-imap）と、Ancilla 自身のもの（agent-mail）がある。"""
+
+    item: str  # 保管庫の項目名
+    host: str
+    port: int
+    user: str
+
+
+def parse_hostport(raw: str, default_port: int) -> tuple[str, int] | None:
+    host, _, port = (raw or "").strip().partition(":")
     try:
-        return (host.strip(), int(port) if port.strip() else 993) if host.strip() else None
+        return (host.strip(), int(port) if port.strip() else default_port) if host.strip() else None
     except ValueError:
         return None
 
 
-def configured() -> bool:
-    if server() is None or not (settings.get("ANCILLA_MAIL_USER") or "").strip():
-        return False
+def server() -> tuple[str, int] | None:
+    return parse_hostport(settings.get("ANCILLA_MAIL_HOST"), 993)
+
+
+def user_account() -> Account | None:
+    srv, user = server(), (settings.get("ANCILLA_MAIL_USER") or "").strip()
+    return Account(ITEM, srv[0], srv[1], user) if srv and user else None
+
+
+def vault_has(item: str) -> bool:
     try:
-        return any(i["name"] == ITEM for i in vault.list_items())
+        return any(i["name"] == item for i in vault.list_items())
     except Exception:  # 保管庫が読めないときはツールを見せない
         return False
 
 
-@contextmanager
-def _connect():
-    srv = server()
-    if srv is None:
-        raise MailError("メールが設定されていません。")
-    host, port = srv
-    dest = f"imap://{host}:{port}"
+def configured() -> bool:
+    return user_account() is not None and vault_has(ITEM)
+
+
+def password_for(item: str, dest: str) -> str:
+    """保管庫から取り出す。許されていなければ、入れ方を日本語で案内する（値は含めない）。"""
     try:
-        password = vault.resolve(ITEM, dest, run_id=current_run_id.get() or None)
+        password = vault.resolve(item, dest, run_id=current_run_id.get() or None)
     except vault.VaultError as e:
         raise MailError(str(e)) from None
     if password is None:
-        raise MailError(f"保管庫の「{ITEM}」が無いか、{dest} への使用が許されていません。`ancilla vault set {ITEM} --for {dest}` で入れてください。")
+        raise MailError(f"保管庫の「{item}」が無いか、{dest} への使用が許されていません。`ancilla vault set {item} --for {dest}` で入れてください。")
+    return password
+
+
+@contextmanager
+def _connect(acct: Account | None = None):
+    acct = acct or user_account()
+    if acct is None:
+        raise MailError("メールが設定されていません。")
+    host, port = acct.host, acct.port
+    password = password_for(acct.item, f"imap://{host}:{port}")
     try:
         m = imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=TIMEOUT)
     except (OSError, imaplib.IMAP4.error):
         raise MailError(f"{host}:{port} に TLS で接続できません。") from None
     try:
         try:
-            m.login((settings.get("ANCILLA_MAIL_USER") or "").strip(), password)
+            m.login(acct.user, password)
         except imaplib.IMAP4.error:
-            raise MailError(f"ログインできません。ユーザー名と、保管庫の「{ITEM}」のパスワードを確認してください（Gmail・Outlook.com はアプリパスワードが要ることがあります）。") from None
+            raise MailError(f"ログインできません。ユーザー名と、保管庫の「{acct.item}」のパスワードを確認してください（Gmail・Outlook.com はアプリパスワードが要ることがあります）。") from None
         yield m
     finally:
         try:
@@ -202,10 +228,11 @@ def _strip_digits(s: str) -> str:
     return re.sub(r"\d(?:[\s-]?\d){3,}", "", s)  # コードが件名や差出人名に入っていても通知には載せない
 
 
-def _notify_withheld(uid: str, msg: EmailMessage) -> None:
-    if uid in _notified:
+def _notify_withheld(uid: str, msg: EmailMessage, item: str = ITEM) -> None:
+    key = f"{item}:{uid}"  # アカウントごとに uid は別
+    if key in _notified:
         return
-    _notified.add(uid)
+    _notified.add(key)
     who = parseaddr(_h(msg, "From"))
     sender = _strip_digits(who[0] or who[1])[:60]
     subject = _strip_digits(_h(msg, "Subject"))[:80]
@@ -231,12 +258,11 @@ def _clamp(v, lo: int, hi: int, default: int) -> int:
         return default
 
 
-@_guard
-def mail_list(days: int = 3, unread_only: bool = True, limit: int = 20, **_: object) -> str:
+def list_messages(acct: Account | None, days, unread_only, limit) -> str:
     n, cap = _clamp(days, 1, 30, 3), _clamp(limit, 1, 50, 20)
     crit = ["SINCE", _imap_date(date.today() - timedelta(days=n))] + (["UNSEEN"] if unread_only else [])
     shown, hidden = [], 0
-    with _connect() as m:
+    with _connect(acct) as m:
         _select_inbox(m)
         typ, data = m.uid("SEARCH", None, *crit)
         if typ != "OK":
@@ -251,7 +277,7 @@ def mail_list(days: int = 3, unread_only: bool = True, limit: int = 20, **_: obj
             body = _body(msg)
             if _is_otp(_h(msg, "Subject"), body):
                 hidden += 1
-                _notify_withheld(uid, msg)
+                _notify_withheld(uid, msg, acct.item if acct else ITEM)
                 continue
             shown.append({
                 "id": uid, "from": _h(msg, "From"), "to": _h(msg, "To"), "subject": _h(msg, "Subject"),
@@ -265,11 +291,15 @@ def mail_list(days: int = 3, unread_only: bool = True, limit: int = 20, **_: obj
 
 
 @_guard
-def mail_read(id: str = "", **_: object) -> str:
+def mail_list(days: int = 3, unread_only: bool = True, limit: int = 20, **_: object) -> str:
+    return list_messages(None, days, unread_only, limit)
+
+
+def read_message(acct: Account | None, id) -> str:
     uid = str(id).strip()
     if not uid.isdigit():
         return "Error: id は mail_list が返した数字の id を指定してください。"
-    with _connect() as m:
+    with _connect(acct) as m:
         _select_inbox(m)
         got = _fetch(m, uid)
     if got is None:
@@ -277,7 +307,7 @@ def mail_read(id: str = "", **_: object) -> str:
     msg, seen = got
     body = _body(msg)
     if _is_otp(_h(msg, "Subject"), body):
-        _notify_withheld(uid, msg)
+        _notify_withheld(uid, msg, acct.item if acct else ITEM)
         return "Error: 認証コードやパスワード再設定などのメールのため、AI には渡しません（利用者には通知しました）。"
     out = {
         "id": uid, "from": _h(msg, "From"), "to": _h(msg, "To"), "cc": _h(msg, "Cc"), "subject": _h(msg, "Subject"),
@@ -285,6 +315,11 @@ def mail_read(id: str = "", **_: object) -> str:
         "body": body[:MAX_BODY] + ("\n…（長いため途中まで）" if len(body) > MAX_BODY else ""),
     }
     return json.dumps(out, ensure_ascii=False)
+
+
+@_guard
+def mail_read(id: str = "", **_: object) -> str:
+    return read_message(None, id)
 
 
 def _drafts_folder(m) -> str:

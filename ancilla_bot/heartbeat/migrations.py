@@ -287,6 +287,15 @@ def _v18_morning_brief_mail(conn: sqlite3.Connection) -> None:
     conn.execute("UPDATE routines SET prompt = ? WHERE prompt = ?", (TEMPLATES["morning-brief"]["prompt"], _MORNING_BRIEF_V3))
 
 
+def _v19_mail_owner(conn: sqlite3.Connection) -> None:
+    """Ancilla のメールの持ち主のアドレス（1 件だけ）。確認コードは sha256 だけ置く。verified_at が空の間は持ち主なし。"""
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS mail_owner ("
+        "id INTEGER PRIMARY KEY CHECK (id = 1), address TEXT NOT NULL, code_hash TEXT NOT NULL DEFAULT '', "
+        "expires_at TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0, verified_at TEXT)"
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -305,6 +314,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v16_job_result,
     _v17_vault_items,
     _v18_morning_brief_mail,
+    _v19_mail_owner,
 ]
 BASELINE = 1
 

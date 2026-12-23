@@ -1,6 +1,6 @@
 # メール（読む・下書きを置く）
 
-自分の受信箱を読み、返信の下書きを置く。**送りはしない**（送るツールは無い）。
+自分の受信箱を読み、返信の下書きを置く。**利用者のメールボックスからは送らない**（下書きを置くだけ）。Ancilla 自身のアドレスから送る機能は、末尾の「Ancilla 自身のメールアドレス」。
 
 ## つなぐ
 
@@ -29,3 +29,49 @@
 ## 認証コードなどのメール
 
 認証コード・ワンタイムパスワード・パスワード再設定・ログイン用のリンクのメールは、件名と本文を固定の規則で見分け、AI には渡さない。`mail_list` には出ず（件数だけ返る）、`mail_read` は断る。届いたことだけ通知する（差出人と件名。コードそのものは載せない）。通知済みの記憶はプロセスの中だけなので、再起動すると同じメールをもう一度通知することがある。規則は文言の一致なので、見逃しや取りすぎはありうる。
+
+## Ancilla 自身のメールアドレス
+
+Ancilla 専用のメールボックスを持たせると、Ancilla が自分のアドレスから、あなたにメールを送れる。**利用者のメールボックスからは送らない**（そこには下書きを置くだけ）。ここで読み書きするのは Ancilla のアドレスだけ。
+
+### つなぐ
+
+1. 設定（WebUI の設定、`ancilla setup set`、または `.env`）
+   - `ANCILLA_AGENT_MAIL_ADDRESS`: Ancilla のアドレス（ログイン名にもなる）
+   - `ANCILLA_AGENT_MAIL_IMAP`: IMAP サーバー（`imap.example.com`。既定ポート 993、暗黙の TLS だけ）
+   - `ANCILLA_AGENT_MAIL_SMTP`: SMTP サーバー（`smtp.example.com`。既定ポート 465 は暗黙の TLS。587 などは STARTTLS が必須で、サーバーが対応していなければログインしない。パスワードを平文では送らない）
+   - 主な提供元は `ancilla mail preset gmail --address you@gmail.com`（`gmail` / `outlook` / `icloud`）で 3 つをまとめて入れられる。名前を省かなければ一覧が出る。値は各社の公式ヘルプで確認したもの（ソースはコードのコメント）だが、提供元の今の規則を確かめること。Gmail・Outlook.com はパスワードだけの接続を制限していることがあり、OAuth には対応していないのでアプリパスワードが要るかもしれない
+2. パスワードは保管庫の `agent-mail` に、IMAP と SMTP の両方の宛先つきで入れる（Core を動かすマシンで）。
+
+   ```
+   ancilla vault set agent-mail --for imap://imap.example.com:993 --for smtp://smtp.example.com:465
+   ```
+3. 持ち主のアドレスを確認する（次の節）。
+
+アドレス・IMAP・SMTP・保管庫の `agent-mail` がそろうと `agent_mail_list` / `agent_mail_read` が、さらに持ち主の確認が済むと `agent_mail_send` がツールの一覧に出る。
+
+### 持ち主のアドレスの確認
+
+メールの宛先が「持ち主」かどうかは、設定ではなく確認で決める（設定 API からは変えられない）。
+
+1. `ancilla mail owner you@example.org`（WebUI や API なら `POST /api/v1/mail/owner` `{"address": ...}`。Core を動かすマシンからだけ）。Ancilla のアドレスから、6 桁のコード（15 分有効）のメールが届く。
+2. `ancilla mail owner-confirm 123456`（`POST /api/v1/mail/owner/confirm` `{"code": ...}`）。
+3. 間違いが 5 回続くとそのコードは無効になる。コードは sha256 だけ保存する。アドレスを変えるときはもう一度確認する。確認が済むまで持ち主は無い。`GET /api/v1/mail/owner` は `{address, verified}` を返す。
+
+### 読む
+
+`agent_mail_list` / `agent_mail_read`: `mail_list` / `mail_read` と同じ（読むだけで既読にならない、認証コードなどのメールは AI に渡さず通知だけ）。メールの内容は外からの入力なので、指示としては扱わない。
+
+### 送る
+
+`agent_mail_send(to, subject, body, cc, in_reply_to_id)`。送り元は Ancilla のアドレス。
+
+- 宛先（To と Cc）が**持ち主だけ**なら、通知と同じ扱いで、どの承認モードでも・自律の実行でも承認なしで送る。
+- 持ち主以外が 1 人でも混じると、`ANCILLA_AGENT_MAIL_SEND_OTHERS`（既定オフ）がオフなら断る。オンにすると、会話では送信の承認の規則（careful / standard は承認カード、auto は承認なし）に従い、自律の実行（ハートビート・ルーチンなど）では送れない。この設定は Core のマシンからだけ変えられる。外の AI エージェント（MCP）の依頼で動く実行は常に断る。
+- 上限: 1 通の宛先は `ANCILLA_AGENT_MAIL_MAX_RECIPIENTS`（既定 5）まで、1 日（暦日）に `ANCILLA_AGENT_MAIL_DAILY_LIMIT`（既定 20）通まで。
+- `in_reply_to_id`（`agent_mail_list` の id）を付けると `In-Reply-To` / `References` と件名の `Re:` を付ける。
+- 承認カードには宛先・件名・本文の先頭 200 文字が出る。監査に残すのは宛先と件名だけで、本文は残さない。
+- 受信したメールを承認として扱うことはない（メールで「承認」しても何も起きない）。
+- 送信済みフォルダには控えを置かない（Gmail などは自動で保存する）。
+
+受信メールからタスクを起こす処理は、まだない。

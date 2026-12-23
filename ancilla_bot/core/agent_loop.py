@@ -479,8 +479,9 @@ def _agent_loop_turns(
                     )
                     continue
                 prev_call = call_key
-            logger.info("tool_call action={} args={}", parsed_result.action, args)
-            append_audit_log(parsed_result.action, str(args))
+            shown = {k: v for k, v in args.items() if k != "body"} if parsed_result.action == "agent_mail_send" else args  # メールの本文は記録しない
+            logger.info("tool_call action={} args={}", parsed_result.action, shown)
+            append_audit_log(parsed_result.action, str(shown))
             try:
                 arg_error = parsed_result.args_error or validate_args(parsed_result.action, args)
                 if arg_error:  # 実行せず、誤りをモデルに返す（ツールの失敗としては数えない）

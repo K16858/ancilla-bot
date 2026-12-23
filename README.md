@@ -113,9 +113,11 @@ Set `ANCILLA_NOTES_DIR` to your vault folder (WebUI settings, or `ancilla setup 
 
 Set `ANCILLA_CALENDAR_URLS` to your calendar's secret iCalendar address (WebUI settings, or `ancilla setup set ANCILLA_CALENDAR_URLS=<url>`) and today's events show up in the morning brief (`calendar_events`). Most calendars (Google, iCloud, Outlook, Nextcloud, ...) offer a "secret address in iCal format" / ICS subscription link; separate several with spaces, `webcal://` is accepted. The URL contains a secret token, so Ancilla stores it as a secret and never prints it. Events are only read, never changed. Leave it empty to turn the feature off.
 
-### Mail (read-only, drafts only)
+### Mail (read-only, drafts only; Ancilla's own address)
 
 Set `ANCILLA_MAIL_HOST` and `ANCILLA_MAIL_USER` (WebUI settings, or `ancilla setup set ANCILLA_MAIL_HOST=imap.example.com`) and put the password in the vault with `ancilla vault set mail-imap --for imap://imap.example.com:993`. Ancilla can then list and read your inbox (`mail_list` / `mail_read`; mail is not marked as read), and with `ANCILLA_MAIL_DRAFTS` on it can save reply drafts in your Drafts folder (`mail_draft`). It never sends mail, and messages with one-time codes or password-reset links are never shown to the model (you only get a notification). TLS only. See [`docs/mail.md`](docs/mail.md).
+
+Ancilla can also have its own mailbox (`ANCILLA_AGENT_MAIL_*`, password in the vault as `agent-mail`; `ancilla mail preset gmail|outlook|icloud --address <addr>` fills the servers). You verify your own address with a one-time code (`ancilla mail owner <addr>`, then `ancilla mail owner-confirm <code>`); Ancilla then reads its inbox (`agent_mail_list` / `agent_mail_read`) and can send mail to you from its own address (`agent_mail_send`). Mail to anyone else is refused unless you turn on `ANCILLA_AGENT_MAIL_SEND_OTHERS`, and then needs approval. Ancilla never sends from your own mailbox. See [`docs/mail.md`](docs/mail.md).
 
 ### Home Assistant (smart home)
 
