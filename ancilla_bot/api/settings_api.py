@@ -17,6 +17,7 @@ _pending: set[str] = set()
 CORE_ONLY = frozenset({
     "LLM_BASE_URL", "OLLAMA_BASE_URL", "TTS_BASE_URL", "STT_BASE_URL", "SEARXNG_URL", "HA_URL", "PROMETHEUS_URL", "ANCILLA_NOTES_DIR",
     "ANCILLA_AGENT_MAIL_SEND_OTHERS",  # 持ち主以外へ送れるようにする
+    "ANCILLA_AGENT_MAIL_AUTHSERV_ID",  # メールの依頼をどのヘッダで信じるか
     "ANCILLA_LAN",  # 待ち受けを LAN に開く
 })
 CORE_ONLY_MSG = "Core のマシンからだけ変えられます（Docker なら .env か docker compose exec の ancilla setup set で変えてください）"

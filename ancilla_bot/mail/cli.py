@@ -25,16 +25,19 @@ def cmd_mail(args: argparse.Namespace) -> int:
     try:
         if cmd == "preset":
             if not args.name:
-                for n, (imap, smtp) in agent.PRESETS.items():
-                    print(f"{n}\tIMAP {imap}\tSMTP {smtp}")
+                for n, (imap, smtp, aid) in agent.PRESETS.items():
+                    print(f"{n}\tIMAP {imap}\tSMTP {smtp}" + (f"\t受け取り側 {aid}" if aid else ""))
                 return 0
             if "@" not in args.address:
                 print("Error: --address に Ancilla のメールアドレスを指定してください。")
                 return 1
-            imap, smtp = agent.PRESETS[args.name]
+            imap, smtp, aid = agent.PRESETS[args.name]
             from ancilla_bot.cli.commands.setup import _setup_set
 
-            rc = _setup_set([f"ANCILLA_AGENT_MAIL_ADDRESS={args.address}", f"ANCILLA_AGENT_MAIL_IMAP={imap}", f"ANCILLA_AGENT_MAIL_SMTP={smtp}"])
+            pairs = [f"ANCILLA_AGENT_MAIL_ADDRESS={args.address}", f"ANCILLA_AGENT_MAIL_IMAP={imap}", f"ANCILLA_AGENT_MAIL_SMTP={smtp}"]
+            rc = _setup_set(pairs + ([f"ANCILLA_AGENT_MAIL_AUTHSERV_ID={aid}"] if aid else []))
+            if not aid:
+                print("（この提供元では、メールでの依頼に使う受け取り側の名前を確かめられていません。docs/mail.md の「メールで頼む」を見てください）")
             h, p = imap.split(":")
             sh, sp = smtp.split(":")
             print(f"\n次にパスワードを保管庫に入れてください（Gmail・Outlook.com はアプリパスワードが要ることがあります。提供元の今の規則を確認してください）:\n  ancilla vault set agent-mail --for imap://{h}:{p} --for smtp://{sh}:{sp}")

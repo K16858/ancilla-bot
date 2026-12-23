@@ -501,14 +501,16 @@ def test_presets_and_cli(monkeypatch, capsys):
 
     from ancilla_bot.mail import cli
 
-    for imap, smtp in agent.PRESETS.values():
+    assert agent.PRESETS["gmail"][2] == "mx.google.com" and agent.PRESETS["outlook"][2] == ""
+    for imap, smtp, _aid in agent.PRESETS.values():
         assert re.fullmatch(r"[a-z0-9.-]+:993", imap) and re.fullmatch(r"[a-z0-9.-]+:(465|587)", smtp)
     seen = []
     monkeypatch.setattr("ancilla_bot.cli.commands.setup._setup_set", lambda pairs: seen.extend(pairs) or 0)
     ns = argparse.Namespace(mail_command="preset", name="gmail", address="me@gmail.com")
     assert cli.cmd_mail(ns) == 0
     out = capsys.readouterr().out
-    assert seen == ["ANCILLA_AGENT_MAIL_ADDRESS=me@gmail.com", "ANCILLA_AGENT_MAIL_IMAP=imap.gmail.com:993", "ANCILLA_AGENT_MAIL_SMTP=smtp.gmail.com:465"]
+    assert seen == ["ANCILLA_AGENT_MAIL_ADDRESS=me@gmail.com", "ANCILLA_AGENT_MAIL_IMAP=imap.gmail.com:993", "ANCILLA_AGENT_MAIL_SMTP=smtp.gmail.com:465",
+                    "ANCILLA_AGENT_MAIL_AUTHSERV_ID=mx.google.com"]
     assert "ancilla vault set agent-mail --for imap://imap.gmail.com:993 --for smtp://smtp.gmail.com:465" in out
     assert cli.cmd_mail(argparse.Namespace(mail_command="preset", name="gmail", address="")) == 1
 

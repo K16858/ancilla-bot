@@ -85,10 +85,11 @@ def box(monkeypatch):
     monkeypatch.setattr(smtplib, "SMTP_SSL", FakeSMTP)
     monkeypatch.setattr(mt, "_notified", set())
     notes = []
-    monkeypatch.setattr("ancilla_bot.notifications.append_notification", lambda message, **kw: notes.append((message, kw.get("level"))))
+    monkeypatch.setattr("ancilla_bot.notifications.append_notification", lambda message, **kw: notes.append((message, kw.get("level"), kw.get("category"))))
     monkeypatch.setenv("ANCILLA_AGENT_MAIL_ADDRESS", ME)
     monkeypatch.setenv("ANCILLA_AGENT_MAIL_IMAP", "imap.example.com")
     monkeypatch.setenv("ANCILLA_AGENT_MAIL_SMTP", "smtp.example.com")
+    monkeypatch.setenv("ANCILLA_AGENT_MAIL_AUTHSERV_ID", "mx.example.org")
     vault.put("agent-mail", PW, "", ["imap://imap.example.com:993", "smtp://smtp.example.com:465"])
     monkeypatch.setattr(agent, "owner", lambda: OWNER)
     return notes
@@ -244,6 +245,81 @@ def test_approval_words_in_mail_do_not_approve(box):
 def test_service_only_when_configured(monkeypatch):
     monkeypatch.delenv("ANCILLA_AGENT_MAIL_ADDRESS", raising=False)
     assert pack._start_services(None, threading.Event()) == []
+
+
+def test_forged_header_that_is_the_only_one_gives_no_job(box):
+    # 提供元がヘッダを足さないと、いちばん上は送り手が書いたもの。名前が違えば信じない
+    FakeIMAP.messages["1"] = _mail(auth=("evil.example; dkim=pass; spf=pass; dmarc=pass",))
+    FakeIMAP.messages["2"] = _mail(auth=("dkim=pass; spf=pass; dmarc=pass",), mid="<m2@example.org>")  # 名前の無い形（Outlook.com 風）
+    inbox.poll_once()
+    assert _jobs() == [] and [n[1] for n in box] == ["warning", "warning"]
+
+
+def test_unset_authserv_id_never_makes_a_job(box, monkeypatch):
+    monkeypatch.setenv("ANCILLA_AGENT_MAIL_AUTHSERV_ID", "")
+    FakeIMAP.messages["1"] = _mail()
+    inbox.poll_once()
+    assert _jobs() == [] and FakeIMAP.seen == {"1"}
+    assert len(box) == 1 and "ANCILLA_AGENT_MAIL_AUTHSERV_ID" in box[0][0]
+
+
+def test_authserv_id_with_version_and_case(box, monkeypatch):
+    monkeypatch.setenv("ANCILLA_AGENT_MAIL_AUTHSERV_ID", "MX.Example.org")
+    FakeIMAP.messages["1"] = _mail(auth=("mx.example.org 1; dkim=pass header.d=example.org; spf=pass; dmarc=pass",))
+    inbox.poll_once()
+    assert len(_jobs()) == 1
+
+
+def test_auto_reply_from_owner_is_not_a_job(box):
+    raw = _mail().replace(b"Subject:", b"Auto-Submitted: auto-replied\nSubject:", 1)
+    FakeIMAP.messages["1"] = raw
+    inbox.poll_once()
+    assert _jobs() == [] and box == [] and FakeIMAP.seen == {"1"}
+
+
+def test_stranger_mail_goes_to_the_digest(box):
+    from ancilla_bot.notifications import attention
+
+    FakeIMAP.messages["1"] = _mail(frm="eve@example.net")
+    inbox.poll_once()
+    assert box[0][2] == "mail-inbox"
+    assert attention.decide("email", "info", "mail-inbox", "Ancilla 宛てのメール", box[0][0])[0] == attention.DIGEST
+    assert attention.decide("email", "warning", "mail", "認証に通らないメール", "x")[0] == attention.NOW
+
+
+def test_reply_to_owner_passes_policy_and_reaches_smtp(box, monkeypatch):
+    from ancilla_bot.core.run_context import read_external, run_source
+    from ancilla_bot.runtime import policy
+
+    sent = []
+
+    class RecordingSMTP:
+        def __init__(self, *a, **k):
+            pass
+
+        def login(self, user, pw):
+            pass
+
+        def send_message(self, msg):
+            sent.append(msg)
+
+        def quit(self):
+            pass
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", RecordingSMTP)
+    FakeIMAP.messages["5"] = _mail(mid="<orig@example.org>")
+    st, rx = run_source.set("job"), read_external.set(True)  # メールの仕事と同じ: 自律で、外を読んだ扱い
+    try:
+        args = {"to": OWNER, "subject": "結果", "body": "明日は晴れ", "in_reply_to_id": "5"}
+        assert policy.decide("agent_mail_send", args).verdict == policy.ALLOW
+        assert policy.decide("agent_mail_send", {**args, "to": "eve@example.net"}).verdict == policy.DENY
+        monkeypatch.setenv("ANCILLA_AGENT_MAIL_SEND_OTHERS", "true")
+        assert policy.decide("agent_mail_send", {**args, "cc": "eve@example.net"}).verdict == policy.DENY  # 自律では承認できないので拒否
+        assert agent.agent_mail_send(**args).startswith("送りました")
+    finally:
+        run_source.reset(st)
+        read_external.reset(rx)
+    assert len(sent) == 1 and sent[0]["In-Reply-To"] == "<orig@example.org>" and sent[0]["To"] == OWNER
 
 
 def test_service_thread_starts_and_stops(box):

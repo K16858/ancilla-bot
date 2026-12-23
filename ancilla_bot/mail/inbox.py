@@ -37,17 +37,32 @@ def poll_sec() -> int:
         return 120
 
 
+def authserv_id() -> str:
+    """受け取る側（Ancilla のメールの提供元）が Authentication-Results の先頭に書く名前（例: mx.google.com）。空なら照らせない。"""
+    return (settings.get("ANCILLA_AGENT_MAIL_AUTHSERV_ID") or "").strip().lower()
+
+
 def _authenticated(msg) -> bool:
-    """いちばん上の Authentication-Results（受け取った提供元が最後に足すもの）で、3 つとも pass のときだけ True。
-    # ponytail: 提供元の authserv-id は確かめず、いちばん上のヘッダを信じる。提供元の authserv-id と照らすのが次の強化
-    下の方のヘッダは送り手が偽造できるので見ない。
+    """いちばん上の Authentication-Results（受け取った提供元が最後に足すもの）が、設定した受け取り側の名前で始まり、
+    dkim・spf・dmarc が 3 つとも pass のときだけ True。名前が未設定なら常に False（照らせないので仕事にしない）。
+    提供元がヘッダを足さないと、いちばん上は送り手が書いたものになる。名前で照らすのはそのため。下の方のヘッダは見ない。
     """
+    pinned = authserv_id()
+    if not pinned:
+        return False
     try:
         hdrs = msg.get_all("Authentication-Results") or []
         top = " ".join(str(hdrs[0]).split()) if hdrs else ""
     except Exception:  # 壊れたヘッダ
         return False
-    return all(p.search(top) for p in _AUTH_OK)
+    head = top.split(";", 1)[0].split()  # authserv-id [version]
+    return bool(head) and head[0].lower() == pinned and all(p.search(top) for p in _AUTH_OK)
+
+
+def _auto_reply(msg) -> bool:
+    """自動の返信（不在の返事など）。仕事にすると、返事のたびに仕事が増える（RFC 3834 の Auto-Submitted）。"""
+    v = mt._h(msg, "Auto-Submitted").lower()
+    return bool(v) and v != "no"
 
 
 def _from_owner(msg) -> bool:
@@ -62,11 +77,11 @@ def _from_owner(msg) -> bool:
     return len(addrs) == 1 and addrs[0] == me
 
 
-def _notify(message: str, level: str, title: str) -> None:
+def _notify(message: str, level: str, title: str, category: str = "mail") -> None:
     try:
         from ancilla_bot.notifications import append_notification
 
-        append_notification(message, source="email", level=level, category="mail", title=title)
+        append_notification(message, source="email", level=level, category=category, title=title)
     except Exception as e:
         logger.warning("agent mail notify failed: {}", type(e).__name__)
 
@@ -98,13 +113,19 @@ def _handle(uid: str, msg) -> None:
     who = mt.parseaddr(mt._h(msg, "From"))
     if mt._is_otp(subject, body):
         mt._notify_withheld(uid, msg, agent.ITEM)
+    elif _auto_reply(msg):
+        logger.info("agent mail: uid {} は自動の返信なので仕事にしない", uid)
     elif _from_owner(msg):
         if _authenticated(msg):
             _create_job(uid, msg, body)
+        elif not authserv_id():
+            _notify(f"持ち主からのメールを仕事にしませんでした（受け取り側のサーバー名 ANCILLA_AGENT_MAIL_AUTHSERV_ID が未設定のため）: {mt._strip_digits(subject)[:80]}",
+                    "info", "メールの依頼を受けるには設定が要ります")
         else:
             _notify(f"持ち主のアドレスを名乗るメールが、送信元の認証（DKIM・SPF・DMARC）に通りませんでした: {mt._strip_digits(subject)[:80]}", "warning", "認証に通らないメール")
     else:
-        _notify(f"Ancilla 宛てにメールが届きました: {mt._strip_digits(who[0] or who[1])[:60]}・{mt._strip_digits(subject)[:80]}", "info", "Ancilla 宛てのメール")
+        _notify(f"Ancilla 宛てにメールが届きました: {mt._strip_digits(who[0] or who[1])[:60]}・{mt._strip_digits(subject)[:80]}", "info", "Ancilla 宛てのメール",
+                category="mail-inbox")  # 急ぎではないので、まとめに回る
 
 
 def poll_once() -> int:

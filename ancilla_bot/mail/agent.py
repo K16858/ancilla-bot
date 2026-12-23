@@ -36,13 +36,16 @@ MAX_ATTEMPTS = 5
 _ADDR = re.compile(r"[^@\s<>,;\"'()\[\]\\]+@[^@\s<>,;\"'()\[\]\\]+\.[^@\s<>,;\"'()\[\]\\]+")
 
 # 主な提供元の設定。どれも提供元の公式ヘルプで確認した値（確認日 2026-12-23）。提供元の今の規則は自分で確かめること
-PRESETS: dict[str, tuple[str, str]] = {  # 名前 -> (IMAP, SMTP)
+PRESETS: dict[str, tuple[str, str, str]] = {  # 名前 -> (IMAP, SMTP, 受け取り側の authserv-id。空 = 確かめられていない)
     # https://knowledge.workspace.google.com/admin/sync/set-up-gmail-with-a-third-party-email-client （SMTP は 587 の TLS、SSL なら 465）
-    "gmail": ("imap.gmail.com:993", "smtp.gmail.com:465"),
+    # authserv-id: Gmail は「Authentication-Results: mx.google.com; dkim=… spf=… dmarc=…」を 1 行で書く
+    # （https://docs.fortinet.com/document/fortimail/6.4.0/cookbook/697073/testing-email-signing-and-verification ）
+    "gmail": ("imap.gmail.com:993", "smtp.gmail.com:465", "mx.google.com"),
     # https://support.microsoft.com/en-us/office/pop-imap-and-smtp-settings-for-outlook-com-d088b986-291d-42b8-9564-9c414e2aa040
-    "outlook": ("outlook.office365.com:993", "smtp-mail.outlook.com:587"),
-    # https://support.apple.com/en-us/102525
-    "icloud": ("imap.mail.me.com:993", "smtp.mail.me.com:587"),
+    # authserv-id: Outlook.com は名前を書かない（https://learn.microsoft.com/en-us/answers/questions/4635330/ ）ので、メールの依頼は受けられない
+    "outlook": ("outlook.office365.com:993", "smtp-mail.outlook.com:587", ""),
+    # https://support.apple.com/en-us/102525 （authserv-id は確かめられていない。受け取ったメールのヘッダで確かめて設定する）
+    "icloud": ("imap.mail.me.com:993", "smtp.mail.me.com:587", ""),
 }
 
 

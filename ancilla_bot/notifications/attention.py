@@ -91,7 +91,7 @@ def decide(
         return DIGEST, "この種類は減らす設定のため、まとめに回した"
     if _in_quiet_hours(now):
         return DIGEST, "静かな時間のため、まとめに回した"
-    if source == "report" or (source == "system" and level == "info" and category == "system"):
+    if source == "report" or (source == "system" and level == "info" and category == "system") or category == "mail-inbox":
         return DIGEST, "急ぎではない自律的なお知らせのため、まとめに回した"
     return NOW, "すぐ知らせる種類のため"
 
