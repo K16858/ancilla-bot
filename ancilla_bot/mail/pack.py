@@ -3,6 +3,7 @@ Ancilla 自身のアドレスのツール（agent_mail_*）は、アドレス・
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from ancilla_bot import settings
@@ -51,8 +52,18 @@ def _run_cli(args: Any) -> int:
     return cmd_mail(args)
 
 
+def _start_services(runtime: Any, stop: threading.Event) -> list[threading.Thread]:
+    from ancilla_bot.mail import agent, inbox
+
+    if not agent.configured():  # 設定した後は Core の再起動で始まる
+        return []
+    t = threading.Thread(target=inbox.run, args=(stop,), daemon=True, name="agent-mail-inbox")
+    t.start()
+    return [t]
+
+
 PACK = Pack(
     name="mail", register_tools=_register_tools, tool_available=_tool_available,
     args_tools=frozenset({"agent_mail_send"}), policy_hook=_policy_hook, approval_detail=_approval_detail,
-    cli_command="mail", cli=_cli, run_cli=_run_cli,
+    cli_command="mail", cli=_cli, run_cli=_run_cli, start_services=_start_services,
 )

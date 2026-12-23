@@ -296,6 +296,11 @@ def _v19_mail_owner(conn: sqlite3.Connection) -> None:
     )
 
 
+def _v20_mail_inbox(conn: sqlite3.Connection) -> None:
+    """Ancilla の受信箱で処理したメール（Message-ID、無ければ uidvalidity:uid）。同じメールで 2 度動かないための記録。"""
+    conn.execute("CREATE TABLE IF NOT EXISTS mail_inbox (msg_key TEXT PRIMARY KEY, handled_at TEXT NOT NULL)")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -315,6 +320,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v17_vault_items,
     _v18_morning_brief_mail,
     _v19_mail_owner,
+    _v20_mail_inbox,
 ]
 BASELINE = 1
 

@@ -89,6 +89,7 @@ SETTINGS: tuple[Setting, ...] = (
     _s("ANCILLA_AGENT_MAIL_SEND_OTHERS", bool, False, "mail", "Ancilla が持ち主以外にもメールを送ってよい（承認つき。自律の実行では送れない）。オフなら持ち主にだけ送る", "live"),
     _s("ANCILLA_AGENT_MAIL_MAX_RECIPIENTS", int, 5, "mail", "Ancilla が 1 通で送れる宛先（To と Cc）の最大数", "live"),
     _s("ANCILLA_AGENT_MAIL_DAILY_LIMIT", int, 20, "mail", "Ancilla が 1 日（暦日）に送れるメールの最大数", "live"),
+    _s("ANCILLA_AGENT_MAIL_POLL_SEC", int, 120, "mail", "Ancilla の受信箱を見に行く間隔（秒、30 以上）。持ち主からの依頼のメールを仕事にする", "live"),
     _s("HA_URL", str, "", "tools", "Home Assistant の URL（例: http://homeassistant.local:8123）。空なら ha ツールは使わない", "live"),
     _s("HA_TOKEN", str, "", "tools", "Home Assistant の長期アクセストークン（プロフィール画面で作る）", "secret", "live"),
     _s("HA_EVENT_ENTITIES", str, "", "tools", "状態の変化をルーチンの引き金にする機器。entity_id か binary_sensor.*_door のような * 付きの指定を、スペースかカンマで区切る。空なら引き金にしない。常駐の受信は起動時に決まるので、空から設定したときは再起動が要る（接続先やトークンの変更は再接続で反映）", "live"),

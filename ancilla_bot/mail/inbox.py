@@ -1,0 +1,155 @@
+"""Ancilla 自身の受信箱を見に行き、持ち主からの依頼のメールを仕事（job）にする。
+
+メールの中身は外からの入力。ここでやるのは次の 4 つだけで、メールを承認として扱うことはない。
+  1. 認証コードなどのメール: AI に渡さず、通知だけ（件名と差出人。数字は伏せる）。
+  2. 確認済みの持ち主から、送信元の認証（DKIM・SPF・DMARC）に通ったメール: 仕事にする。
+  3. 持ち主を名乗るが認証に通らないメール: 仕事にせず、警告を通知する。
+  4. それ以外（知らない差出人、Cc など）: 仕事にも返信にもせず、届いたことだけ通知する。
+処理したメールは mail_inbox に記録して既読にする（Ancilla 専用の受信箱なので、読み書きで開く）。
+"""
+
+from __future__ import annotations
+
+import re
+import threading
+from contextlib import closing
+from datetime import datetime
+from email.utils import getaddresses
+
+from loguru import logger
+
+from ancilla_bot import settings
+from ancilla_bot.heartbeat import db
+from ancilla_bot.mail import agent
+from ancilla_bot.mail import tools as mt
+
+MAX_PER_ROUND = 20
+MAX_BODY = 4000
+MIN_POLL = 30
+MAX_BACKOFF = 900  # 失敗が続いたときの待ちの上限（15 分）
+_AUTH_OK = tuple(re.compile(rf"(?<![\w-]){k}=pass\b", re.I) for k in ("dkim", "spf", "dmarc"))
+
+
+def poll_sec() -> int:
+    try:
+        return max(MIN_POLL, int(settings.get("ANCILLA_AGENT_MAIL_POLL_SEC")))
+    except (TypeError, ValueError):
+        return 120
+
+
+def _authenticated(msg) -> bool:
+    """いちばん上の Authentication-Results（受け取った提供元が最後に足すもの）で、3 つとも pass のときだけ True。
+    # ponytail: 提供元の authserv-id は確かめず、いちばん上のヘッダを信じる。提供元の authserv-id と照らすのが次の強化
+    下の方のヘッダは送り手が偽造できるので見ない。
+    """
+    try:
+        hdrs = msg.get_all("Authentication-Results") or []
+        top = " ".join(str(hdrs[0]).split()) if hdrs else ""
+    except Exception:  # 壊れたヘッダ
+        return False
+    return all(p.search(top) for p in _AUTH_OK)
+
+
+def _from_owner(msg) -> bool:
+    """差出人がちょうど 1 人で、確認済みの持ち主のアドレスと同じ。"""
+    me = agent.owner()
+    if not me:
+        return False
+    try:
+        addrs = [a.strip().lower() for _n, a in getaddresses([str(h) for h in msg.get_all("From", [])]) if a.strip()]
+    except Exception:
+        return False
+    return len(addrs) == 1 and addrs[0] == me
+
+
+def _notify(message: str, level: str, title: str) -> None:
+    try:
+        from ancilla_bot.notifications import append_notification
+
+        append_notification(message, source="email", level=level, category="mail", title=title)
+    except Exception as e:
+        logger.warning("agent mail notify failed: {}", type(e).__name__)
+
+
+def _claim(key: str) -> bool:
+    """処理済みの記録を足す。すでにあれば False（もう動かない）。"""
+    db.ensure_schema()
+    with closing(db._conn()) as c, c:
+        cur = c.execute("INSERT OR IGNORE INTO mail_inbox (msg_key, handled_at) VALUES (?, ?)", (key, datetime.now().isoformat(timespec="seconds")))
+        return cur.rowcount == 1
+
+
+def _unclaim(key: str) -> None:
+    with closing(db._conn()) as c, c:
+        c.execute("DELETE FROM mail_inbox WHERE msg_key = ?", (key,))
+
+
+def _create_job(uid: str, msg, body: str) -> int:
+    content = (
+        f"メールのid: {uid}\n件名: {mt._h(msg, 'Subject')[:200]}\n受信日時: {mt._h(msg, 'Date')[:80]}\n本文:\n"
+        + body[:MAX_BODY] + ("\n…（長いため途中まで）" if len(body) > MAX_BODY else "")
+    )
+    return db.create_user_task("job", content, datetime.now().strftime("%Y-%m-%d %H:%M:%S"), owner="mail", source="mail")
+
+
+def _handle(uid: str, msg) -> None:
+    subject = mt._h(msg, "Subject")
+    body = mt._body(msg)
+    who = mt.parseaddr(mt._h(msg, "From"))
+    if mt._is_otp(subject, body):
+        mt._notify_withheld(uid, msg, agent.ITEM)
+    elif _from_owner(msg):
+        if _authenticated(msg):
+            _create_job(uid, msg, body)
+        else:
+            _notify(f"持ち主のアドレスを名乗るメールが、送信元の認証（DKIM・SPF・DMARC）に通りませんでした: {mt._strip_digits(subject)[:80]}", "warning", "認証に通らないメール")
+    else:
+        _notify(f"Ancilla 宛てにメールが届きました: {mt._strip_digits(who[0] or who[1])[:60]}・{mt._strip_digits(subject)[:80]}", "info", "Ancilla 宛てのメール")
+
+
+def poll_once() -> int:
+    """未読を古い順に最大 20 通処理する。処理した数を返す。受信箱の失敗は例外のまま（呼び出し側が待ちを延ばす）。
+    1 通の処理の失敗は記録を戻して未読のまま残し（次の回にやり直す）、ほかのメールは続ける。"""
+    n = 0
+    with mt._connect(agent._acct()) as m:
+        typ, _ = m.select("INBOX")  # 読み書き。処理したら既読にする
+        if typ != "OK":
+            raise mt.MailError("受信箱を開けません。")
+        typ, data = m.response("UIDVALIDITY")
+        validity = (data[0] or b"0").decode() if typ == "UIDVALIDITY" and data else "0"
+        typ, data = m.uid("SEARCH", None, "UNSEEN")
+        if typ != "OK":
+            raise mt.MailError("メールを検索できません。")
+        for uid in sorted((u.decode() for u in (data[0] or b"").split()), key=int)[:MAX_PER_ROUND]:
+            got = mt._fetch(m, uid)
+            if got is None:
+                continue
+            msg = got[0]
+            key = mt._h(msg, "Message-ID") or f"{validity}:{uid}"
+            if _claim(key):
+                try:
+                    _handle(uid, msg)
+                except Exception as e:  # 1 通が壊れていても、後ろのメールを止めない
+                    _unclaim(key)
+                    logger.warning("agent mail: uid {} の処理に失敗（次の回にやり直す）: {}", uid, type(e).__name__)
+                    continue
+                n += 1
+            m.uid("STORE", uid, "+FLAGS", r"(\Seen)")
+    return n
+
+
+def _delay(fails: int) -> float:
+    return min(poll_sec() * 2**fails, MAX_BACKOFF) if fails else poll_sec()
+
+
+def run(stop: threading.Event) -> None:
+    fails = 0
+    while not stop.is_set():
+        if agent.configured():  # 設定が外れたら何もせず待つ（毎回確かめる）
+            try:
+                poll_once()
+                fails = 0
+            except Exception as e:  # パスワードを含みうるものは出さない。型と短い文だけ
+                fails += 1
+                logger.warning("agent mail poll failed: {}: {}", type(e).__name__, str(e)[:100] if isinstance(e, mt.MailError) else "")
+        stop.wait(_delay(fails))
