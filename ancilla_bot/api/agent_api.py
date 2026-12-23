@@ -25,6 +25,9 @@ _JOB_FIELDS = ("id", "content", "status", "progress", "artifacts", "created_at",
 def _public(row: dict[str, Any]) -> dict[str, Any]:
     out = {k: row.get(k) for k in _JOB_FIELDS}
     out["completed"] = bool(out["completed"])
+    if out["status"] in ("completed", "failed") and not out["result"]:
+        # Run の途中で task_update が完了を記録し、最後の答えは Run の後に書く。その間は、まだ動いていると見せる
+        out["status"], out["completed"] = "in_progress", False
     try:
         out["artifacts"] = json.loads(out["artifacts"] or "[]")
     except ValueError:

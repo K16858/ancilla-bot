@@ -157,9 +157,18 @@ def test_agent_job_result_is_stored():
     j = _agent_job("agent:claude-code")
     db.start_job(j)
     db.update_user_task(j, status="completed", progress="済", artifacts=["agent/a.md"])
+    from ancilla_bot.api import agent_api
+
+    assert agent_api.get("claude-code", f"/api/v1/agent/jobs/{j}", {})[1]["status"] == "in_progress"  # 完了の記録の後、答えを書くまで
     job_runner.settle_job(j, "最終報告")
     row = db.get_user_task(j)
     assert row["result"] == "最終報告"
+    assert agent_api.get("claude-code", f"/api/v1/agent/jobs/{j}", {})[1]["status"] == "completed"
+    k = _agent_job("agent:claude-code")
+    db.start_job(k)
+    db.update_user_task(k, status="completed", progress="済")
+    job_runner.settle_job(k, "")  # 答えが空でも、結果は空にしない
+    assert db.get_user_task(k)["result"] == "済"
 
 
 def test_core_memory_leaves_out_user_md_for_agent(tmp_path, monkeypatch, character_prompts):

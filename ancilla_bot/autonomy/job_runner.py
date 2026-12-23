@@ -70,8 +70,8 @@ def settle_job(task_id: int, response: str) -> None:
         return
     response = (response or "").strip()
     head = job["content"][:80]
-    if job["status"] in ("completed", "failed"):
-        db.set_job_result(task_id, response)
+    if job["status"] in ("completed", "failed"):  # 空にしない（空は「まだ終わりきっていない」の印。agent_api が見る）
+        db.set_job_result(task_id, response or job["progress"] or ("完了しました" if job["status"] == "completed" else "実行できませんでした"))
     if job["status"] == "completed":
         arts = ", ".join(json.loads(job.get("artifacts") or "[]"))
         _notify(response or job["progress"] or "完了しました", "info", head + (f"\n成果物: {arts}" if arts else ""), head)
