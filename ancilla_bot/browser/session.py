@@ -81,7 +81,7 @@ _JS_INFO = """function(){
   else if (['text', 'search', 'email', 'url', 'tel', 'number', 'password'].includes(type)) kind = 'text';
   else if (tag !== 'input' && this.isContentEditable) kind = 'multiline';
   const fill = type === 'password' && !ac.some(a => a.startsWith('cc-') || a === 'new-password' || a === 'one-time-code');
-  return {kind, secret, fill};
+  return {kind, secret, fill, origin: self.origin};
 }""" % list(_DATE_TYPES)
 
 _JS_SUBMIT = """function(){
@@ -646,23 +646,17 @@ class _Session:
                 raise BrowserError("この欄には改行を入力できません")
             if enter:
                 button = self._submit_label(session, frame, node)
+        # フレームの情報の securityOrigin は使わない。sandbox の枠を、版によって親のサイトと言う
+        ctx = self.call("Page.createIsolatedWorld", self.page, frameId=top["id"], worldName="ancilla")["executionContextId"]
+        tab = self.call("Runtime.evaluate", self.page, contextId=ctx, returnByValue=True, expression="self.origin")["result"].get("value")
+        if not all(str(o).startswith(("http://", "https://")) for o in (info["origin"], tab)):
+            raise BrowserError("この要素がどのサイトのものか確かめられないので、操作できません")
         facts = {
             "op": op, "ref": ref, "loader": loader, "node": node, "kind": kind,
-            "site": self._origin(frame, frames), "top": self._origin(top, frames),
+            "site": info["origin"], "top": tab,
             "takes": self.takes, "element": f'{role} "{name}"', "role": role, "raw": raw, "text": text, "enter": enter, "button": button,
         }
         return facts, (session, frame, node, kind)
-
-    def _origin(self, frame: dict, frames: dict) -> str:
-        """そのフレームの出どころ。about:blank や srcdoc は親をたどる。"""
-        while frame:
-            origin = frame.get("securityOrigin", "")
-            if origin.startswith(("http://", "https://")):
-                return origin
-            if not frame["url"].startswith("about:"):
-                break
-            frame = frames.get(frame.get("parentId"), (None, None))[1]
-        raise BrowserError("この要素がどのサイトのものか確かめられないので、操作できません")
 
     def _submit_label(self, session: str, frame: dict, node: int) -> str:
         """Enter を押したときに働く、フォームの既定の送信ボタンの表示名。無ければ空。"""

@@ -923,15 +923,18 @@ def test_frames_are_judged_by_their_own_site(acting, monkeypatch):
     web = acting
     web.pages["/in"] = "<script>var n = 0</script><button onclick='n++'>Inner</button><input aria-label=Field>"
     web.pages["/host"] = f"""<iframe src="{web.url('/in', 'b.test')}"></iframe>
-<iframe srcdoc="<button>Doc</button>"></iframe><iframe sandbox="allow-scripts" src="/sandboxed"></iframe>"""
+<iframe srcdoc="<button>Doc</button>"></iframe><iframe sandbox="allow-scripts" src="/sandboxed"></iframe>
+<iframe sandbox="allow-scripts" srcdoc="<button>Mail</button>"></iframe>"""
     web.pages["/sandboxed"] = "<button>Boxed</button>"
-    page = bt.browser_open(web.url("/host"))
-    page = wait_read("Boxed") if "Boxed" not in page else page
+    bt.browser_open(web.url("/host"))
+    for label in ("Boxed", "Mail"):
+        page = wait_read(label)
     rules.create_permit(f"browser:{web.url('')}", "conversation:1", 2)
     assert call("browser_click", ref=ref("Doc", page))[0] == "tool_succeeded"  # srcdoc は親のサイト
     page = bt.browser_read()
-    status, out = call("browser_click", ref=ref("Boxed", page))
-    assert status == "policy_denied" and "確かめられない" in out
+    for label in ("Boxed", "Mail"):  # sandbox の枠は、URL や置き場所が同じでも親のサイトではない
+        status, out = call("browser_click", ref=ref(label, page))
+        assert status == "policy_denied" and "確かめられない" in out, label
     run_id, message, caller = waiting(monkeypatch, "browser_click", ref=ref("Inner", page))
     assert f"サイト: {web.url('', 'b.test')}（開いているタブ: {web.url('')}）" in message
     assert approve(run_id, caller).startswith("押しました")
