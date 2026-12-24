@@ -487,7 +487,9 @@ def _agent_loop_turns(
 
         if parsed_result.action == "finish":
             args = parsed_result.action_input or {}
-            user_answer = str(args.get("message") or parsed_result.raw or "").strip()
+            # 引数の名前を間違えるモデルがある（reply など）。途中の考えを答えにしないよう、書かれた文字を使う
+            written = args.get("message") or next((v for v in args.values() if isinstance(v, str) and v.strip()), "")
+            user_answer = str(written or parsed_result.raw or "").strip()
             if not user_answer:
                 user_answer = (parsed_result.thought or "").strip()
             logger.info("finish returned len={}", len(user_answer))

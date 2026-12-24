@@ -218,3 +218,9 @@ def test_multiple_tool_calls_leave_no_unanswered_id(monkeypatch):
     asked = {c["id"] for m in msgs if m["role"] == "assistant" for c in m.get("tool_calls", [])}
     answered = {m["tool_call_id"] for m in msgs if m["role"] == "tool"}
     assert asked == answered
+
+
+@pytest.mark.parametrize("args", [{"message": "答え"}, {"reply": "答え"}])
+def test_finish_returns_the_written_answer_not_the_thought(monkeypatch, args):
+    _use(monkeypatch, FakeCaller(_act("finish", args, thought="internal reasoning")))
+    assert run_agent_loop_with_tools("hi", source="user")[0] == "答え"
