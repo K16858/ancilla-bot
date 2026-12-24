@@ -28,6 +28,10 @@ COPY --from=companion /companion/dist ./companion/dist
 
 RUN pip install --no-cache-dir .
 
+# ブラウザの道具を使うときだけ Chromium を入れる（compose.browser.yaml が 1 にする）
+ARG WITH_BROWSER=
+RUN if [ -n "$WITH_BROWSER" ]; then apt-get update && apt-get install -y --no-install-recommends chromium fonts-noto-cjk && rm -rf /var/lib/apt/lists/*; fi
+
 # 設定の API が書く .env は data（volume）に置く。/app/.env はそこへのリンク
 RUN mkdir -p /app/workspace /app/data && ln -s data/.env /app/.env
 

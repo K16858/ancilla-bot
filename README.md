@@ -18,6 +18,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
   - Routines: background jobs on a schedule (daily / weekly / interval) or triggered by events (timers, HomeLab incidents, Home Assistant state changes), created from chat or `ancilla routine`, delivered as notifications, with a bundled morning-brief template; fixed-step routines run without the LLM, and host scripts need approval (`ancilla drafts`)
   - MCP support as both client (`mcp.json`, including bundled `prometheus` and `wazuh` plugins) and server (`ancilla mcp` stdio & `/mcp` Streamable HTTP)
 - **Persistent Memory & Customization**: SQLite-backed tasks, reminders, scoped memories, procedures, and artifacts; rolling history compression; customizable prompts (`CHARACTER.md`, `AGENT.native.md`, `USER.md`), runtime personas (`general`, `researcher`, `developer`, `operator`), and `skills/`.
+- **Browser Operation**: Opens pages in a dedicated headless Chrome / Chromium / Edge, then clicks and types after you approve the site; fills passwords from the encrypted vault without showing them to the model; you can watch and take over from the WebUI for one-time codes and final buttons ([`docs/browser.md`](docs/browser.md)).
 - **Autonomous Loops & Policy Gate**: Scheduled task/reminder execution (Fast Heartbeat), Idle Reflection, fail-closed capability policies, approval workflows (via CLI, WebUI, Discord, or Slack), and an isolated `sandbox_run` tool (needs Docker; `bash` always runs on the host and asks for approval).
 - **HomeLab Monitoring & Self-Healing**: Inventory-driven (`data/homelab.yaml`) monitoring via `ancilla node` agents (Linux `systemd` / Windows Task Scheduler) and Core health checks, confirmed state-change events, incident deduplication with automated LLM diagnosis, and conditional self-healing with a global `autoheal` kill switch.
 
@@ -26,7 +27,7 @@ Ancilla runs as a persistent background Core daemon with CLI, Discord, Slack, We
 - Python 3.11+
 - `git`
 - LLM backend: [Ollama](https://ollama.com/) or an OpenAI-compatible API
-- Optional: Node.js 22+ and `npm` (to build the WebUI and Companion UI), Docker (for containerized Core or the `sandbox_run` code sandbox)
+- Optional: Node.js 22+ and `npm` (to build the WebUI and Companion UI), Docker (for containerized Core or the `sandbox_run` code sandbox), Chrome / Chromium / Edge (for the browser tools)
 
 ## Installation
 
@@ -180,6 +181,12 @@ docker compose up -d --build
 The container builds both the WebUI and Companion bundles into the image, runs Core via `ancilla start --foreground`, mounts `./workspace` and `./data`, and connects to Ollama on the host via `http://host.docker.internal:11434`. Ports `8765` and `8767` are bound to `127.0.0.1` by default.
 
 Values set in this `.env` are passed by Compose and cannot be changed through the settings API (`PATCH /api/v1/settings` answers 409). Values left empty can be changed through the API; they are saved in `data/.env` inside the volume, so they survive recreating the container.
+
+To use the browser tools in the container, add `compose.browser.yaml` (installs Chromium and runs Core as a non-root user; read the Docker section of [`docs/browser.md`](docs/browser.md) first):
+
+```bash
+docker compose -f compose.yaml -f compose.browser.yaml up -d --build
+```
 
 ## Configuration & Ports
 

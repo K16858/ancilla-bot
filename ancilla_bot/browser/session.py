@@ -201,8 +201,10 @@ def _launch_error(exe: str, stderr: str) -> BrowserError:
         why = "root では起動できません。Ancilla を一般ユーザーで動かしてください"
     elif "error while loading shared libraries" in low:
         why = "ブラウザの実行に必要なライブラリがありません。ディストリビューションの chromium パッケージを入れてください"
-    elif "no usable sandbox" in low:
-        why = "サンドボックスを使えません。ユーザー名前空間の制限（AppArmor など）を確認してください"
+    elif "--database is required" in low:
+        why = "ホームのフォルダに書き込めません。環境変数 HOME を、書き込めるフォルダにしてください"
+    elif "no usable sandbox" in low or "zygote process exited prematurely" in low:
+        why = "サンドボックスを使えません。ユーザー名前空間の制限（AppArmor、コンテナの seccomp など）を確認してください（docs/browser.md）"
     else:
         why = f"起動できません。パスを確認してください: {exe}"
     tail = stderr.strip()[-500:]

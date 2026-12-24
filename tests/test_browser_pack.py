@@ -275,6 +275,8 @@ def test_start_failure_says_why(tmp_path, monkeypatch):
         assert bs.profile_dir().stat().st_mode & 0o777 == 0o700
     assert "root" in str(bs._launch_error("x", "Running as root without --no-sandbox is not supported."))
     assert "ライブラリ" in str(bs._launch_error("x", "error while loading shared libraries: libnss3.so"))
+    assert "HOME" in str(bs._launch_error("x", "chrome_crashpad_handler: --database is required"))
+    assert "サンドボックス" in str(bs._launch_error("x", "FATAL: Zygote process exited prematurely with exit code 1"))
 
 
 def test_browser_does_not_inherit_secrets(tmp_path, monkeypatch):

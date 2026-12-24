@@ -1,0 +1,19 @@
+# ブラウザの道具をコンテナで使うときに足す（説明は docs/browser.md の「Docker で使う」）
+#   docker compose -f compose.yaml -f compose.browser.yaml up -d --build
+services:
+  ancilla:
+    build:
+      args:
+        WITH_BROWSER: "1"
+    # Chromium は root では動かない。./workspace と ./data は、このユーザーが書けるようにする
+    user: "${ANCILLA_UID:-1000}:${ANCILLA_GID:-1000}"
+    environment:
+      HOME: /tmp # Chromium はホームに書けないと起動しない
+    # Docker の既定の seccomp は、Chromium のサンドボックスが使う名前空間を止める。
+    # 代わりに、コンテナの権限を全部落とし、後から増やせないようにする
+    security_opt:
+      - seccomp=unconfined
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    shm_size: 1gb # 既定の 64MB では、重いページで落ちる
