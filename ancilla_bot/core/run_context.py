@@ -36,6 +36,7 @@ def has_read_external() -> bool:
 # 外のエージェント（MCP 経由）の依頼で動いている Run の依頼元（トークン名）。入っている間は利用者の私的な文脈を渡さない
 run_agent: ContextVar[str] = ContextVar("run_agent", default="")
 
+# "mcp" は今は使わないが、古い DB に残る Run を自律のまま扱うために残す
 _AUTONOMOUS = frozenset({"idle_reflection", "heartbeat", "event", "routine", "job", "mcp"})
 
 

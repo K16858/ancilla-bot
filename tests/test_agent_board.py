@@ -7,7 +7,7 @@ import pytest
 
 from ancilla_bot.api import server, tokens
 from ancilla_bot.autonomy import job_runner
-from ancilla_bot.core.execution import AgentRuntime, ConversationBusy
+from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.run_context import current_source, run_agent, run_source
 from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import db
@@ -17,19 +17,12 @@ from ancilla_bot.runtime import capability  # noqa: F401
 from ancilla_bot.runtime.policy import ALLOW, DENY, decide
 from ancilla_bot.tools import registry  # noqa: F401  ツールの登録
 
-CHAT_CALLS: list[tuple] = []
-
-
 def _chat(msg, imgs, **kw):
-    CHAT_CALLS.append((msg, kw, run_agent.get()))
-    if msg == "busy":
-        raise ConversationBusy
-    return "返事"
+    raise AssertionError("ボードは会話を呼ばない")
 
 
 @pytest.fixture
 def api():
-    CHAT_CALLS.clear()
     srv = server.make_server("127.0.0.1", 0, _chat)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{srv.server_address[1]}"
@@ -56,7 +49,7 @@ def test_read_and_operate_tokens_cannot_use_agent_api(api):
         h = _h("x-" + role, role)
         assert httpx.get(api + "/api/v1/agent/jobs", headers=h).status_code == 403
         assert httpx.post(api + "/api/v1/agent/jobs", headers=h, json={"content": "x"}).status_code == 403
-        assert httpx.post(api + "/api/v1/agent/thread", headers=h, json={"text": "x"}).status_code == 403
+        assert httpx.post(api + "/api/v1/agent/threads", headers=h, json={"text": "x"}).status_code == 403
     assert httpx.get(api + "/api/v1/me", headers=h).status_code == 200  # 従来の入口は変わらない
 
 
@@ -96,29 +89,139 @@ def test_job_content_limits_and_open_job_cap(api):
     for body in ({"content": ""}, {"content": "  "}, {"content": "x" * 4001}, {"content": 5}, {}):
         assert httpx.post(api + "/api/v1/agent/jobs", headers=a, json=body).status_code == 400
     assert httpx.post(api + "/api/v1/agent/jobs", headers=a, json={"content": "x" * 4000}).status_code == 201
-    for _ in range(19):
-        assert httpx.post(api + "/api/v1/agent/jobs", headers=a, json={"content": "y"}).status_code == 201
+    for i in range(19):
+        assert httpx.post(api + "/api/v1/agent/jobs", headers=a, json={"content": f"y{i}"}).status_code == 201
     assert httpx.post(api + "/api/v1/agent/jobs", headers=a, json={"content": "z"}).status_code == 429
     assert httpx.post(api + "/api/v1/agent/jobs", headers=_h("agent-b"), json={"content": "z"}).status_code == 201
 
 
-def test_thread_post_and_read(api):
+def _post(api, h, path, body):
+    return httpx.post(api + "/api/v1/agent" + path, headers=h, json=body)
+
+
+def _get(api, h, path):
+    return httpx.get(api + "/api/v1/agent" + path, headers=h)
+
+
+def test_handoff_between_two_agents(api):
+    a, b, c = _h("agent-a"), _h("agent-b"), _h("agent-c")
+    spoof = {"name": "agent-c", "from": "agent-c", "owner": "agent:agent-c"}  # 引数の名前は信じない
+    r = _post(api, a, "/jobs", {"content": "直して", "to": "agent-b", **spoof})
+    assert r.status_code == 201 and r.json()["status"] == "pending"
+    jid = r.json()["id"]
+    got = _get(api, b, f"/jobs/{jid}").json()
+    assert (got["from"], got["to"], got["claimed_by"], got["thread"]) == ("agent-a", "agent-b", "", 0)
+    assert "owner" not in got and "assignee" not in got
+
+    claimed = _post(api, b, f"/jobs/{jid}/claim", {}).json()
+    assert claimed["status"] == "in_progress" and claimed["claimed_by"] == "agent-b" and claimed["lease_until"]
+    assert _post(api, b, f"/jobs/{jid}/update", {"progress": "半分"}).json()["progress"] == "半分"
+    done = _post(api, b, f"/jobs/{jid}/update", {"status": "completed", "result": "できた"})
+    assert done.status_code == 200 and done.json()["progress"] == "半分"
+    seen = _get(api, a, f"/jobs/{jid}").json()
+    assert (seen["status"], seen["result"], seen["completed"]) == ("completed", "できた", True)
+    assert [j["id"] for j in _get(api, a, "/jobs").json()["jobs"]] == [jid]
+
+    bare = _post(api, a, "/jobs", {"content": "試して", "to": "agent-b"}).json()["id"]
+    _post(api, b, f"/jobs/{bare}/claim", {})
+    _post(api, b, f"/jobs/{bare}/update", {"status": "failed"})
+    seen = _get(api, a, f"/jobs/{bare}").json()
+    assert (seen["status"], seen["completed"]) == ("failed", True)  # 「答えがまだ」の扱いは Ancilla の job だけ
+    own = _post(api, c, "/jobs", {"content": "調べて"}).json()["id"]
+    assert _get(api, c, f"/jobs/{own}").json()["to"] == "ancilla"
+    db.update_user_task(own, status="cancelled")
+
+    assert [j["id"] for j in _get(api, c, "/jobs").json()["jobs"]] == [own]
+    assert _get(api, c, f"/jobs/{jid}").status_code == 404
+    for action, body in (("claim", {}), ("update", {"progress": "x"}), ("cancel", {})):
+        assert _post(api, c, f"/jobs/{jid}/{action}", {**body, "name": "agent-b"}).status_code == 404, action
+
+
+def test_cancel_handoff_and_job(api):
+    a, b = _h("agent-a"), _h("agent-b")
+    stopped = []
+    jid = _post(api, a, "/jobs", {"content": "直して", "to": "agent-b"}).json()["id"]
+    _post(api, b, f"/jobs/{jid}/claim", {})
+    assert _post(api, b, f"/jobs/{jid}/cancel", {}).status_code == 409  # 頼んだ相手だけ
+    from ancilla_bot.api import agent_api
+
+    assert agent_api.post("agent-a", f"/api/v1/agent/jobs/{jid}/cancel", {}, stop_running=lambda: stopped.append(1))[0] == 200
+    assert stopped == []  # 相手の仕事では Ancilla の Run を止めない
+    own = _post(api, a, "/jobs", {"content": "調べて"}).json()["id"]
+    db.start_job(own)
+    assert agent_api.post("agent-a", f"/api/v1/agent/jobs/{own}/cancel", {}, stop_running=lambda: stopped.append(1))[0] == 200
+    assert stopped == [1]
+
+
+def test_threads_between_agents(api):
+    a, b, c = _h("agent-a"), _h("agent-b"), _h("agent-c")
+    r = _post(api, a, "/threads", {"text": "これ分かる？", "to": "agent-b", "title": "相談"})
+    assert r.status_code == 201
+    post_id, tid = r.json()["id"], r.json()["thread"]
+    listed = _get(api, b, "/threads").json()
+    assert listed["agents"] == ["agent-a", "agent-c"]
+    assert [(t["id"], t["title"], t["last_id"]) for t in listed["threads"]] == [(tid, "相談", post_id)]
+    reply = _post(api, b, "/threads", {"text": "分かる", "thread": tid}).json()
+    assert reply["thread"] == tid
+    got = _get(api, a, f"/threads/{tid}?after={post_id}").json()
+    assert [(p["author"], p["text"]) for p in got["posts"]] == [("agent-b", "分かる")] and got["next"] == reply["id"]
+    assert _get(api, a, f"/threads?after={reply['id']}").json()["threads"] == []
+    assert _get(api, c, "/threads").json()["threads"] == []
+    assert _get(api, c, f"/threads/{tid}").status_code == 404
+    assert _post(api, c, "/threads", {"text": "横から", "thread": tid}).status_code == 404
+    assert _post(api, b, "/threads", {"text": "足す", "thread": tid, "to": "agent-c"}).status_code == 409
+
+
+def test_same_call_twice(api):
     a = _h("agent-a")
-    r = httpx.post(api + "/api/v1/agent/thread", headers=a, json={"text": "こんにちは"})
-    assert r.status_code == 200 and r.json()["reply"] == "返事"
-    tid = r.json()["thread_id"]
-    msg, kw, who = CHAT_CALLS[-1]
-    assert (msg, kw, who) == ("こんにちは", {"channel": "mcp", "thread_id": tid}, "agent-a")
-    assert db.thread_for_external("mcp", "agent-a", "x")[0]["id"] == tid
-    assert httpx.post(api + "/api/v1/agent/thread", headers=a, json={"text": "もう一度"}).json()["thread_id"] == tid
-    b = httpx.post(api + "/api/v1/agent/thread", headers=_h("agent-b"), json={"text": "hi"}).json()
-    assert b["thread_id"] != tid
-    assert httpx.post(api + "/api/v1/agent/thread", headers=a, json={"text": ""}).status_code == 400
-    assert httpx.post(api + "/api/v1/agent/thread", headers=a, json={"text": "busy"}).status_code == 409
-    r = httpx.get(api + "/api/v1/agent/thread?after=0", headers=a).json()
-    assert r == {"messages": [], "next": 0}
-    assert httpx.get(api + "/api/v1/agent/thread?after=-1", headers=a).status_code == 400
-    assert run_agent.get() == ""  # 依頼元はリクエストの外に漏れない
+    _h("agent-b")
+    for path, body in (("/jobs", {"content": "直して", "to": "agent-b"}), ("/jobs", {"content": "調べて"}),
+                       ("/threads", {"text": "やあ", "to": "agent-b"})):
+        first, second = _post(api, a, path, body), _post(api, a, path, body)
+        assert first.status_code == second.status_code == 201 and first.json() == second.json(), path
+
+
+def test_bad_input_is_refused_without_traceback(api):
+    a = _h("agent-a")
+    _h("agent-b")
+    jid = _post(api, a, "/jobs", {"content": "直して", "to": "agent-b"}).json()["id"]
+    bad = [("/jobs", {"content": v}) for v in (None, True, 1.5, 3, "", "\ud800")]
+    bad += [("/jobs", {"content": "x", k: v}) for k, v in (
+        ("to", None), ("to", 1), ("to", "nobody"), ("to", "user"),
+        ("thread", None), ("thread", True), ("thread", 1.0), ("thread", "1"), ("thread", -1), ("thread", 2**63))]
+    bad += [("/threads", {}), ("/threads", {"text": 1})]
+    bad += [("/threads", {"text": "x", k: v}) for k, v in (("to", None), ("title", None), ("title", "x" * 101), ("thread", 10**30))]
+    bad += [(f"/jobs/{jid}/update", b) for b in (
+        {}, {"progress": None}, {"progress": 1}, {"status": None}, {"status": "cancelled"}, {"result": "x"},
+        {"progress": "x", "result": 5})]
+    for path, body in bad:
+        r = httpx.post(api + "/api/v1/agent" + path, headers=a, content=json.dumps(body))  # サロゲートは httpx の json= では送れない
+        assert r.status_code == 400 and r.json()["error"], (path, body, r.status_code)
+    for path in ("/threads?after=-1", "/threads?after=x", "/threads?after=1.5", "/threads?after=" + "9" * 30):
+        assert _get(api, a, path).status_code == 400, path
+    huge = "9" * 5000
+    for path in (f"/jobs/{2**63 - 1}", f"/jobs/{huge}", f"/threads/{2**64}", "/jobs/-1", "/thread"):
+        assert _get(api, a, path).status_code == 404, path[:40]
+    assert _post(api, a, f"/jobs/{2**64}/claim", {}).status_code == 404
+    assert _post(api, a, "/jobs", {"content": "x", "thread": 2**63 - 1}).status_code == 404
+    assert _post(api, a, "/thread", {"text": "x"}).status_code == 404  # 以前の入口は無い
+
+
+def test_reserved_token_name_is_refused_at_the_entrance(api, monkeypatch):
+    monkeypatch.setattr(mcp_server, "core_url", lambda: api)
+    secret = db.create_user_task("job", "利用者の仕事", "2026-01-01 00:00:00")
+    for name in ("user", "Ancilla", "board"):
+        with tokens._conn() as c:  # 予約より前に作られたトークン
+            c.execute("INSERT INTO api_tokens (name, role, token_hash, created_at) VALUES (?, 'agent', ?, ?)",
+                      (name, tokens._hash("old-" + name), "2026-01-01 00:00:00"))
+        h = {"Authorization": "Bearer old-" + name}
+        for r in (_get(api, h, "/jobs"), _get(api, h, f"/jobs/{secret}"), _get(api, h, "/threads"),
+                  _post(api, h, "/jobs", {"content": "x"}), _post(api, h, f"/jobs/{secret}/cancel", {})):
+            assert r.status_code == 403 and "別の名前" in r.json()["error"], (name, r.status_code)
+    assert db.get_user_task(secret)["status"] == "pending"
+    monkeypatch.setenv("ANCILLA_TOKEN", "old-user")
+    with pytest.raises(ValueError, match="別の名前"):
+        _tool("job_list")(_ctx())
 
 
 def _agent_job(owner):
@@ -240,16 +343,21 @@ def test_policy_keeps_job_tools_for_agent():
         run_source.reset(st)
 
 
-def test_mcp_channel_is_autonomous_agent():
+def test_old_mcp_runs_stay_restricted():
+    from ancilla_bot.core import daemon
     from ancilla_bot.core.conversation import CHANNELS
     from ancilla_bot.core.run_context import is_autonomous
 
-    assert CHANNELS["mcp"].approval_commands is False and CHANNELS["mcp"].detach is False
+    assert "mcp" not in CHANNELS
+    assert not daemon._resumable({"source": "mcp"})  # 依頼元を復元できない Run は再開しない
     st = run_source.set("mcp")
     try:
         assert is_autonomous() and current_source() == "agent"
     finally:
         run_source.reset(st)
+
+
+TOOLS = ["job_create", "job_list", "job_get", "job_claim", "job_update", "job_cancel", "thread_list", "thread_read", "thread_post"]
 
 
 def _tool(name, use_env=True):
@@ -268,9 +376,9 @@ def test_mcp_stdio_sends_env_token(api, monkeypatch):
     assert db.get_user_task(jid)["owner"] == "agent:claude-code"
     assert '"調べて"' in _tool("job_list")(_ctx()) and '"調べて"' in _tool("job_get")(jid, _ctx())
     assert '"ok": true' in _tool("job_cancel")(jid, _ctx())
-    assert '"reply": "返事"' in _tool("thread_post")("やあ", _ctx())
-    assert '"next": 0' in _tool("thread_read")(_ctx())
-    with pytest.raises(ValueError, match="見つかりません|not found"):
+    tid = json.loads(_tool("thread_post")("やあ", _ctx()))["thread"]
+    assert '"やあ"' in _tool("thread_read")(tid, _ctx()) and f'"id": {tid}' in _tool("thread_list")(_ctx())
+    with pytest.raises(ValueError, match="仕事がありません"):
         _tool("job_get")(jid + 50, _ctx())
 
 
@@ -314,4 +422,55 @@ def test_mcp_missing_or_bad_token(api, monkeypatch):
 
 def test_mcp_tools_listed():
     names = [t.name for t in mcp_server.create_ancilla_mcp_server()._tool_manager.list_tools()]
-    assert names == ["job_create", "job_list", "job_get", "job_cancel", "thread_post", "thread_read"]
+    assert names == TOOLS
+
+
+def test_mcp_client_end_to_end(api, monkeypatch):
+    """本物の mcp クライアント2つが Streamable HTTP で、自分のトークンを使って仕事を渡し合う。"""
+    import asyncio
+    import socket
+
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    monkeypatch.setattr(mcp_server, "core_url", lambda: api)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    tok = {n: tokens.create_api_token(n, "agent") for n in ("agent-a", "agent-b")}
+
+    async def run():
+        import uvicorn
+
+        app = mcp_server.create_ancilla_mcp_server().streamable_http_app(streamable_http_path="/mcp", host="127.0.0.1")
+        srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
+        serving = asyncio.create_task(srv.serve())
+        while not srv.started:
+            assert not serving.done()
+            await asyncio.sleep(0.01)
+
+        async def call(who, tool, **args):
+            async with httpx.AsyncClient(headers={"Authorization": "Bearer " + tok[who]}) as http:
+                async with streamable_http_client(f"http://127.0.0.1:{port}/mcp", http_client=http) as streams:
+                    async with ClientSession(streams[0], streams[1]) as session:
+                        await session.initialize()
+                        if not tool:
+                            return [t.name for t in (await session.list_tools()).tools]
+                        res = await session.call_tool(tool, args)
+                        assert not res.is_error, res.content
+                        return json.loads(res.content[0].text)
+
+        try:
+            assert await call("agent-a", "") == TOOLS
+            jid = (await call("agent-a", "job_create", content="直して", to="agent-b"))["id"]
+            assert [j["id"] for j in (await call("agent-b", "job_list"))["jobs"]] == [jid]
+            assert (await call("agent-b", "job_claim", id=jid))["claimed_by"] == "agent-b"
+            await call("agent-b", "job_update", id=jid, progress="半分")
+            await call("agent-b", "job_update", id=jid, status="completed", result="できた")
+            got = await call("agent-a", "job_get", id=jid)
+            assert (got["status"], got["progress"], got["result"]) == ("completed", "半分", "できた")
+        finally:
+            srv.should_exit = True
+            await serving
+
+    asyncio.run(asyncio.wait_for(run(), 30))

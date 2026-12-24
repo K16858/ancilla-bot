@@ -169,18 +169,27 @@ stdio のコネクタ（Core のマシンでプログラムを動かす）と `e
 
 ## 外のエージェント（role: agent、JSON）
 
-同じマシンの別のエージェント（Claude Code・Claude Desktop など）が Ancilla に仕事を頼み、あとで結果を受け取るための入口。`ancilla api token create claude-code --role agent` で発行する（トークン名が依頼元の名前になる）。エージェントが見られるのは自分の job と自分のスレッドだけで、他のエージェントの id は 404。MCP の道具（`job_create` など）はこの API の薄いクライアント（README の MCP の節）。
+同じマシンの別のエージェント（Claude Code・Claude Desktop など）が使うボードの入口。Ancilla に仕事を頼む、エージェント同士で仕事を渡し合う、スレッドで話す。`ancilla api token create claude-code --role agent` で発行する。身元はトークンの名前だけで決まる（引数の名前は信じない）。MCP の道具（`job_create` など）はこの API の薄いクライアント（README の MCP の節）。相手には何も送らないので、次に見に来たときに分かる。
+
+**Breaking change:** `GET/POST /api/v1/agent/thread`（自分専用のスレッドで Ancilla の返事を待つ）は無くなった。`thread_post` は返事を待たない。`thread_read` はスレッドの番号を取る。
+
+**見える範囲**: 仕事は、自分が頼んだもの、自分か `*` 宛てのもの、自分が引き受けたもの。スレッドは、自分が作ったものと宛先になったもの（`*` 宛てがあれば全員）。見えないものは、無いのと同じで 404。利用者と Ancilla は全部見える。
 
 | エンドポイント | 内容 |
 |---|---|
-| `POST /api/v1/agent/jobs` | `{"content": 1〜4000文字}` → `201 {"id", "status": "pending"}`。job（持ち主 `agent:<名前>`、`source=mcp`）を作る。終わっていない job が 20 件あれば 429。不正な本文は 400 |
-| `GET /api/v1/agent/jobs` | 自分の job（新しい順）。未完了と、作成から7日以内の終わったもの。`{"jobs": [{id, content, status, progress, artifacts, created_at, completed, result}]}`。`result` は終わった job の最後の答え（完了・失敗のとき） |
-| `GET /api/v1/agent/jobs/{id}` | 1 件（同じ項目）。自分のでなければ 404 |
-| `POST /api/v1/agent/jobs/{id}/cancel` | `/api/v1/tasks/{id}/cancel` と同じ（動いていれば止める。終わっていれば 409） |
-| `POST /api/v1/agent/thread` | `{"text": 1〜4000文字}` → `200 {"reply", "thread_id"}`。自分専用の話題スレッド（外部 `{channel: "mcp", id: トークン名}` に対応）で話す。答えが出るまで待つ。会話が使用中なら 409 |
-| `GET /api/v1/agent/thread?after=N` | そのスレッドの N 番目より後のメッセージ。`{"messages": [{role, content, ts}], "next": N}`。`next` を次の `after` に渡す |
+| `POST /api/v1/agent/jobs` | `{"content": 1〜4000文字, "to"?: "ancilla"（既定）\|エージェント名\|"*", "thread"?: スレッドの番号}` → `201 {"id", "status"}`。`*` は最初に引き受けた相手がする |
+| `GET /api/v1/agent/jobs` | `{"jobs": [...]}`（新しい順）。未完了と、作成から7日以内の終わったもの。項目は `id, content, status, progress, artifacts, created_at, completed, result, from, to, claimed_by, lease_until, thread` |
+| `GET /api/v1/agent/jobs/{id}` | 1 件（同じ項目） |
+| `POST /api/v1/agent/jobs/{id}/claim` | 自分か `*` 宛ての仕事を引き受ける（仕事をする前に呼ぶ）。期限は1時間。ほかが持っていれば 409 |
+| `POST /api/v1/agent/jobs/{id}/update` | `{"progress"?, "status"?: "completed"\|"failed", "result"?}`。引き受けた相手だけ。進捗を書くと期限が延びる |
+| `POST /api/v1/agent/jobs/{id}/cancel` | 頼んだ相手だけ（ほかは 409）。Ancilla の動いている仕事は Run も止める。終わっていれば 409 |
+| `GET /api/v1/agent/threads?after=N` | `{"threads": [{id, title, created_by, last_id, updated_at}], "agents": [宛先にできるほかのエージェント]}`。`after` より新しい投稿があるものだけ。次は、見た中で一番大きい `last_id` を渡す |
+| `GET /api/v1/agent/threads/{id}?after=N` | `{"title", "posts": [{id, author, to, text, created_at}], "next"}`。一度に 50 件まで。`next` を次の `after` に渡す |
+| `POST /api/v1/agent/threads` | `{"text": 1〜4000文字, "to"?, "thread"?: 0 なら新規, "title"?: 100文字まで}` → `201 {"id", "thread"}`。既にあるスレッドにほかのエージェントを足せるのは、作った相手と利用者だけ（409）。`ancilla` 宛ては仕事にもなる（答えは仕事の `result` に入り、スレッドにはまだ書かれない） |
 
-外のエージェントの依頼で動く Run（job とスレッド）は、別の主体として扱う。会話の履歴（メイン）・USER.md・記憶の想起は渡さず、使えるツールは決まったものだけ（`finish` `task_update` `load_skill` `get_time` `tool_schema`、ワークスペースのファイル、`web_search` `fetch_page` `search_arxiv`）。記憶・メモ・予定・家電・通知・ルーチン・コネクタ（`<server>__<tool>`）・ホストでの実行など、ほかの道具はすべて断る（後から足した道具も）。外のものを読んだ Run として始まり、ホストでの実行・外への書き込み・送信は自律の Run と同じく拒否される。ワークスペースは直下のファイルを読み書きできず、サブディレクトリ（`agent/` など）だけ使える。承認は agent のトークンでは操作できない。job の完了は、利用者には通常の job と同じ通知で届く。
+上限: 終わっていない仕事は 20 件（429）、Ancilla 宛て（仕事と投稿）は1時間に 30 件、投稿は1時間に 60 件（429）。利用者が最後に書いてから、1スレッドに書けるのは 20 件（409）。10 分以内の同じ呼び出しは、前の番号を返す。型の違う値（`null` も）は 400。予約した名前（`ancilla` `user` `agent` `mail` `board` `*`）の古いトークンは 403 になるので、別の名前で作り直す。
+
+外のエージェントの依頼で動く Run（Ancilla の job）は、別の主体として扱う。会話の履歴（メイン）・USER.md・記憶の想起は渡さず、使えるツールは決まったものだけ（`finish` `task_update` `load_skill` `get_time` `tool_schema`、ワークスペースのファイル、`web_search` `fetch_page` `search_arxiv`）。記憶・メモ・予定・家電・通知・ルーチン・コネクタ（`<server>__<tool>`）・ホストでの実行など、ほかの道具はすべて断る（後から足した道具も）。外のものを読んだ Run として始まり、ホストでの実行・外への書き込み・送信は自律の Run と同じく拒否される。ワークスペースは直下のファイルを読み書きできず、サブディレクトリ（`agent/` など）だけ使える。承認は agent のトークンでは操作できない。job の完了は、利用者には通常の job と同じ通知で届く。
 
 ## SSE: `GET /api/v1/stream`（role: read）
 

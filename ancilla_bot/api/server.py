@@ -406,7 +406,7 @@ def make_server(
                 raw = self._read_body("agent", AGENT_BODY_LIMIT)
                 data = self._parse_json_dict(raw) if raw is not None else None
                 if data is not None:
-                    self._json(*agent_api.post(self._token_name, u.path, data, chat=handler, stop_running=job_cancel_handler))
+                    self._json(*agent_api.post(self._token_name, u.path, data, stop_running=job_cancel_handler))
                 return
             if u.path == "/api/v1/browser":
                 raw = self._read_body("operate", BROWSER_BODY_LIMIT)

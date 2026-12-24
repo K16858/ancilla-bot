@@ -67,13 +67,18 @@ def _clean(value: str, limit: int, label: str) -> str:
     return value
 
 
-def _check_to(to: str) -> None:
-    if to in ("", "*", *_INSIDERS):
-        return
-    agents = [
+def agent_names() -> list[str]:
+    """宛先にできるエージェント。"""
+    return [
         t["name"] for t in tokens.list_api_tokens()
         if t["role"] == "agent" and not t["revoked_at"] and t["name"].strip().lower() not in tokens.RESERVED_NAMES
     ]
+
+
+def _check_to(to: str) -> None:
+    if to in ("", "*", *_INSIDERS):
+        return
+    agents = agent_names()
     if to not in agents:
         raise BoardError(400, f"宛先は {', '.join([*_INSIDERS, '*', *agents])} のどれかです")
 

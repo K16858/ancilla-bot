@@ -28,7 +28,8 @@ from ancilla_bot.memory.conversation_store import load_active_history, save_acti
 
 # 再開しない出所。routine/heartbeat は期限のまま残り次の周期でやり直す。job は実行役が続きから再開する。
 # event（homelab の診断）は中断されると自分で待ち行列に戻る。
-_NO_RESUME_SOURCES = frozenset({"routine", "job", "heartbeat", "event"})
+# mcp（以前の外のエージェントのスレッド）は依頼元を復元できないので、再開しない。
+_NO_RESUME_SOURCES = frozenset({"routine", "job", "heartbeat", "event", "mcp"})
 
 
 def _resumable(run: dict[str, Any] | None) -> bool:

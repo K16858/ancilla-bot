@@ -1,7 +1,7 @@
 """
 Self-check:
 1. クライアント: ミニマム stdio echo で initialize → tools/list → tools/call → shutdown
-2. サーバ: Ancilla MCP Server で initialize → tools/list（タスクボードの 6 つ）
+2. サーバ: Ancilla MCP Server で initialize → tools/list（ボードの 9 つ）
 tools/call は Core が必要なので行わない。
 """
 
@@ -56,7 +56,7 @@ def _check_ancilla_server() -> dict[str, object]:
     mgr.start([cfg])
     try:
         names = [t.name for _, t in mgr.get_tools()]
-        assert sorted(names) == sorted(["job_create", "job_list", "job_get", "job_cancel", "thread_post", "thread_read"]), names
+        assert sorted(names) == sorted(["job_create", "job_list", "job_get", "job_claim", "job_update", "job_cancel", "thread_list", "thread_read", "thread_post"]), names
         with mgr._lock:
             caps = mgr._servers["ancilla"].capabilities
         assert caps.tools is not None
