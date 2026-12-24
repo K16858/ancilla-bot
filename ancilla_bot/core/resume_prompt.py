@@ -12,6 +12,11 @@ def _clip(text: object, limit: int = 80) -> str:
 
 def step_line(step: dict[str, Any]) -> str:
     detail = step.get("error") or step.get("observation") or ""
+    if step.get("approved"):  # 承認して実行した分は引数と結果を長めに渡す（同じ承認を取り直さないように）
+        return (
+            f"- turn={step['turn_index']} status={step['status']} action={step.get('action') or '-'} "
+            f"承認済み args={_clip(step.get('action_input_json'), 300)} detail={_clip(detail, 2000)}"
+        )
     return (
         f"- turn={step['turn_index']} status={step['status']} "
         f"action={step.get('action') or '-'} detail={_clip(detail, 300)}"

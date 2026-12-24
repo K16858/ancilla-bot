@@ -11,6 +11,7 @@ from urllib.parse import quote
 
 from ancilla_bot import packs, settings
 from ancilla_bot.heartbeat.db import (
+    add_job_note,
     create_pending_approval,
     get_agent_run,
     claim_pending_approval,
@@ -35,6 +36,16 @@ def approval_request_message(run_id: str, tool_name: str, args: dict[str, Any]) 
         f"承認: approve {run_id}\n"
         f"拒否: reject {run_id}"
     )
+
+
+def job_wait_note(tool_name: str) -> str:
+    return f"{tool_name} の承認待ち。承認すると仕事の続きを進める。"
+
+
+def note_job_approval(run: dict[str, Any], tool_name: str, note: str, *, resume: bool = False) -> None:
+    """job の Run の承認が片付いたら、progress の「承認待ち」を書き換える。"""
+    if run.get("task_id") is not None:
+        add_job_note(run["task_id"], note, replace=job_wait_note(tool_name), resume=resume)
 
 
 def save_pending_approval(
@@ -151,6 +162,7 @@ def reject_run(run_id: str, by: str = "cli") -> str:
         return f"No pending approval for run: {run_id}"
     resolve_pending_approval(int(pending["id"]), "rejected")
     update_agent_run_status(run_id, "cancelled", last_error="approval rejected")
+    note_job_approval(run, pending["tool_name"], f"{pending['tool_name']} の承認は拒否された。")
     return f"Rejected tool {pending['tool_name']} for run {run_id}."
 
 
@@ -169,6 +181,7 @@ def approve_run(run_id: str, by: str = "cli") -> str:
     if _expired(pending):
         resolve_pending_approval(int(pending["id"]), "rejected")
         update_agent_run_status(run_id, "cancelled", last_error="approval expired")
+        note_job_approval(run, pending["tool_name"], f"{pending['tool_name']} の承認は期限切れになった。")
         return f"Approval for run {run_id} expired; rejected."
     if not claim_pending_approval(int(pending["id"]), by):  # 同時承認の負け側は実行しない
         return f"Approval for run {run_id} was already handled."

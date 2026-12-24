@@ -10,7 +10,7 @@ from ancilla_bot.core.execution import AgentRuntime
 from ancilla_bot.core.run_context import is_autonomous, run_source
 from ancilla_bot.heartbeat import db
 from ancilla_bot.notifications.store import list_notifications
-from ancilla_bot.runtime import capability
+from ancilla_bot.runtime import approval, capability
 from ancilla_bot.tools import registry as registry_mod
 from tests.test_agent_loop_e2e import FakeCaller, _act, _answer
 
@@ -310,3 +310,97 @@ def test_notify_title_is_the_first_sentence_of_the_request(monkeypatch):
     job_runner._notify("晴れです。", "info", "d", "明日の東京の天気を調べる。成果: 最高と最低の気温を短く")
     assert seen["title"] == "明日の東京の天気を調べる"
     assert seen["source"] == "job"
+
+
+def _awaiting_job(monkeypatch, tool, owner="user") -> tuple[int, str]:
+    """demo_a の承認待ちで止まった job を作る。"""
+    monkeypatch.setattr("ancilla_bot.runtime.persona.tool_requires_approval_by_persona", lambda n: n == "demo_a")
+    monkeypatch.setitem(registry_mod.TOOL_REGISTRY, "demo_a", tool)
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: FakeCaller(_act("demo_a", {"x": 1})))
+    j = db.create_user_task("job", "調べて", "2026-12-20 11:00:00", owner=owner)
+    assert job_runner.run_next_job(AgentRuntime(), NOW) is True
+    return j, db.latest_task_run(j)["id"]
+
+
+@pytest.mark.parametrize("owner", ["user", "agent:other"])
+def test_approved_job_runs_only_the_tool_and_job_continues(monkeypatch, real_loop, owner):
+    from ancilla_bot.core.run_context import has_read_external, run_agent, run_task_id
+    from ancilla_bot.runtime import policy
+
+    monkeypatch.setattr(policy, "_AGENT_ALLOWED", policy._AGENT_ALLOWED | {"demo_a"})
+    seen = []
+    result = "調査結果" + "あ" * 600 + "末尾"
+    j, run_id = _awaiting_job(
+        monkeypatch, lambda **kw: seen.append((run_source.get(), run_task_id.get(), run_agent.get(), has_read_external())) or result, owner
+    )
+    t = db.get_user_task(j)
+    assert t["status"] == "waiting_input" and "demo_a の承認待ち" in t["progress"] and "報告なし" not in t["progress"]
+    assert "demo_a の承認待ち" in _notes()[0]["message"]
+
+    idle = FakeCaller()
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: idle)
+    out = approval.approve_run(run_id)
+    assert "実行しました" in out and idle.seen == []  # 続きの LLM はここでは動かさない
+    agent = owner.startswith("agent:")
+    assert seen == [("job", j, "other" if agent else "", agent)]
+    assert run_task_id.get() is None and run_agent.get() == ""
+    t = db.get_user_task(j)
+    assert t["status"] == "pending" and "承認待ち" not in t["progress"]
+    assert db.get_agent_run(run_id)["status"] == "completed"
+
+    second = FakeCaller(_act("task_update", {"id": j, "status": "completed"}), _answer("続きの報告"))
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: second)
+    assert job_runner.run_next_job(AgentRuntime(), NOW) is True
+    sent = second.seen[0][-1]["content"]
+    assert "承認済み" in sent and '"x": 1' in sent and "末尾" in sent
+    assert db.get_user_task(j)["status"] == "completed"
+
+
+def test_approved_tool_failure_requeues_job(monkeypatch, real_loop):
+    def boom(**kw):
+        raise RuntimeError("壊れた")
+
+    j, run_id = _awaiting_job(monkeypatch, boom)
+    out = approval.approve_run(run_id)
+    assert "失敗" in out and "壊れた" in out
+    assert db.get_user_task(j)["status"] == "pending"
+    assert "壊れた" in db.list_task_run_steps(j)[-1]["error"]
+
+
+def test_approval_for_cancelled_job_does_not_run_tool(monkeypatch, real_loop):
+    called = []
+    j, run_id = _awaiting_job(monkeypatch, lambda **kw: called.append(1) or "ok")
+    db.set_user_task_status([j], "cancelled")
+    assert "実行しませんでした" in approval.approve_run(run_id)
+    assert called == [] and db.get_user_task(j)["status"] == "cancelled"
+    assert db.get_agent_run(run_id)["status"] == "cancelled" and db.get_pending_approval(run_id) is None
+
+
+def test_agent_job_approval_keeps_the_allow_list(monkeypatch, real_loop):
+    called = []
+    _j, run_id = _awaiting_job(monkeypatch, lambda **kw: called.append(1) or "ok")
+    with db._conn() as c:  # 依頼元が外のエージェントなら、許可の一覧に無いツールは承認しても動かない
+        c.execute("UPDATE user_tasks SET owner = 'agent:other'")
+    assert "other agents" in approval.approve_run(run_id) and called == []
+
+
+@pytest.mark.parametrize("ttl,handle,word", [("24", "reject_run", "拒否"), ("-1", "approve_run", "期限切れ")])
+def test_rejected_or_expired_job_approval_leaves_note(monkeypatch, real_loop, ttl, handle, word):
+    j, run_id = _awaiting_job(monkeypatch, lambda **kw: "ok")
+    monkeypatch.setenv("ANCILLA_APPROVAL_TTL_HOURS", ttl)
+    getattr(approval, handle)(run_id)
+    t = db.get_user_task(j)
+    assert t["status"] == "waiting_input" and word in t["progress"] and "承認待ち" not in t["progress"]
+
+
+def test_reject_before_settle_does_not_report_a_missing_report():
+    j = _job()
+    db.start_job(j)
+    _run(j, "r1", "running", [])
+    sid = db.create_agent_run_step("r1", turn_index=0, status="approval_pending", action="demo_a")
+    approval.save_pending_approval(run_id="r1", tool_name="demo_a", args={}, turn_index=0, step_id=sid, messages=[])
+    approval.reject_run("r1")
+    job_runner.settle_job(j, "承認が必要です")
+    t = db.get_user_task(j)
+    assert t["status"] == "waiting_input" and "拒否" in t["progress"] and "報告なし" not in t["progress"]
+    assert _notes() == []

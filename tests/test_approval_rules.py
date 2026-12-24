@@ -236,11 +236,12 @@ def test_approve_remember_always(api, tool):
 def test_approve_remember_task_permit(api, tool):
     _pending("r1")
     _pending("r2")
+    job = db.create_user_task("job", "x", "2026-12-20 11:00:00")
     with db._conn() as c:
-        c.execute("UPDATE agent_runs SET task_id = 5 WHERE id = 'r2'")
+        c.execute("UPDATE agent_runs SET task_id = ? WHERE id = 'r2'", (job,))
     assert _approve(api, "r1", {"remember": "task", "hours": 2}).status_code == 200
     assert _approve(api, "r2", {"remember": "task", "hours": 2}).status_code == 200
-    assert [p["scope"] for p in rules.list_permits()] == ["conversation", "task:5"]
+    assert [p["scope"] for p in rules.list_permits()] == ["conversation", f"task:{job}"]
     assert any(a.startswith("create permit") for a in _audit())
 
 

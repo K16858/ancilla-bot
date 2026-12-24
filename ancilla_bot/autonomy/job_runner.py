@@ -19,6 +19,7 @@ from ancilla_bot.core.state import STATE
 from ancilla_bot.heartbeat import db
 from ancilla_bot.memory.conversation_store import load_active_history
 from ancilla_bot.notifications import append_notification
+from ancilla_bot.runtime.approval import job_wait_note
 
 JOB_POLL_SEC = 30
 JOB_MAX_TOOL_TURNS = 40
@@ -68,6 +69,12 @@ def _build_message(job: dict) -> str:
     return "\n".join(parts)
 
 
+def job_agent(job: dict) -> str:
+    """外のエージェントが頼んだ job なら依頼元（トークン名）。"""
+    owner = str(job.get("owner") or "")
+    return owner[6:] if owner.startswith("agent:") else ""
+
+
 def _notify(message: str, level: str, detail: str, head: str) -> None:
     title = head.split("。", 1)[0].strip()[:40]  # 頼みの最初の文（読み上げで語の途中で切れないように）
     append_notification(
@@ -83,6 +90,17 @@ def settle_job(task_id: int, response: str) -> None:
         return
     response = (response or "").strip()
     head = job["content"][:80]
+    if job["status"] in ("in_progress", "waiting_input"):
+        run = db.latest_task_run(task_id) or {}
+        if run.get("status") == "awaiting_approval" and (pending := db.get_pending_approval(run["id"])):
+            note = job_wait_note(pending["tool_name"])
+            db.add_job_note(task_id, note, replace=note)
+            db.settle_running_job(task_id, "waiting_input")
+            _notify(note, "notice", f"{head}\n{response}", head)
+            return
+        if job["status"] == "in_progress" and run.get("status") == "cancelled" and run.get("last_error", "").startswith("approval "):
+            db.settle_running_job(task_id, "waiting_input")  # 片付ける前に拒否された。理由は progress にある
+            return
     if job["status"] in ("completed", "failed"):  # 空にしない（空は「まだ終わりきっていない」の印。agent_api が見る）
         db.set_job_result(task_id, response or job["progress"] or ("完了しました" if job["status"] == "completed" else "実行できませんでした"))
     if job["status"] == "completed":
@@ -96,7 +114,7 @@ def settle_job(task_id: int, response: str) -> None:
         if response == SUSPENDED_REPLY or response.startswith("処理をキャンセル"):  # 会話に譲った・止められた。静かにやり直す
             db.settle_running_job(task_id, "pending")
             return
-        note = f"報告なしで終了した: {response[:100]}"  # 完了の記録なし・エラー・ターン上限・承認待ちなど
+        note = f"報告なしで終了した: {response[:100]}"  # 完了の記録なし・エラー・ターン上限など
         progress = f"{job['progress']}\n{note}" if job["progress"] else note
         if db.settle_running_job(task_id, "waiting_input", progress):
             # ターンの上限などで完了の記録が無いまま答えた。答えがあれば、それを利用者に届ける
@@ -113,7 +131,7 @@ def run_next_job(runtime: AgentRuntime, now: datetime | None = None) -> bool:
         if not db.start_job(job["id"]):  # 手元で取り消されたなど。取り損ねた
             return False
         token = run_task_id.set(job["id"])
-        agent = str(job.get("owner") or "")[6:] if str(job.get("owner") or "").startswith("agent:") else ""
+        agent = job_agent(job)
         agent_token = run_agent.set(agent)  # 外のエージェントの依頼: 会話の履歴も記憶も渡さず、外のものを読んだ扱いで走らせる
         response = ""
         try:

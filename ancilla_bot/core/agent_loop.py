@@ -28,6 +28,8 @@ from ancilla_bot.heartbeat.db import (
     create_agent_run,
     create_agent_run_step,
     link_run_to_task,
+    get_agent_run,
+    get_user_task,
     mark_run_read_external,
     run_read_external,
     resolve_pending_approval,
@@ -262,8 +264,12 @@ def continue_after_approval(
     run_id: str,
     pending: dict[str, Any],
 ) -> tuple[str, str | None]:
-    """Execute the approved tool and resume the same agent run."""
+    """Execute the approved tool and resume the same agent run.
+
+    job の Run は承認したツールだけを実行して閉じ、続きは背景の実行者に任せる。
+    """
     from ancilla_bot.core.run_context import current_run_id, run_source
+    from ancilla_bot.runtime.approval import note_job_approval
 
     tool_name = str(pending["tool_name"])
     args = normalize_args(tool_name, dict(pending.get("args") or {}))
@@ -274,6 +280,19 @@ def continue_after_approval(
     assistant_raw = str(pending.get("assistant_raw") or "")
     assistant_message = pending.get("assistant_message")
 
+    run = get_agent_run(run_id) or {}
+    task_id = run.get("task_id")  # 背景の job の Run なら job の id
+    job = get_user_task(task_id) if task_id is not None else None
+    if task_id is not None and (job is None or job["status"] in ("completed", "failed", "cancelled")):
+        resolve_pending_approval(int(pending["id"]), "rejected")
+        _finish_run(run_id, "cancelled", last_error="job closed")
+        return f"この仕事はもう終わっているか取り消されたので、{tool_name} は実行しませんでした。", None
+
+    job_tokens = []
+    if job is not None:  # job_runner と同じ出所を戻してから、方針の再確認と実行をする
+        from ancilla_bot.autonomy.job_runner import job_agent
+
+        job_tokens = [(run_task_id, run_task_id.set(task_id)), (run_agent, run_agent.set(job_agent(job)))]
     token = run_source.set(source)
     run_token = current_run_id.set(run_id)
     ext_token = _read_external_var.set(run_read_external(run_id))  # 承認待ちまでに読んだ分を戻す
@@ -285,6 +304,7 @@ def continue_after_approval(
         if func is None:
             resolve_pending_approval(int(pending["id"]), "rejected")
             _finish_run(run_id, "failed", last_error=f"unknown tool: {tool_name}")
+            note_job_approval(run, tool_name, f"{tool_name} は使えないので実行できなかった。")
             return f"Error: unknown tool {tool_name}", None
 
         from ancilla_bot.runtime.policy import DENY, decide
@@ -293,6 +313,7 @@ def continue_after_approval(
         if decision.verdict == DENY:
             resolve_pending_approval(int(pending["id"]), "rejected")
             _finish_run(run_id, "failed", last_error=decision.message)
+            note_job_approval(run, tool_name, f"{tool_name} は実行できなかった: {decision.message}")
             return decision.message, None
 
         update_agent_run_status(run_id, "running")
@@ -316,6 +337,16 @@ def continue_after_approval(
             observation=result,
             error=result if step_status != "tool_succeeded" else "",
         )
+
+        if job is not None:
+            _finish_run(run_id, "completed")
+            failed = step_status != "tool_succeeded" or result.startswith("Error")
+            note = f"承認されて {tool_name} を実行した（{'失敗' if failed else '成功'}）。"
+            note_job_approval(run, tool_name, note, resume=True)
+            head = f"承認した {tool_name} は失敗しました: {result[:300]}" if failed else f"承認した {tool_name} を実行しました。"
+            closed = get_user_task(task_id)["status"] in ("completed", "failed", "cancelled")
+            tail = "仕事は取り消されたか終わったので、続きは進めません。" if closed else "仕事の続きは裏で進めます。"
+            return f"{head}\n{tail}", None
 
         tool_content = result
         observation = f"Observation: {result}"
@@ -345,6 +376,8 @@ def continue_after_approval(
         current_run_id.reset(run_token)
         _read_external_var.reset(ext_token)
         run_source.reset(token)
+        for var, job_token in job_tokens:
+            var.reset(job_token)
 
 
 def _agent_loop_turns(

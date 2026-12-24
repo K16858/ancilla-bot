@@ -525,7 +525,7 @@ def get_agent_run(run_id: str) -> dict[str, Any] | None:
     with _conn() as c:
         cur = c.execute(
             "SELECT id, status, source, user_input, parent_run_id, last_error, "
-            "created_at, updated_at, completed_at, read_external "
+            "created_at, updated_at, completed_at, read_external, task_id "
             "FROM agent_runs WHERE id = ?",
             (run_id,),
         )
@@ -550,7 +550,8 @@ def list_task_run_steps(task_id: int) -> list[dict[str, Any]]:
     ensure_schema()
     with _conn() as c:
         cur = c.execute(
-            "SELECT s.turn_index, s.status, s.action, s.observation, s.error "
+            "SELECT s.turn_index, s.status, s.action, s.observation, s.error, s.action_input_json, "
+            "EXISTS(SELECT 1 FROM pending_approvals p WHERE p.step_id = s.id AND p.status = 'approved') AS approved "
             "FROM agent_run_steps s JOIN agent_runs r ON r.id = s.run_id "
             "WHERE r.task_id = ? ORDER BY r.created_at, r.rowid, s.turn_index, s.id",
             (int(task_id),),
@@ -1055,6 +1056,33 @@ def settle_running_job(task_id: int, status: str, progress: str | None = None) -
             [*vals, int(task_id)],
         )
         return bool(cur.rowcount)
+
+
+def latest_task_run(task_id: int) -> dict[str, Any] | None:
+    """job に紐付いたいちばん新しい Run。"""
+    ensure_schema()
+    with _conn() as c:
+        cur = c.execute(
+            "SELECT id, status, last_error FROM agent_runs WHERE task_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (int(task_id),),
+        )
+        row = cur.fetchone()
+        return _row_to_dict(cur, row) if row else None
+
+
+def add_job_note(task_id: int, note: str, *, replace: str = "", resume: bool = False) -> None:
+    """終わっていない job の progress に1行書く。replace の行があれば置き換える。resume なら waiting_input を pending に戻す。"""
+    ensure_schema()
+    status = "CASE WHEN status = 'waiting_input' THEN 'pending' ELSE status END" if resume else "status"
+    with _conn() as c:
+        c.execute(
+            f"UPDATE user_tasks SET status = {status}, progress = CASE "
+            "WHEN ? != '' AND instr(progress, ?) > 0 THEN replace(progress, ?, ?) "
+            "WHEN progress = '' THEN ? ELSE progress || char(10) || ? END "
+            "WHERE id = ? AND kind = 'job' AND status IN ('pending', 'in_progress', 'waiting_input')",
+            (replace, replace, replace, note, note, note, int(task_id)),
+        )
+    _wake()
 
 
 def requeue_running_jobs() -> int:

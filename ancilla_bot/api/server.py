@@ -598,15 +598,15 @@ def make_server(
                     except (ValueError, AttributeError):
                         via = None
                     by = via if via in ("discord", "slack", "cli") else "local"
-                if m[2] == "approve":  # 承認後のツールと続きの LLM は会話の Run として動かす（取り消し・排他の対象にする）
+                if m[2] == "approve":  # 承認後のツールと、会話の Run なら続きの LLM は会話の Run として動かす（取り消し・排他の対象にする）
                     rt = get_runtime()
                     rt.preempt_for_interactive()
                     try:
                         message = fn(unquote(m[1]), by)
+                        if remember:  # 枠を返す前に残す（背景の job がすぐ続きを始める）
+                            rules.remember_approval(unquote(m[1]), *remember)
                     finally:
                         rt.end()
-                    if remember:
-                        rules.remember_approval(unquote(m[1]), *remember)
                 else:
                     message = fn(unquote(m[1]), by)
                 self._json(200, {"message": message})
