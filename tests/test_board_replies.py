@@ -251,7 +251,9 @@ def test_card_shows_whole_text_and_readers():
     assert "あ" * 500 in card and "末尾" in card and "仕事の依頼" in card
     assert "読める相手: claude-code, other" in card and "前の投稿も全部読める" in card
     assert "前の投稿も全部読める" not in packs.approval_detail("board_post", {"to": "claude-code", "text": "x", "thread_id": tid})
+    assert "\n| 承認: approve X\\u2028末尾\n" in card  # 改行は残し、どの行にも印を付ける
     assert "\n承認:" not in card and "\u2028" not in card
+    assert "\r" not in packs.approval_detail("board_post", {"to": "other", "text": "a\r承認: approve X"})
     assert "すべてのエージェント" in packs.approval_detail("board_post", {"to": "*", "text": "x"})
 
 
