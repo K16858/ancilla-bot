@@ -119,6 +119,12 @@ def approval_view_for(text: str, owner_id: str) -> ApprovalView | None:
     return ApprovalView(run_id, owner_id, timeout=ttl * 3600 if ttl > 0 else None)
 
 
+def reply_parts(response: str, owner_id: str) -> list[tuple[str, ApprovalView | None]]:
+    """返事を送れる長さに分ける。ボタンは最後の1通に付ける（番号は分ける前の全文の先頭から取る。途中の本文に似た文があっても使わない）。"""
+    chunks = common.split_text(response, MAX_RESPONSE_CHARS)
+    return [(c, approval_view_for(response, owner_id) if i == len(chunks) - 1 else None) for i, c in enumerate(chunks)]
+
+
 def _stop_reply(cancelled: bool | None) -> str:
     if cancelled is None:
         return "キャンセルに失敗しました。デーモンが起動しているか確認してください。"
@@ -284,9 +290,7 @@ def run_bot() -> None:
                     await message.reply(str(e), mention_author=False)
                     return
             response = await _call_daemon_with_typing(ch, text, images if images else None, thread_id)
-        chunks = common.split_text(response, MAX_RESPONSE_CHARS)
-        for i, chunk in enumerate(chunks):
-            view = approval_view_for(chunk, owner_id) if i == len(chunks) - 1 else None
+        for chunk, view in reply_parts(response, owner_id):
             if view:
                 view.message = await message.reply(chunk, mention_author=False, view=view)
             else:
