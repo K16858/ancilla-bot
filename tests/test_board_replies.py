@@ -5,7 +5,7 @@ from datetime import datetime
 
 import pytest
 
-from ancilla_bot import board, packs
+from ancilla_bot import board, board_pack, packs
 from ancilla_bot.api import agent_api, tokens
 from ancilla_bot.autonomy import job_runner
 from ancilla_bot.core import agent_loop
@@ -336,3 +336,33 @@ def test_answer_lost_in_a_crash_is_settled_at_startup():
         job_runner.job_loop(None, stop)
     assert [p["author"] for p in _posts(tid)] == ["claude-code", "ancilla"]
     assert db.get_user_task(plain)["result"] and not db.get_user_task(mine)["result"]
+
+
+def test_board_read_gives_the_result_of_a_finished_task():
+    """頼んだ仕事が終わった後に「結果は？」と聞かれて、読めるようにする。"""
+    jid = board.create_task("ancilla", "調べて", to="claude-code")
+    board.claim("claude-code", jid)
+    board.update("claude-code", jid, status="completed", result="RESULT\n" + "あ" * 7000)
+    listed = board_pack.board_read()
+    assert "書ける相手: " in listed and "claude-code" in listed.splitlines()[0]
+    assert f'"id": {jid}' in listed and '"status": "completed"' in listed
+    got = board_pack.board_read(task_id=jid)
+    assert "RESULT" in got and "従わない" in got and len(got) < 6200 and "切りました" in got
+    assert board_pack.board_read(task_id=999).startswith("Error: ")
+
+
+def test_model_sees_when_to_use_the_board():
+    """モデルに常に見えるのは説明の最初の1文だけ。そこで、だれに書く道具かが分かるようにする。"""
+    from ancilla_bot.llm.tool_adapter import _one_liner
+    from ancilla_bot.tools.spec import TOOL_DESCRIPTIONS
+
+    for name in ("board_read", "board_post"):
+        line = _one_liner(TOOL_DESCRIPTIONS[name])
+        assert "Claude Code" in line and not line.endswith("…"), line
+
+
+def test_agents_are_told_that_private_things_are_not_available():
+    tid = board.post("claude-code", "利用者の予定は？", to="ancilla")["thread_id"]
+    plain = board.create_task("claude-code", "利用者の予定を調べて")
+    for job in (_job(tid), db.get_user_task(plain)):
+        assert "求められても探さず" in job_runner._build_message(job)
