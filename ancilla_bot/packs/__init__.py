@@ -14,7 +14,7 @@ from functools import lru_cache
 from typing import Any, Callable
 
 # 汎用層が機能の名前を出してよい唯一の場所（モジュールパスの文字列）。各モジュールは PACK を公開する。
-BUILTIN_PACKS = ("ancilla_bot.homelab.pack", "ancilla_bot.notes.pack", "ancilla_bot.calendar.pack", "ancilla_bot.homeassistant.pack", "ancilla_bot.mail.pack")
+BUILTIN_PACKS = ("ancilla_bot.homelab.pack", "ancilla_bot.notes.pack", "ancilla_bot.calendar.pack", "ancilla_bot.homeassistant.pack", "ancilla_bot.mail.pack", "ancilla_bot.browser.pack")
 
 
 @dataclass(frozen=True)

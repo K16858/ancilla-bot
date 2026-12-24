@@ -11,6 +11,8 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 
 4つ目は homeassistant（`ancilla_bot/homeassistant/pack.py`。`ha_states` / `ha_call_service` と、WebSocket の `state_changed` をイベント `homeassistant.state_changed` にする `start_services`。`HA_URL` と `HA_TOKEN` が空なら隠れる）。
 
+ブラウザは browser（`ancilla_bot/browser/pack.py`。専用のヘッドレス Chromium でページを開いて読む `browser_open` / `browser_read`。Chrome / Chromium / Edge が見つからなければ隠れる）。
+
 最初の Pack は HomeLab（`ancilla_bot/homelab/pack.py` の `PACK`）。Node エージェント（`ancilla_bot/node/`）は HomeLab の一部なので、`ancilla_bot.homelab` を直接使ってよい。
 
 ## フック

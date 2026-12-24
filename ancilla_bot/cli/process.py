@@ -164,6 +164,14 @@ def spawn_worker(name: str) -> int:
     return proc.pid
 
 
+def _stopped(name: str) -> None:
+    clear_pid(name)
+    if name == "core":  # Windows では Core が後始末をせずに終わるので、ブラウザが残る
+        from ancilla_bot.browser.session import close_leftover
+
+        close_leftover()
+
+
 def stop_process(name: str, *, timeout_sec: float = 15.0) -> bool:
     """SIGTERM → 待機 → 必要なら kill。成功で True（既に止まっていても True）。"""
     pid = get_running_pid(name)
@@ -188,7 +196,7 @@ def stop_process(name: str, *, timeout_sec: float = 15.0) -> bool:
     deadline = time.monotonic() + timeout_sec
     while time.monotonic() < deadline:
         if not proc.is_running():
-            clear_pid(name)
+            _stopped(name)
             return True
         time.sleep(0.2)
 
@@ -200,5 +208,5 @@ def stop_process(name: str, *, timeout_sec: float = 15.0) -> bool:
         proc.wait(timeout=2)
     except (psutil.Error, psutil.TimeoutExpired):
         pass
-    clear_pid(name)
+    _stopped(name)
     return True

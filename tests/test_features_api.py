@@ -44,7 +44,7 @@ def test_features_route(env):
     assert by["discord"]["optional"] and by["slack"]["optional"]
     assert by["discord"]["ok"] and not by["slack"]["ok"]
     assert by["ollama_model"]["ok"]
-    assert not any(c["optional"] for c in body if c["id"] not in ("discord", "slack", "sandbox"))
+    assert not any(c["optional"] for c in body if c["id"] not in ("discord", "slack", "browser", "sandbox"))
 
 
 def test_cmd_doctor_output(env, monkeypatch, capsys):

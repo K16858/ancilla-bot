@@ -99,6 +99,15 @@ def collect_checks(*, include_core: bool = True) -> list[dict]:
     check("discord", "Discord configured", discord_tok, "token set" if discord_tok else "not configured", next_cmd="ancilla setup keys", optional=True)
     check("slack", "Slack configured", slack_ok, "tokens set" if slack_ok else "not configured", next_cmd="ancilla setup keys", optional=True)
 
+    from ancilla_bot.browser.session import find_browser
+
+    browser = find_browser()
+    check(
+        "browser", "Browser", browser is not None,
+        browser or "Chrome / Chromium が見つかりません。インストールすると browser ツールを使えます（場所の指定は ANCILLA_BROWSER_PATH）",
+        optional=True,
+    )
+
     from ancilla_bot.tools.sandbox import docker_available
 
     sandbox_ok = docker_available()

@@ -1,0 +1,107 @@
+"""アクセシビリティの木（CDP の Accessibility.getFullAXTree）を、読むための文章にする。"""
+
+from __future__ import annotations
+
+from typing import Callable
+from urllib.parse import urlsplit
+
+_ACT = frozenset({
+    "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "tab", "menuitem",
+    "menuitemcheckbox", "menuitemradio", "option", "slider", "spinbutton", "listbox", "treeitem", "DisclosureTriangle",
+})
+_FIELDS = frozenset({"textbox", "searchbox", "spinbutton"})
+_SHOW_VALUE = frozenset({"combobox", "slider", "meter", "progressbar"})  # 文字を打てないものだけ
+_SKIP = frozenset({"RootWebArea", "InlineTextBox", "LineBreak", "none", "generic", "ListMarker"})
+
+
+def _text(node: dict, key: str) -> str:
+    return " ".join(str(node.get(key, {}).get("value") or "").split())
+
+
+def _props(node: dict) -> dict:
+    return {p["name"]: p["value"].get("value") for p in node.get("properties", [])}
+
+
+def _is_field(node: dict) -> bool:
+    """文字を打てる欄か。contenteditable は role ではなく editable で分かる。"""
+    return _text(node, "role") in _FIELDS or bool(_props(node).get("editable"))
+
+
+def _field_text(node: dict, nodes: dict) -> str:
+    """欄の中身は出さない。エージェント自身が打った文字だけを見せる処理は、後でここに足す。"""
+    if _text(node, "value"):
+        return " （入力あり）"
+    if _text(node, "role") in _FIELDS:
+        return ""  # 空の入力欄の子は、プレースホルダの文字のことがある
+    stack = list(node.get("childIds", []))  # contenteditable
+    while stack:
+        child = nodes.get(stack.pop(), {})
+        if _text(child, "role") == "StaticText" and _text(child, "name"):
+            return " （入力あり）"
+        stack += child.get("childIds", [])
+    return ""
+
+
+def title_of(tree: list[dict]) -> str:
+    return _text(tree[0], "name") if tree else ""
+
+
+def render(tree: list[dict], ref_of: Callable[[int], int]) -> list[str]:
+    """1 つのフレームの木を行にする。ref_of は backendDOMNodeId を ref の番号にする。"""
+    nodes = {n["nodeId"]: n for n in tree}
+    # 欄の値は、ラベルなどの名前に取り込まれることがあるので、名前からも消す
+    # ponytail: 4 文字未満は、ふつうの言葉を壊すので消さない
+    typed = sorted((v for n in tree if _is_field(n) and len(v := _text(n, "value")) >= 4), key=len, reverse=True)
+    out: list[str] = []
+
+    def name_of(node: dict) -> str:
+        name = _text(node, "name")
+        for v in typed:
+            name = name.replace(v, "（入力値）")
+        return name[:300]
+
+    def walk(node_id: str, depth: int, named: bool) -> None:
+        node = nodes.get(node_id)
+        if node is None:
+            return
+        role = _text(node, "role")
+        ignored = node.get("ignored")
+        if _is_field(node):  # 中には入らない
+            if not ignored:
+                ref = f" [ref={ref_of(node['backendDOMNodeId'])}]" if "backendDOMNodeId" in node else ""
+                out.append(f'{"  " * depth}{role} "{name_of(node)}"{ref}{_field_text(node, nodes)}')
+            return
+        show = False
+        if not ignored and role not in _SKIP:
+            if role == "StaticText":
+                if not named and _text(node, "name"):
+                    out.append("  " * depth + _text(node, "name"))
+                return
+            name = name_of(node)
+            show = bool(name) or role in _ACT
+            if show:
+                line = f'{"  " * depth}{role} "{name}"'
+                if role in _ACT and "backendDOMNodeId" in node:
+                    line += f" [ref={ref_of(node['backendDOMNodeId'])}]"
+                if role in _SHOW_VALUE and (value := _text(node, "value")):
+                    line += f" = {value[:200]}"
+                props = _props(node)
+                line += "".join(f" {k}" for k in ("checked", "disabled", "expanded", "selected", "focused")
+                                if props.get(k) not in (None, False, "false"))
+                out.append(line)
+                named = named or (bool(name) and (role in _ACT or role == "heading"))  # 名前にした文字は繰り返さない
+        for child in node.get("childIds", []):
+            walk(child, depth + show, named)
+
+    if tree:
+        walk(tree[0]["nodeId"], 0, False)
+    return out
+
+
+def show_url(url: str) -> str:
+    """スキーム・ホスト・パスだけ。クエリと # の中身、ユーザー名は出さない。"""
+    u = urlsplit(url)
+    if u.scheme not in ("http", "https"):
+        return f"{u.scheme}:"
+    out = f"{u.scheme}://{u.netloc.rsplit('@', 1)[-1]}{u.path}"[:500]
+    return out + ("?…" if u.query else "") + ("#…" if u.fragment else "")
