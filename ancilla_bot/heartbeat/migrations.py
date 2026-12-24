@@ -301,6 +301,27 @@ def _v20_mail_inbox(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE TABLE IF NOT EXISTS mail_inbox (msg_key TEXT PRIMARY KEY, handled_at TEXT NOT NULL)")
 
 
+def _v21_board(conn: sqlite3.Connection) -> None:
+    """ボード（board.py）: スレッドと投稿、ほかの相手が引き受ける仕事（kind='handoff'）の列。"""
+    conn.execute(
+        "CREATE TABLE board_threads (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, created_by TEXT NOT NULL, "
+        "members TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+    )
+    conn.execute(
+        "CREATE TABLE board_posts (id INTEGER PRIMARY KEY AUTOINCREMENT, thread_id INTEGER NOT NULL, author TEXT NOT NULL, "
+        "recipient TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, created_at TEXT NOT NULL)"
+    )
+    conn.execute("CREATE INDEX board_posts_thread ON board_posts (thread_id, id)")
+    for col, spec in (
+        ("assignee", "TEXT NOT NULL DEFAULT ''"),  # 相手の名前か '*'
+        ("claimed_by", "TEXT NOT NULL DEFAULT ''"),
+        ("lease_until", "TEXT NOT NULL DEFAULT ''"),
+        ("thread_id", "INTEGER NOT NULL DEFAULT 0"),
+        ("reply_to", "INTEGER NOT NULL DEFAULT 0"),  # board_posts.id
+    ):
+        conn.execute(f"ALTER TABLE user_tasks ADD COLUMN {col} {spec}")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -321,6 +342,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v18_morning_brief_mail,
     _v19_mail_owner,
     _v20_mail_inbox,
+    _v21_board,
 ]
 BASELINE = 1
 

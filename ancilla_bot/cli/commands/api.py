@@ -24,7 +24,11 @@ def cmd_api(args: argparse.Namespace) -> int:
         return 0
     action = args.token_command
     if action == "create":
-        print(tokens.create_api_token(args.name, args.role))
+        try:
+            print(tokens.create_api_token(args.name, args.role))
+        except ValueError as e:
+            print(f"Error: {e}")
+            return 1
         print("(このトークンは再表示できません。同名で再発行すると古いトークンは失効します)", file=sys.stderr)
     elif action == "revoke":
         ok = tokens.revoke_api_token(args.name)

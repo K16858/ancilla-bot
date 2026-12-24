@@ -461,7 +461,8 @@ def run_read_external(run_id: str | None) -> bool:
 def _task_from_outside(row: dict[str, Any]) -> bool:
     """仕事の行に外の人が書いた文が入りうるか（ほかのエージェントやメールの依頼、外のものを読んだ Run の途中経過）。"""
     owner = str(row["owner"])
-    return owner == "mail" or owner.startswith("agent:") or task_read_external(row["id"])
+    # handoff の progress と result は、持ち主が user でも引き受けた相手が書く
+    return row.get("kind") == "handoff" or owner == "mail" or owner.startswith("agent:") or task_read_external(row["id"])
 
 
 def task_read_external(task_id: int) -> bool:
@@ -2200,8 +2201,8 @@ def _manage_state(
                     if not found:
                         return "Error: row not found."
                     if table == "user_tasks":
-                        if found[1] == "job":
-                            return "Error: jobs cannot be changed here. Use task_update."
+                        if found[1] in ("job", "handoff"):
+                            return f"Error: {found[1]}s cannot be changed here. Use task_update."
                         if "completed" in payload:
                             return "Error: use task_update (status completed or cancelled) to finish a task."
                     existing = {"owner": found[0]}
@@ -2377,8 +2378,8 @@ def _manage_state(
                     found = c.fetchone()
                     if not found:
                         return "Error: row not found."
-                    if table == "user_tasks" and found[1] == "job":
-                        return "Error: jobs cannot be deleted here. Use task_update (status cancelled)."
+                    if table == "user_tasks" and found[1] in ("job", "handoff"):
+                        return f"Error: {found[1]}s cannot be deleted here. Use task_update (status cancelled)."
                     existing = {"owner": found[0]}
                     if table == "reminders":
                         existing["kind"] = found[1]

@@ -80,6 +80,9 @@ def task_update(
             return "Error: a todo can only be set to status 'completed' or 'cancelled'."
         if progress is not None or artifacts is not None:
             return "Error: progress and artifacts are only for jobs."
+    elif row["kind"] == "handoff":  # 進めるのは引き受けた相手だけ
+        if status != "cancelled" or progress is not None or artifacts is not None:
+            return "Error: a handoff can only be set to status 'cancelled' here."
     elif own_job:  # job 自身の Run
         if cur != "in_progress":
             return f"Error: job {id} is {cur}, not in_progress."
@@ -132,7 +135,8 @@ register(ToolSpec(
     "task_update",
     "Update a task by id. todo: set status completed (user says it is done) or cancelled. "
     "job: from chat only cancelled, or pending for a waiting_input job after the user answered; "
-    "a job's own run sets progress, artifacts (workspace paths) and status completed|failed|waiting_input.",
+    "a job's own run sets progress, artifacts (workspace paths) and status completed|failed|waiting_input. "
+    "handoff (work given to another agent): only cancelled.",
     _schema(
         {
             "id": {"type": "integer", "description": "Task id"},

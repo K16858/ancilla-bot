@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS login_codes (
 """
 
 API_ROLES = ("read", "operate", "agent")
+RESERVED_NAMES = ("ancilla", "user", "agent", "mail", "board", "*")  # 仕事の持ち主やボードの相手の名前に使っている
 CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # 0/O・1/I/L のような紛らわしい字を含めない
 CODE_TTL_SEC = 600
 NODE_CODE_ROLE = "node"  # login_codes の role。HomeLab Node の接続用コード（name が host_id）。ログイン用とは交換できない
@@ -67,10 +68,16 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _check_reserved(name: str, role: str) -> None:
+    if role == "agent" and name.strip().lower() in ("", *RESERVED_NAMES):  # 空はボードの「相手なし」
+        raise ValueError(f"{name!r} はエージェントの名前にできません（空と {' / '.join(RESERVED_NAMES)}）")
+
+
 def create_api_token(name: str, role: str) -> str:
     """トークンを発行する。同名は上書き（ローテーション）され、古いトークンは失効する。"""
     if role not in API_ROLES:
         raise ValueError(f"role は {' / '.join(API_ROLES)} のいずれか")
+    _check_reserved(name, role)
     token = secrets.token_urlsafe(32)
     with _conn() as c:
         c.execute(
@@ -96,6 +103,7 @@ def create_login_code(name: str, role: str) -> str:
         raise ValueError(f"role は {' / '.join(API_ROLES)} のいずれか")
     if not name.strip() or len(name) > 100:
         raise ValueError("name は 1〜100 文字で指定してください")
+    _check_reserved(name, role)
     code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
     with _conn() as c:
         if _name_active(c, name):  # コードで他の端末のトークンを作り直させない

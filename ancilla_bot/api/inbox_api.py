@@ -14,6 +14,7 @@ from ancilla_bot.heartbeat import db
 MAX_REPLY = 2000
 FINISHED_DAYS = 7
 _JOB_COLS = "id, kind, content, status, progress, owner, source, artifacts, scheduled_at, created_at, completed, last_run_id"
+_HANDOFF_COLS = ("assignee", "claimed_by", "thread_id", "result")
 
 
 def _rows(sql: str, args: tuple = ()) -> list[dict[str, Any]]:
@@ -28,14 +29,19 @@ def list_tasks(include_finished: bool = False) -> tuple[int, dict]:
     # 終わった行は完了時刻を持たないので、作成から7日以内のものを出す
     where = "(completed = 0 OR created_at >= ?)" if include_finished else "completed = 0"
     args = (since,) if include_finished else ()
-    out: dict[str, list] = {"jobs": [], "todos": []}
-    for r in _rows(f"SELECT {_JOB_COLS} FROM user_tasks WHERE {where} ORDER BY id", args):
+    out: dict[str, list] = {"jobs": [], "handoffs": [], "todos": []}
+    cols = f"{_JOB_COLS}, {', '.join(_HANDOFF_COLS)}"
+    for r in _rows(f"SELECT {cols} FROM user_tasks WHERE {where} ORDER BY id", args):
         r["completed"] = bool(r["completed"])
         try:
             r["artifacts"] = json.loads(r["artifacts"])
         except ValueError:
             r["artifacts"] = []
-        out["jobs" if r.pop("kind") == "job" else "todos"].append(r)
+        kind = r.pop("kind")
+        if kind != "handoff":
+            for k in _HANDOFF_COLS:
+                del r[k]
+        out[{"job": "jobs", "handoff": "handoffs"}.get(kind, "todos")].append(r)
     out["agent_tasks"] = _rows(
         f"SELECT id, content, status, source, scheduled_at, created_at, completed FROM agent_tasks "
         f"WHERE source = 'self' AND {where} ORDER BY id",
@@ -66,7 +72,7 @@ def cancel(task_id: int, stop_running: Callable[[], bool] | None = None) -> tupl
     if t["completed"] or t["status"] in ("completed", "failed", "cancelled"):
         return 409, {"error": "すでに終わっています"}
     db.set_user_task_status([task_id], "cancelled")
-    if t["status"] == "in_progress" and stop_running is not None:
+    if t["kind"] == "job" and t["status"] == "in_progress" and stop_running is not None:
         stop_running()  # 動いている job の Run も止める（in_progress の job は同時に1つだけ）
     db.append_audit_log("inbox", f"cancel {t['kind']} {task_id}")
     return 200, {"ok": True}

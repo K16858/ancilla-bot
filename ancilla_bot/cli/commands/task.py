@@ -40,6 +40,9 @@ def cmd_task(args: argparse.Namespace) -> int:
             run = f"{t['last_run_id']} ({r[0] if r else '記録なし'})"
         for k in ("id", "kind", "status", "scheduled_at", "notified_at", "owner", "source", "created_at"):
             print(f"{k}: {t[k]}")
+        if t["kind"] == "handoff":
+            print(f"assignee: {t['assignee']}")
+            print(f"claimed_by: {t['claimed_by'] or '(なし)'}")
         print(f"content: {t['content']}")
         print(f"progress: {t['progress']}")
         print("artifacts: " + (", ".join(arts) if arts else "(なし)"))
