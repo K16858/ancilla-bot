@@ -6,6 +6,7 @@ from email.message import EmailMessage
 import pytest
 from loguru import logger
 
+import ancilla_bot.tools  # noqa: F401  先に読む。mail.tools から読み始めると循環して失敗する
 from ancilla_bot import vault
 from ancilla_bot.autonomy.routines import TEMPLATES
 from ancilla_bot.heartbeat import db, migrations
