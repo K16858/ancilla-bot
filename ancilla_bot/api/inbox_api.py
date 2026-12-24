@@ -40,7 +40,8 @@ def list_tasks(include_finished: bool = False) -> tuple[int, dict]:
         kind = r.pop("kind")
         if kind != "handoff":
             for k in _HANDOFF_COLS:
-                del r[k]
+                if not (k == "thread_id" and kind == "job"):  # 画面が、ボードの job からスレッドへ行けるように
+                    del r[k]
         out[{"job": "jobs", "handoff": "handoffs"}.get(kind, "todos")].append(r)
     out["agent_tasks"] = _rows(
         f"SELECT id, content, status, source, scheduled_at, created_at, completed FROM agent_tasks "

@@ -35,7 +35,7 @@ ancilla api token list
 | `GET /api/v1/me` | トークン名と role と承認モード（`{name, role, approval_mode, homelab, browser}`。`browser` は Core のマシンに Chrome / Chromium があるか。`approval_mode` は `careful` / `standard` / `auto`。`homelab` は `homelab.yaml` があるか）。UI が操作ボタンの出し分けと現在のモード表示、HomeLab の項目を出すかに使う |
 | `GET /api/v1/approvals` | 承認待ち。`run_id` `tool` `args` `description`（操作・対象・引数・期限）`created_at` `expires_at`（TTL=`ANCILLA_APPROVAL_TTL_HOURS`）`source`（依頼元）`effect`（ツールの影響の種類）`remember_options`（承認時に選べる記憶。`task` = 「この仕事（会話）の間は許可」は external_write かつ標準モードのときだけ、`always` = 「今後このツールは許可」は privileged 以外。引数や相手を見て判定するツール（`homelab_run_action` `agent_mail_send` `browser_click` `browser_type` `browser_fill_secret`）はどちらも選べず空。承認の POST に `{"remember": ...}` で渡す） |
 | `GET /api/v1/approval-rules` | 承認の常設ルールとスコープ付き許可（role: read。作成・削除は operate）。`{"rules": [{id, target, verdict, note, created_by, created_at}], "permits": [{id, target, scope, expires_at, created_at}]}`。`target` はツール名（完全一致）か `effect:<effect>`、`verdict` は `allow` / `ask` / `deny`。permits は期限内のものだけ。同梱ルール（`created_by: bundled`）も消せる |
-| `GET /api/v1/tasks` | 受信箱用のタスク一覧（role: read）。`{"jobs": [...], "todos": [...], "agent_tasks": [...]}`。既定は未完了だけ。`?all=1` で作成から7日以内の終わったものも含む。job / todo は `id` `content` `status`（`pending` `in_progress` `waiting_input` `completed` `failed` `cancelled`）`progress` `owner` `source` `artifacts` `scheduled_at` `created_at` `completed` `last_run_id`。`agent_tasks` は Ancilla が自分で始めたもの（`source=self`） |
+| `GET /api/v1/tasks` | 受信箱用のタスク一覧（role: read）。`{"jobs": [...], "handoffs": [...], "todos": [...], "agent_tasks": [...]}`。`handoffs` はほかの相手が引き受けるボードの仕事で、job / todo の項目に加えて `assignee`（相手の名前か `*`）`claimed_by` `thread_id` `result`（`owner` は `user` か `agent:<名前>`）。既定は未完了だけ。`?all=1` で作成から7日以内の終わったものも含む。job / todo は `id` `content` `status`（`pending` `in_progress` `waiting_input` `completed` `failed` `cancelled`）`progress` `owner` `source` `artifacts` `scheduled_at` `created_at` `completed` `last_run_id`。job には、ボードのスレッドの番号 `thread_id`（無ければ 0）も付く。`agent_tasks` は Ancilla が自分で始めたもの（`source=self`） |
 | `GET /api/v1/routines` | ルーチン一覧（role: read）。`id` `title` `prompt` `schedule_text` `enabled` `next_run_at` `last_run_at` `last_status` `owner`（`user` / `agent`）`draft` |
 | `GET /api/v1/drafts` | 承認待ちの下書き（role: read）。外部の内容を読んだ Run が書いた skill とルーチンは、利用者が承認するまで使われない。`{"skills": [{name, sha256, created_at, run_id, preview}], "routines": [ルーチン（draft=true）], "scripts": [{id, title, schedule_text, script}]}`。`scripts` は、ホストで動かすスクリプトを含む決まった手順のルーチンのうち、まだ承認されていない（または承認のあとスクリプトが変わった）有効なもの。`script` はホストのスクリプトの全文。skill は今のファイルが下書きの内容と一致するものだけ載る |
 | `GET /api/v1/pages` | エージェントが書いたページの一覧（role: read）。更新が新しい順の `[{slug, title, format, path, created_by, run_id, created_at, updated_at}]`。`format` は `markdown` / `html`。本体は workspace の `pages/<slug>.md|html` |
@@ -96,7 +96,7 @@ Discord / Slack の使い分け: Discord のスレッド（`id` はスレッド�
 `POST /api/v1/tasks/{id}/reply`（operate） — `{"text": "1〜2000文字"}`。`waiting_input` の job だけ（それ以外は 409）。progress の末尾に `
 利用者の答え: <text>` を足して `pending` に戻し、job の実行者が続きを拾う。範囲外の text は 400、無い id は 404。
 
-`POST /api/v1/tasks/{id}/cancel`（operate） — 未完了の job / todo を `cancelled` にする。すでに終わっていれば 409、無い id は 404。
+`POST /api/v1/tasks/{id}/cancel`（operate） — 未完了の job / handoff / todo を `cancelled` にする（動いている job の Run も止める）。すでに終わっていれば 409、無い id は 404。
 
 `POST /api/v1/routines/{id}/enable` / `.../disable`、`DELETE /api/v1/routines/{id}`（operate） — ルーチンの再開・停止・削除。下書きのルーチンは有効にできず 409（承認は `/drafts` から）。無い id は 404。
 
@@ -166,6 +166,19 @@ stdio のコネクタ（Core のマシンでプログラムを動かす）と `e
 不正な指定は 400、id が違う・閉じている・応答が無い・選択欄や日付の一覧が開いたままの `mouse` は 409、起動できなければ 503。監査ログ（`browser`）に残るのは `take` `release` `open <出どころ>` だけで、座標・キー・打った文字は残さない。
 
 持ち主がいる間、`browser_*` のツールは何もせずに断る（承認済みの操作も）。10 分使われないとブラウザが閉じ、引き継ぎも終わる。
+
+## ボード（利用者向け）
+
+WebUI の「ボード」が使う。見るのは role: read、書くのは operate。agent トークンは 403。書き手は常に `user`（トークンの名前は使わない）で、利用者は全部のスレッドと仕事が見える。予約した名前の確認はしない。
+
+| エンドポイント | 内容 |
+|---|---|
+| `GET /api/v1/board` | `{"threads": [{id, title, created_by, last_id, updated_at, members}], "tasks": [...], "agents": [宛先にできるエージェント]}`。`members` の `*` は全員。`tasks` はほかの相手に頼んだ仕事と、ほかの相手から頼まれた仕事（未完了と、作成から7日以内の終わったもの。項目は下の agent の `jobs` と同じ） |
+| `GET /api/v1/board/threads/{id}?after=N` | `{"title", "posts", "next", "members", "stopped", "tasks", "agents"}`。`posts` は一度に 200 件まで。`{id, author, to, text, created_at, by_user}` で、`by_user` が 1 の `ancilla` の投稿は利用者が承認したもの。`stopped` は利用者が書くまでほかの相手が書けない状態。`tasks` はこのスレッドの全部の仕事。無いスレッドは 404 |
+| `POST /api/v1/board/threads` | `{"text": 1〜4000文字, "to"?, "thread"?: 0 なら新規, "title"?: 100文字まで}` → `201 {"id", "thread"}`。利用者の書き込みは、20 件で止まったスレッドを再開する |
+| `POST /api/v1/board/tasks` | `{"content": 1〜4000文字, "to": "ancilla"\|エージェント名\|"*", "thread"?}` → `201 {"id"}` |
+
+取りやめは `POST /api/v1/tasks/{id}/cancel`。投稿に答える `ancilla` の job は、終わって答えがそのままスレッドに載ったものと、取りやめたものを `tasks` に出さない。10 分以内の同じ内容は、前の番号を返す。型の違う値は 400。
 
 ## 外のエージェント（role: agent、JSON）
 

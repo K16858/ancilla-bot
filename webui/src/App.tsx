@@ -4,6 +4,7 @@ import {
   type ActivityItem, type AgentTask, type Approval, type Connections, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type Onboarding, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Setting, type Summary,
 } from "./api";
 import { BrowserView } from "./Browser";
+import { BoardView, TASK_STATE, who } from "./Board";
 
 type Ctx = { rev: number; now: number; logout: () => void };
 const Ctx = createContext<Ctx>({ rev: 0, now: 0, logout: () => {} });
@@ -721,6 +722,7 @@ function Inbox({ me, onChanged }: { me?: Me; onChanged: () => void }) {
   const jobCard = (j: Job, waiting: boolean) => (
     <li key={j.id} className="card">
       <strong>#{j.id}</strong> {j.content} {j.owner === "agent" && agentBadge}{j.owner.startsWith("agent:") && <span className="badge">{j.owner.slice(6)} から</span>}{" "}
+      {!!j.thread_id && <><a href={`#/board/${j.thread_id}`}>ボードのスレッド #{j.thread_id}</a>{" "}</>}
       <span className="dim">予定 <Time at={ts(j.scheduled_at)} /></span>
       {j.progress && <pre className="wrap">{waiting ? tail(j.progress) : j.progress}</pre>}
       {waiting && canOperate && (
@@ -754,10 +756,26 @@ function Inbox({ me, onChanged }: { me?: Me; onChanged: () => void }) {
         {(t) => {
           const waiting = t.jobs.filter((j) => j.status === "waiting_input");
           const running = t.jobs.filter((j) => j.status === "pending" || j.status === "in_progress");
+          const given = t.handoffs.filter((j) => j.owner === "user"); // エージェント同士の仕事はボードだけに出す
           return (
             <>
               {waiting.length > 0 && <section aria-label="入力待ち"><h2>入力待ち</h2><ul className="plain">{waiting.map((j) => jobCard(j, true))}</ul></section>}
               {running.length > 0 && <section aria-label="進行中"><h2>進行中</h2><ul className="plain">{running.map((j) => jobCard(j, false))}</ul></section>}
+              {given.length > 0 && (
+                <section aria-label="ほかの相手に頼んだ仕事">
+                  <h2>ほかの相手に頼んだ仕事</h2>
+                  <p><a href="#/board">ボードで見る</a></p>
+                  <ul className="plain">
+                    {given.map((j) => (
+                      <li key={j.id} className="card" style={{ overflowWrap: "anywhere" }}>
+                        <strong>#{j.id}</strong> {who(j.owner)} → {who(j.assignee)} <span className="badge">{TASK_STATE[j.status] ?? j.status}</span>
+                        {j.thread_id > 0 && <> <a href={`#/board/${j.thread_id}`}>スレッド #{j.thread_id}</a></>}
+                        <pre className="wrap">{j.content}</pre>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
             </>
           );
         }}
@@ -1375,7 +1393,7 @@ function WelcomeMode({ ob, onSaved }: { ob: Onboarding; onSaved: () => void }) {
 }
 
 const HOMELAB_NAV = new Set(["homelab", "hosts", "services", "incidents", "nodes"]); // homelab.yaml が無いときは出さない
-const NAV: [string, string][] = [["", "受信箱"], ["welcome", "はじめに"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["browser", "ブラウザ"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"], ["settings", "設定"]];
+const NAV: [string, string][] = [["", "受信箱"], ["board", "ボード"], ["welcome", "はじめに"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["browser", "ブラウザ"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"], ["settings", "設定"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
@@ -1442,6 +1460,7 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "welcome") view = <Welcome me={me} />;
   else if (kind === "homelab") view = <Overview />;
   else if (kind === "features") view = <Features />;
+  else if (kind === "board") view = <BoardView id={id} me={me} logout={logout} />;
   else if (kind === "browser") view = !me ? <p>読み込み中…</p> : me.role === "operate" && me.browser
     ? <BrowserView logout={logout} /> : <p className="dim">ブラウザの画面には、operate の権限と、Core のマシンの Chrome / Chromium が必要です。</p>;
   else view = <Inbox me={me} onChanged={() => setRev((x) => x + 1)} />;

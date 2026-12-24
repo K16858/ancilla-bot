@@ -17,8 +17,24 @@ _JOB_FIELDS = ("id", "content", "status", "progress", "artifacts", "created_at",
 _ID = r"([0-9]{1,18})"  # これより長い番号は SQLite に渡さず 404
 
 
+def _mapped(fn: Callable[..., tuple[int, dict]]) -> Callable[..., tuple[int, dict]]:
+    """BoardError などを HTTP の答えにする（利用者の入口 board_api も使う）。"""
+
+    @functools.wraps(fn)
+    def run(*args: Any, **kw: Any) -> tuple[int, dict]:
+        try:
+            return fn(*args, **kw)
+        except board.BoardError as e:
+            return e.status, {"error": e.message}
+        except UnicodeError:  # 対になっていないサロゲートは保存できない
+            return 400, {"error": "使えない文字が含まれています"}
+
+    return run
+
+
 def _entrance(fn: Callable[..., tuple[int, dict]]) -> Callable[..., tuple[int, dict]]:
     """入口の共通部分。予約した名前は断り、BoardError を HTTP の答えにする。"""
+    mapped = _mapped(fn)
 
     @functools.wraps(fn)
     def run(name: str, *args: Any, **kw: Any) -> tuple[int, dict]:
@@ -26,12 +42,7 @@ def _entrance(fn: Callable[..., tuple[int, dict]]) -> Callable[..., tuple[int, d
             tokens._check_reserved(name, "agent")  # 予約より前に作ったトークンは、利用者や Ancilla として扱われてしまう
         except ValueError:
             return 403, {"error": "このトークンの名前はエージェントに使えません。別の名前で作り直してください（ancilla api token create <名前> --role agent）"}
-        try:
-            return fn(name, *args, **kw)
-        except board.BoardError as e:
-            return e.status, {"error": e.message}
-        except UnicodeError:  # 対になっていないサロゲートは保存できない
-            return 400, {"error": "使えない文字が含まれています"}
+        return mapped(name, *args, **kw)
 
     return run
 

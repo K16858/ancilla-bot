@@ -169,10 +169,11 @@ export type Memory = {
 };
 export type Job = {
   id: number; content: string; status: string; progress: string; owner: string; source: string; artifacts: string[];
-  scheduled_at: string; created_at: string; completed: boolean; last_run_id: string;
+  scheduled_at: string; created_at: string; completed: boolean; last_run_id: string; thread_id?: number;
 };
 export type AgentTask = { id: number; content: string; status: string; source: string; scheduled_at: string; created_at: string; completed: boolean };
-export type Tasks = { jobs: Job[]; todos: Job[]; agent_tasks: AgentTask[] };
+export type Handoff = Job & { assignee: string; claimed_by: string; thread_id: number; result: string };
+export type Tasks = { jobs: Job[]; handoffs: Handoff[]; todos: Job[]; agent_tasks: AgentTask[] };
 export type RoutineRow = {
   id: number; title: string; prompt: string; schedule_text: string; enabled: boolean; next_run_at: string | null;
   last_run_at: string | null; last_status: string | null; owner: string; draft: boolean;

@@ -14,7 +14,7 @@ from loguru import logger
 from ancilla_bot import pages
 from ancilla_bot import packs, vault
 from ancilla_bot.api.voice_common import VoiceError
-from ancilla_bot.api import activity_api, agent_api, connections_api, inbox_api, onboarding_api, settings_api, stt_client, tokens, tts_client, v1, webui
+from ancilla_bot.api import activity_api, agent_api, board_api, connections_api, inbox_api, onboarding_api, settings_api, stt_client, tokens, tts_client, v1, webui
 from ancilla_bot.assistant import timers
 from ancilla_bot.core import conversation
 from ancilla_bot.core.cancel import request_cancel
@@ -207,6 +207,9 @@ def make_server(
                 return
             if u.path == "/api/v1/routines":
                 self._json(*inbox_api.list_routines())
+                return
+            if u.path == "/api/v1/board" or u.path.startswith("/api/v1/board/"):
+                self._json(*board_api.get(u.path, q))
                 return
             if u.path == "/api/v1/activity":
                 self._json(*activity_api.activity(q.get("kind", ""), q.get("limit", "")))
@@ -466,6 +469,11 @@ def make_server(
                 end_fn = companion_end_handler or (lambda sid: conversation.end_session())
                 ended = bool(end_fn(session_id))
                 self._json(200, {"ok": True, "ended": ended, "session_id": session_id})
+                return
+            if u.path.startswith("/api/v1/board/"):
+                data = self._parse_json_dict(raw)
+                if data is not None:
+                    self._json(*board_api.post(u.path, data))
                 return
             m = re.fullmatch(r"/api/v1/tasks/(\d+)/(reply|cancel)", u.path)
             if m:

@@ -95,6 +95,19 @@ def _sees_thread(name: str, row: sqlite3.Row) -> bool:
     return name in _INSIDERS or name == row["created_by"] or name in members or "*" in members
 
 
+def _readers(row: sqlite3.Row) -> list[str]:
+    return list(dict.fromkeys([row["created_by"], *json.loads(row["members"])]))
+
+
+def _run_length(c: sqlite3.Connection, thread_id: int) -> int:
+    """利用者が最後に書いて（承認して）からの、利用者以外の投稿の数。"""
+    return c.execute(
+        "SELECT COUNT(*) FROM board_posts WHERE thread_id = ?1 AND author <> 'user' AND id > "
+        "COALESCE((SELECT MAX(id) FROM board_posts WHERE thread_id = ?1 AND (author = 'user' OR by_user = 1)), 0)",
+        (thread_id,),
+    ).fetchone()[0]
+
+
 def _join(c: sqlite3.Connection, thread_id: int, name: str, by: str) -> None:
     """宛先をスレッドに入れる。前の投稿も全部見えるようになるので、ほかのエージェントを足せるのは作った相手と利用者・Ancilla だけ。"""
     created_by, raw = c.execute("SELECT created_by, members FROM board_threads WHERE id = ?", (thread_id,)).fetchone()
@@ -187,11 +200,7 @@ def post(
             return {"id": dup["id"], "thread_id": dup["thread_id"]}
         run = 0  # 利用者が最後に書いてからの、利用者以外の投稿の数
         if thread_id and author != "user" and not by_user:
-            run = c.execute(
-                "SELECT COUNT(*) FROM board_posts WHERE thread_id = ?1 AND author <> 'user' AND id > "
-                "COALESCE((SELECT MAX(id) FROM board_posts WHERE thread_id = ?1 AND (author = 'user' OR by_user = 1)), 0)",
-                (thread_id,),
-            ).fetchone()[0]
+            run = _run_length(c, thread_id)
             if run >= MAX_POSTS_SINCE_USER:
                 if job:  # 答えは job の結果に残す
                     return {"id": 0, "thread_id": thread_id}
@@ -226,7 +235,13 @@ def post(
     return {"id": post_id, "thread_id": thread_id}
 
 
-def threads(name: str, after: int = 0) -> list[dict[str, Any]]:
+def stopped(thread_id: int) -> bool:
+    """利用者が書くまで、ほかの相手は書けない状態か。"""
+    with _tx() as c:
+        return _run_length(c, thread_id) >= MAX_POSTS_SINCE_USER
+
+
+def threads(name: str, after: int = 0, members: bool = False) -> list[dict[str, Any]]:
     """name に見えるスレッド（新しい投稿の順）。after があれば、それより後の投稿があるものだけ。"""
     # ponytail: 全件を読んで Python で絞る。スレッドが数千になったら members を別の表にする
     with _tx() as c:
@@ -238,15 +253,17 @@ def threads(name: str, after: int = 0) -> list[dict[str, Any]]:
         ).fetchall()
     return [
         {k: r[k] for k in ("id", "title", "created_by", "last_id", "updated_at")}
+        | ({"members": _readers(r)} if members else {})
         for r in rows if _sees_thread(name, r)
     ]
 
 
 def read(name: str, thread_id: int, after: int = 0, limit: int = 50) -> dict[str, Any]:
+    flag = ", by_user" if name == "user" else ""  # 承認した投稿かは、利用者にだけ見せる
     with _tx() as c:
         title = _thread(c, name, thread_id)["title"]
         posts = [dict(r) for r in c.execute(
-            'SELECT id, author, recipient AS "to", body AS text, created_at FROM board_posts '
+            f'SELECT id, author, recipient AS "to", body AS text, created_at{flag} FROM board_posts '
             "WHERE thread_id = ? AND id > ? ORDER BY id LIMIT ?",
             (thread_id, after, max(1, min(limit, MAX_READ))),
         )]
@@ -270,7 +287,7 @@ def readers(thread_id: int) -> tuple[str, list[str]]:
     """スレッドの題と、読める相手（作った相手と宛先になった相手。'*' は全員）。"""
     with _tx() as c:
         row = _thread(c, "ancilla", thread_id)
-    return row["title"], list(dict.fromkeys([row["created_by"], *json.loads(row["members"])]))
+    return row["title"], _readers(row)
 
 
 def create_task(owner: str, content: str, *, to: str = "ancilla", thread_id: int = 0) -> int:
@@ -331,17 +348,29 @@ def _expire(c: sqlite3.Connection) -> None:
     )
 
 
-def tasks(name: str) -> list[dict[str, Any]]:
-    """name に関わる仕事（終わっていないものと、7日以内に作ったもの）。新しい順。"""
+def answered_jobs() -> set[int]:
+    """答えがそのままスレッドに載った job（切った答えや、止まっていて載せなかった答えは含まない）。"""
+    with _tx() as c:
+        return {r[0] for r in c.execute(
+            "SELECT t.id FROM user_tasks t JOIN board_posts p ON p.thread_id = t.thread_id AND p.id > t.reply_to "
+            "AND p.author = 'ancilla' AND p.body = t.result WHERE t.kind = 'job' AND t.reply_to > 0"
+        )}
+
+
+def tasks(name: str, thread_id: int = 0) -> list[dict[str, Any]]:
+    """name に関わる仕事（終わっていないものと、7日以内に作ったもの）。新しい順。thread_id があれば、そのスレッドの全部。"""
     mine, args = "", ()
     if name not in _INSIDERS:
         mine, args = " AND (owner = ? OR assignee IN (?, '*') OR claimed_by = ?)", (_owner(name), name, name)
+    if thread_id:
+        when, value = "thread_id = ?", thread_id
+    else:
+        when, value = "(completed = 0 OR created_at >= ?)", _at(-timedelta(days=inbox_api.FINISHED_DAYS))
     with _tx() as c:
         _expire(c)
         return [_public(r) for r in c.execute(
-            f"SELECT {_TASK_COLS} FROM user_tasks WHERE kind IN ('job', 'handoff') "
-            f"AND (completed = 0 OR created_at >= ?){mine} ORDER BY id DESC",
-            (_at(-timedelta(days=inbox_api.FINISHED_DAYS)), *args),
+            f"SELECT {_TASK_COLS} FROM user_tasks WHERE kind IN ('job', 'handoff') AND {when}{mine} ORDER BY id DESC",
+            (value, *args),
         )]
 
 
