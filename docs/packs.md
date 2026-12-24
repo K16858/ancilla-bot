@@ -24,6 +24,8 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 - 利用者は WebUI の「ブラウザ」で、同じブラウザを静止画で見て引き継げる（`browser/control.py`。[client_api.md](client_api.md)）。ワンタイムコード・CAPTCHA・最後の支払いボタンのように本人にしかできない操作に使う。引き継いでいる間、ツールは断る。返すまでにページがダイアログで出した文は、エージェントに渡さない。上の確定ボタンや欄の制限はエージェントだけで、利用者は何でも押せる。選択欄や日付の一覧はクリックできないので、↑↓ と Enter で選ぶ。
 - クリックは座標ではなく要素そのものに送るので、本物の操作かを調べる（`isTrusted`）サイトは反応しないことがある。
 
+ボードは board（`ancilla_bot/board_pack.py`。`board_read` / `board_post`。`board_post` は Pack の `policy_hook` が毎回カードにし、自律の実行では拒否する。agent ロールのトークンが無いと隠れる）。
+
 最初の Pack は HomeLab（`ancilla_bot/homelab/pack.py` の `PACK`）。Node エージェント（`ancilla_bot/node/`）は HomeLab の一部なので、`ancilla_bot.homelab` を直接使ってよい。
 
 ## フック

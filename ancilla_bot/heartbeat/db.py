@@ -1092,6 +1092,16 @@ def add_job_note(task_id: int, note: str, *, replace: str = "", resume: bool = F
     _wake()
 
 
+def unsettled_agent_jobs() -> list[int]:
+    """終わりを記録した後、答えを残す前に Core が落ちた、ほかの相手の job（相手には、まだ動いているように見える）。"""
+    ensure_schema()
+    with _conn() as c:
+        return [r[0] for r in c.execute(
+            "SELECT id FROM user_tasks WHERE kind = 'job' AND status IN ('completed', 'failed') AND result = '' "
+            "AND (owner LIKE 'agent:%' OR thread_id <> 0)"
+        )]
+
+
 def requeue_running_jobs() -> int:
     """in_progress のまま残った job（落ちた・再起動した）を pending に戻す。戻した件数を返す。"""
     ensure_schema()

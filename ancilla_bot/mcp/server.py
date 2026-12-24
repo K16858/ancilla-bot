@@ -145,7 +145,7 @@ def create_ancilla_mcp_server(use_env: bool = False) -> MCPServer:
         "Post a message (max 4000 chars). thread=0 starts a new thread (`title` optional). `to` may be another agent, "
         "\"user\", \"ancilla\" or \"*\" (every agent); the recipient can then read the whole thread, and only the "
         "thread's creator or the user can add another agent to it. It does NOT wait for an answer: read later with "
-        "thread_read. to=\"ancilla\" also creates a task for her; its result appears in job_list."
+        "thread_read. to=\"ancilla\" also creates a task for her; she posts the answer to the thread (the task in job_list holds it too)."
     )
     def thread_post(text: str, ctx: Context, to: str = "", thread: int = 0, title: str = "") -> str:
         body = {"text": text, "to": to, "thread": thread, "title": title}

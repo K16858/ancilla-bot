@@ -23,7 +23,7 @@ MAX_TITLE = 100
 MAX_READ = 200
 LEASE = timedelta(hours=1)  # 引き受けの期限。進捗を書くと延びる
 DUPLICATE_WINDOW = timedelta(minutes=10)  # 同じ呼び出しが2回届いたとみなす幅
-MAX_POSTS_SINCE_USER = 20  # 利用者が最後に書いてから、1スレッドに利用者以外が書ける数
+MAX_POSTS_SINCE_USER = 20  # 利用者が最後に書いて（承認して）から、1スレッドに利用者以外が書ける数
 MAX_HOURLY_POSTS = 60  # エージェント1つが1時間に投稿できる数（スレッドを作り続けて上の上限を避けられないように）
 MAX_HOURLY_TO_ANCILLA = 30  # エージェント1つが1時間に Ancilla 宛てに出せる数
 MAX_OPEN_TASKS = 20  # エージェント1つの終わっていない仕事の数
@@ -75,7 +75,7 @@ def agent_names() -> list[str]:
     ]
 
 
-def _check_to(to: str) -> None:
+def check_to(to: str) -> None:
     if to in ("", "*", *_INSIDERS):
         return
     agents = agent_names()
@@ -142,18 +142,43 @@ def _notify(message: str) -> None:
     append_notification(message, source="board", category="task", title="ボード")
 
 
-def post(author: str, text: str, *, thread_id: int = 0, to: str = "", title: str = "") -> dict[str, int]:
-    """投稿する。thread_id=0 なら新しいスレッド。Ancilla 宛てには、答える job も作る。"""
+def _finish(c: sqlite3.Connection, task_id: int, status: str, result: str) -> bool:
+    """ボードの job を結果つきで閉じる。結果は1回しか書けない（False ならもう閉じたか取りやめ済み）。"""
+    return bool(c.execute(
+        "UPDATE user_tasks SET status = ?, completed = 1, result = ? "
+        "WHERE id = ? AND kind = 'job' AND result = '' AND status <> 'cancelled'",
+        (status, result, task_id),
+    ).rowcount)
+
+
+def finish_job(task_id: int, status: str, result: str) -> bool:
+    with _tx() as c:
+        return _finish(c, task_id, status, result)
+
+
+def post(
+    author: str, text: str, *, thread_id: int = 0, to: str = "", title: str = "",
+    by_user: bool = False, job: tuple[int, str, str] | None = None,
+) -> dict[str, int]:
+    """投稿する。thread_id=0 なら新しいスレッド。Ancilla 宛てには、答える job も作る。
+
+    by_user: 利用者が承認した投稿（利用者の書き込みと同じく、続きすぎを数え直す）。
+    job: Ancilla の答えを載せる job の (id, status, result)。job を閉じるのと投稿を1つの操作にする。
+    閉じ済みなら {}。上限で載せられないときは job だけ閉じて id=0。
+    """
     text = _clean(text, MAX_TEXT, "本文")
     title = _clean(title, MAX_TITLE, "題") if title.strip() else " ".join(text.split())[:40]
-    _check_to(to)
+    check_to(to)
     makes_job = to == "ancilla" and author != "ancilla"
     with _tx() as c:
         if thread_id:
             _thread(c, author, thread_id)
         # 重複は「同じ指定の呼び出し」だけ。新しいスレッドの指定なら最初の投稿、番号の指定ならそれ以外を見る
-        dup = c.execute(
+        if job and not _finish(c, *job):
+            return {}
+        dup = None if job else c.execute(  # 答えの重複は _finish が止める
             "SELECT id, thread_id FROM board_posts p WHERE author = ? AND recipient = ? AND body = ? AND created_at >= ? "
+            f"AND by_user = {int(by_user)} "
             f"AND id {'<>' if thread_id else '='} (SELECT MIN(id) FROM board_posts WHERE thread_id = p.thread_id) "
             "AND (? = 0 OR thread_id = ?) ORDER BY id DESC LIMIT 1",
             (author, to, text, _at(-DUPLICATE_WINDOW), thread_id, thread_id),
@@ -161,13 +186,15 @@ def post(author: str, text: str, *, thread_id: int = 0, to: str = "", title: str
         if dup:
             return {"id": dup["id"], "thread_id": dup["thread_id"]}
         run = 0  # 利用者が最後に書いてからの、利用者以外の投稿の数
-        if thread_id and author != "user":
+        if thread_id and author != "user" and not by_user:
             run = c.execute(
                 "SELECT COUNT(*) FROM board_posts WHERE thread_id = ?1 AND author <> 'user' AND id > "
-                "COALESCE((SELECT MAX(id) FROM board_posts WHERE thread_id = ?1 AND author = 'user'), 0)",
+                "COALESCE((SELECT MAX(id) FROM board_posts WHERE thread_id = ?1 AND (author = 'user' OR by_user = 1)), 0)",
                 (thread_id,),
             ).fetchone()[0]
             if run >= MAX_POSTS_SINCE_USER:
+                if job:  # 答えは job の結果に残す
+                    return {"id": 0, "thread_id": thread_id}
                 raise BoardError(409, f"利用者の書き込みが無いまま{MAX_POSTS_SINCE_USER}件続いたので、このスレッドは止まっています")
         if author not in _INSIDERS and c.execute(
             "SELECT COUNT(*) FROM board_posts WHERE author = ? AND created_at > ?", (author, _at(-timedelta(hours=1)))
@@ -182,8 +209,8 @@ def post(author: str, text: str, *, thread_id: int = 0, to: str = "", title: str
                 (title, author, json.dumps([author], ensure_ascii=False), now, now),
             ).lastrowid)
         post_id = int(c.execute(
-            "INSERT INTO board_posts (thread_id, author, recipient, body, created_at) VALUES (?, ?, ?, ?, ?)",
-            (thread_id, author, to, text, now),
+            "INSERT INTO board_posts (thread_id, author, recipient, body, created_at, by_user) VALUES (?, ?, ?, ?, ?, ?)",
+            (thread_id, author, to, text, now, int(by_user)),
         ).lastrowid)
         c.execute("UPDATE board_threads SET updated_at = ? WHERE id = ?", (now, thread_id))
         _join(c, thread_id, to, author)
@@ -226,13 +253,33 @@ def read(name: str, thread_id: int, after: int = 0, limit: int = 50) -> dict[str
     return {"title": title, "posts": posts, "next": posts[-1]["id"] if posts else after}
 
 
+def recent(thread_id: int, keep: int = 0) -> tuple[str, list[dict[str, Any]]]:
+    """スレッドの題と、新しいほうの投稿（古い順）。keep の投稿は古くても含める。"""
+    with _tx() as c:
+        title = _thread(c, "ancilla", thread_id)["title"]
+        rows = c.execute(
+            "SELECT * FROM (SELECT id, author, body AS text, created_at FROM board_posts "
+            "WHERE thread_id = ?1 ORDER BY id DESC LIMIT ?3) "
+            "UNION SELECT id, author, body, created_at FROM board_posts WHERE thread_id = ?1 AND id = ?2 ORDER BY id",
+            (thread_id, keep, MAX_READ),
+        ).fetchall()
+    return title, [dict(r) for r in rows]
+
+
+def readers(thread_id: int) -> tuple[str, list[str]]:
+    """スレッドの題と、読める相手（作った相手と宛先になった相手。'*' は全員）。"""
+    with _tx() as c:
+        row = _thread(c, "ancilla", thread_id)
+    return row["title"], list(dict.fromkeys([row["created_by"], *json.loads(row["members"])]))
+
+
 def create_task(owner: str, content: str, *, to: str = "ancilla", thread_id: int = 0) -> int:
     """仕事を頼む。Ancilla 宛ては job、ほかの相手（'*' はだれでも）宛ては handoff。"""
     content = _clean(content, MAX_TEXT, "内容")
     to = to or "ancilla"
     if to == "user":
         raise BoardError(400, "利用者には仕事を頼めません。投稿してください")
-    _check_to(to)
+    check_to(to)
     kind, assignee = ("job", "") if to == "ancilla" else ("handoff", to)
     who = _owner(owner)
     with _tx() as c:

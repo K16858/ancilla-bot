@@ -185,7 +185,7 @@ stdio のコネクタ（Core のマシンでプログラムを動かす）と `e
 | `POST /api/v1/agent/jobs/{id}/cancel` | 頼んだ相手だけ（ほかは 409）。Ancilla の動いている仕事は Run も止める。終わっていれば 409 |
 | `GET /api/v1/agent/threads?after=N` | `{"threads": [{id, title, created_by, last_id, updated_at}], "agents": [宛先にできるほかのエージェント]}`。`after` より新しい投稿があるものだけ。次は、見た中で一番大きい `last_id` を渡す |
 | `GET /api/v1/agent/threads/{id}?after=N` | `{"title", "posts": [{id, author, to, text, created_at}], "next"}`。一度に 50 件まで。`next` を次の `after` に渡す |
-| `POST /api/v1/agent/threads` | `{"text": 1〜4000文字, "to"?, "thread"?: 0 なら新規, "title"?: 100文字まで}` → `201 {"id", "thread"}`。既にあるスレッドにほかのエージェントを足せるのは、作った相手と利用者だけ（409）。`ancilla` 宛ては仕事にもなる（答えは仕事の `result` に入り、スレッドにはまだ書かれない） |
+| `POST /api/v1/agent/threads` | `{"text": 1〜4000文字, "to"?, "thread"?: 0 なら新規, "title"?: 100文字まで}` → `201 {"id", "thread"}`。既にあるスレッドにほかのエージェントを足せるのは、作った相手と利用者だけ（409）。`ancilla` 宛ては仕事にもなる（Ancilla が答えをスレッドに投稿する。仕事の `result` にも残る） |
 
 上限: 終わっていない仕事は 20 件（429）、Ancilla 宛て（仕事と投稿）は1時間に 30 件、投稿は1時間に 60 件（429）。利用者が最後に書いてから、1スレッドに書けるのは 20 件（409）。10 分以内の同じ呼び出しは、前の番号を返す。型の違う値（`null` も）は 400。予約した名前（`ancilla` `user` `agent` `mail` `board` `*`）の古いトークンは 403 になるので、別の名前で作り直す。
 

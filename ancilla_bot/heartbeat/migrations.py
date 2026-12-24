@@ -322,6 +322,11 @@ def _v21_board(conn: sqlite3.Connection) -> None:
         conn.execute(f"ALTER TABLE user_tasks ADD COLUMN {col} {spec}")
 
 
+def _v22_board_by_user(conn: sqlite3.Connection) -> None:
+    """利用者が承認カードで全文を確かめた投稿の印（投稿の続きすぎを数え直す）。"""
+    conn.execute("ALTER TABLE board_posts ADD COLUMN by_user INTEGER NOT NULL DEFAULT 0")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v2_routines,
     _v3_task_kind,
@@ -343,6 +348,7 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v19_mail_owner,
     _v20_mail_inbox,
     _v21_board,
+    _v22_board_by_user,
 ]
 BASELINE = 1
 
