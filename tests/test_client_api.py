@@ -10,6 +10,7 @@ import httpx
 import pytest
 
 from ancilla_bot.api import server
+from ancilla_bot.browser.session import find_browser
 from ancilla_bot.cli.commands.api import cmd_api
 from ancilla_bot.cli.health import check_bind_hosts
 from ancilla_bot.heartbeat import db
@@ -300,7 +301,8 @@ def post(url, token, path):
 def test_approval_list_me_and_read_forbidden(api, tool, monkeypatch, tmp_path):
     _pending("r1", args={"x": 1})
     r = tokens.create_api_token("viewer", "read")
-    assert httpx.get(f"{api}/api/v1/me", headers=auth(r)).json() == {"name": "viewer", "role": "read", "approval_mode": approval_mode(), "homelab": True}
+    assert httpx.get(f"{api}/api/v1/me", headers=auth(r)).json() == {"name": "viewer", "role": "read", "approval_mode": approval_mode(), "homelab": True,
+                                                                       "browser": find_browser() is not None}
     monkeypatch.setenv("ANCILLA_HOMELAB_PATH", str(tmp_path / "none.yaml"))  # homelab.yaml が無ければ画面は HomeLab を出さない
     assert httpx.get(f"{api}/api/v1/me", headers=auth(r)).json()["homelab"] is False
     [a] = httpx.get(f"{api}/api/v1/approvals", headers=auth(r)).json()

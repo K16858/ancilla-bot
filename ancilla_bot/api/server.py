@@ -35,6 +35,7 @@ DRAIN_ON_REJECT_BYTES = 64 * 1024  # 断るとき、これ以下の本文は読�
 MAX_TTS_TEXT_CHARS = 1000
 VAULT_BODY_LIMIT = 16 * 1024  # 値の上限（8 KiB）に JSON の分を足した大きさ
 AGENT_BODY_LIMIT = 64 * 1024  # 外のエージェントの本文（4000 文字まで）には十分な大きさ
+BROWSER_BODY_LIMIT = 32 * 1024  # 打つ文字（4000 文字まで）には十分な大きさ
 
 _stream_cond = threading.Condition()
 _stream_gen = 0
@@ -93,8 +94,19 @@ def make_server(
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.end_headers()
                 self.wfile.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-            except (BrokenPipeError, ConnectionResetError) as e:
+            except ConnectionError as e:  # Windows では、相手が途中でやめると ConnectionAbortedError
                 logger.debug("client closed connection before response was sent: {}", e)
+
+        def _browser(self, make) -> None:
+            """make() は (status, dict)。画面の画像が入るので、どこにも残させない。"""
+            from ancilla_bot.browser.session import find_browser
+
+            if find_browser() is None:
+                status, payload = 404, {"error": "この Core のマシンには Chrome / Chromium が無いので、ブラウザは使えません"}
+            else:
+                status, payload = make()
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8", errors="replace")
+            self._serve_static((status, "application/json; charset=utf-8", body, "no-store"))
 
         def _auth_status(self, need: str) -> int | None:
             """Bearer トークンを検証する（答えは返さない）。足りれば None、足りなければ 401 / 403。"""
@@ -128,7 +140,7 @@ def make_server(
                 self.send_header("Cache-Control", cache)
                 self.end_headers()
                 self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError):
+            except ConnectionError:
                 pass
 
         def do_GET(self):
@@ -166,6 +178,13 @@ def make_server(
                 if self._authorized("operate"):
                     self._json(200, settings_api.list_settings())
                 return
+            if u.path == "/api/v1/browser":
+                if self._authorized("operate"):
+                    from ancilla_bot.browser import control
+
+                    # 引き継ぎの id はクエリに置かない（逆プロキシのアクセスログに残る）
+                    self._browser(lambda: (200, control.screen(self.headers.get("X-Browser-Holder", ""))))
+                return
             if u.path == "/api/v1/onboarding":
                 if self._authorized("operate"):
                     self._json(200, onboarding_api.onboarding())
@@ -173,10 +192,12 @@ def make_server(
             q = dict(parse_qsl(u.query))
             if u.path == "/api/v1/me":
                 auth = self.headers.get("Authorization", "")
+                from ancilla_bot.browser.session import find_browser
                 from ancilla_bot.homelab.inventory import inventory_path
 
                 self._json(200, {"name": self._token_name, "role": tokens.verify_api_token(auth[7:].strip()), "approval_mode": approval_mode(),
-                                 "homelab": inventory_path().is_file()})  # 画面は homelab.yaml が無ければ HomeLab の項目を出さない
+                                 "homelab": inventory_path().is_file(),  # 画面は homelab.yaml が無ければ HomeLab の項目を出さない
+                                 "browser": find_browser() is not None})
                 return
             if u.path == "/api/v1/stream":
                 self._stream(q)
@@ -386,6 +407,14 @@ def make_server(
                 data = self._parse_json_dict(raw) if raw is not None else None
                 if data is not None:
                     self._json(*agent_api.post(self._token_name, u.path, data, chat=handler, stop_running=job_cancel_handler))
+                return
+            if u.path == "/api/v1/browser":
+                raw = self._read_body("operate", BROWSER_BODY_LIMIT)
+                data = self._parse_json_dict(raw) if raw is not None else None
+                if data is not None:
+                    from ancilla_bot.browser import control
+
+                    self._browser(lambda: control.act(data))
                 return
             raw = self._read_body("operate")
             if raw is None:

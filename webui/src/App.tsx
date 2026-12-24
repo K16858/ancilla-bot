@@ -3,6 +3,7 @@ import {
   Unauthorized, clearToken, del, get, getToken, patch, post, put, redeemCode, setToken, stream,
   type ActivityItem, type AgentTask, type Approval, type Connections, type ApprovalMode, type Conn, type Drafts, type Job, type Memory, type Notif, type Onboarding, type RoutineRow, type Tasks, type Evidence, type Feature, type Host, type Incident, type IncidentDetail, type Me, type NodeInfo, type Page, type Permit, type Rule, type Service, type Setting, type Summary,
 } from "./api";
+import { BrowserView } from "./Browser";
 
 type Ctx = { rev: number; now: number; logout: () => void };
 const Ctx = createContext<Ctx>({ rev: 0, now: 0, logout: () => {} });
@@ -1374,7 +1375,7 @@ function WelcomeMode({ ob, onSaved }: { ob: Onboarding; onSaved: () => void }) {
 }
 
 const HOMELAB_NAV = new Set(["homelab", "hosts", "services", "incidents", "nodes"]); // homelab.yaml が無いときは出さない
-const NAV: [string, string][] = [["", "受信箱"], ["welcome", "はじめに"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"], ["settings", "設定"]];
+const NAV: [string, string][] = [["", "受信箱"], ["welcome", "はじめに"], ["features", "機能"], ["homelab", "HomeLab"], ["hosts", "Host"], ["services", "Service"], ["incidents", "Incident"], ["nodes", "Node"], ["approvals", "承認"], ["rules", "規則"], ["browser", "ブラウザ"], ["pages", "ページ"], ["memories", "記憶"], ["activity", "記録"], ["connections", "接続"], ["settings", "設定"]];
 const MODE: Record<ApprovalMode, string> = { careful: "慎重", standard: "標準", auto: "おまかせ" };
 const CONN: Record<Conn, string> = {
   connecting: "リアルタイム更新: 接続中…", open: "リアルタイム更新: 接続済み", retrying: "リアルタイム更新: 再接続中…",
@@ -1441,6 +1442,8 @@ function Shell({ logout }: { logout: () => void }) {
   else if (kind === "welcome") view = <Welcome me={me} />;
   else if (kind === "homelab") view = <Overview />;
   else if (kind === "features") view = <Features />;
+  else if (kind === "browser") view = !me ? <p>読み込み中…</p> : me.role === "operate" && me.browser
+    ? <BrowserView logout={logout} /> : <p className="dim">ブラウザの画面には、operate の権限と、Core のマシンの Chrome / Chromium が必要です。</p>;
   else view = <Inbox me={me} onChanged={() => setRev((x) => x + 1)} />;
   const title = NAV.find(([k]) => k === kind)?.[1] ?? "受信箱";
 
@@ -1449,7 +1452,7 @@ function Shell({ logout }: { logout: () => void }) {
       <header>
         <strong>Ancilla</strong>
         <nav aria-label="メイン">
-          {NAV.filter(([k]) => me?.homelab !== false || !HOMELAB_NAV.has(k)).map(([k, label]) => (
+          {NAV.filter(([k]) => (me?.homelab !== false || !HOMELAB_NAV.has(k)) && (k !== "browser" || (me?.role === "operate" && me.browser))).map(([k, label]) => (
             <a key={k} href={`#/${k}`} aria-current={k === kind ? "page" : undefined}>{label}{k === "approvals" && pending > 0 ? ` (${pending})` : ""}</a>
           ))}
         </nav>

@@ -25,7 +25,7 @@ from ancilla_bot.runtime.rules import active_permit, create_permit, match_rule
 OPS = {"browser_click": "click", "browser_type": "type", "browser_fill_secret": "secret"}
 PERMIT_HOURS = 2
 # 承認カードと、操作の直前の今のページとで、すべて同じでなければ操作しない
-FACTS = ("op", "ref", "loader", "node", "kind", "site", "top", "element", "role", "raw", "text", "enter", "button", "item")
+FACTS = ("op", "ref", "loader", "node", "kind", "site", "top", "element", "role", "raw", "text", "enter", "button", "item", "takes")
 
 # hook が調べた相手。ツールか approval_card が 1 回だけ取り出す（SESSION は仕事と会話で共有なので置かない）
 judged: ContextVar[dict | None] = ContextVar("browser_judged", default=None)
@@ -172,13 +172,18 @@ def _inspect(op: str, **kwargs) -> tuple[dict, tuple]:
         raise BrowserError(f"ページを調べられませんでした（{type(e).__name__}）") from None
 
 
-_FENCE_MESSAGE = "Error: お金やアカウントの確定にあたるボタンは押しません（どの承認モードでも）。利用者に自分で操作してもらってください。"
+_FENCE_MESSAGE = "Error: お金やアカウントの確定にあたるボタンは押しません（どの承認モードでも）。利用者に自分で操作してもらってください（WebUI の「ブラウザ」で引き継げます）。"
 
 
 def policy_hook(name: str, args: dict[str, Any], autonomous: bool) -> tuple[str, str]:
     judged.set(None)
     op = OPS[name]
     args = args if isinstance(args, dict) else {}
+    with SESSION.lock:
+        try:
+            SESSION.refuse_if_held()  # 承認した後に引き継がれた操作も、ここで止める
+        except BrowserError as e:
+            return policy.DENY, f"Error: {e}"
     card = approved_card.get()
     if card is not None:  # 承認の後。今のページではなく承認した内容を見る（今のページとの照合はツールがする）
         if not _same_call(name, args, card):

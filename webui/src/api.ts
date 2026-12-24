@@ -8,8 +8,8 @@ export class Unauthorized extends Error {
   constructor() { super("トークンが無効です。サインインし直してください。"); }
 }
 
-export async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const r = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${getToken()}` }, signal, cache: "no-store" });
+export async function get<T>(path: string, signal?: AbortSignal, extra: Record<string, string> = {}): Promise<T> {
+  const r = await fetch(`/api/v1${path}`, { headers: { Authorization: `Bearer ${getToken()}`, ...extra }, signal, cache: "no-store" });
   if (r.status === 401) throw new Unauthorized();
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
@@ -24,6 +24,14 @@ export async function post<T>(path: string, json?: unknown): Promise<T> {
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `HTTP ${r.status}`);
   return body as T;
+}
+
+/** ブラウザの引き継ぎを返す。画面を離れるときに使うので、返事は待たない（keepalive でページを閉じても届く） */
+export function releaseBrowser(id: string): void {
+  void fetch("/api/v1/browser", {
+    method: "POST", keepalive: true, headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "release", id }),
+  }).catch(() => {});
 }
 
 /** ワンタイムコードをトークンに換える（トークン不要） */
@@ -150,7 +158,7 @@ export type Approval = {
 export type Rule = { id: number; target: string; verdict: "allow" | "ask" | "deny"; note: string; created_by: string; created_at: string };
 export type Permit = { id: number; target: string; scope: string; expires_at: string; created_at: string };
 export type ApprovalMode = "careful" | "standard" | "auto";
-export type Me = { name: string; role: "read" | "operate"; approval_mode: ApprovalMode; homelab: boolean };
+export type Me = { name: string; role: "read" | "operate"; approval_mode: ApprovalMode; homelab: boolean; browser: boolean };
 export type Page = {
   slug: string; title: string; format: "markdown" | "html"; path: string; created_by: string;
   run_id: string | null; created_at: string; updated_at: string;

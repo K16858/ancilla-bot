@@ -45,6 +45,10 @@ def _isolate_data(tmp_path_factory, monkeypatch):
     from ancilla_bot.tools import sandbox
 
     monkeypatch.setattr(sandbox, "_cache", (float("inf"), False))
+    # 前のテストで付いた「外の内容を読んだ」印を持ち越さない（承認の判定が変わる）
+    from ancilla_bot.core.run_context import read_external
+
+    read_external.set(False)
     from ancilla_bot import vault
 
     monkeypatch.setattr(vault, "_seen", set())  # 取り出した値の記憶はプロセス全体なので、テストごとに空にする

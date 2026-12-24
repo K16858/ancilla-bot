@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
+import hmac
 import itertools
 import json
 import logging
@@ -60,6 +62,8 @@ _FLAGS = (
 _SECRETS = {s.name for s in settings.SETTINGS if s.secret}
 
 STALE = "その番号は古くなっています。browser_read で読み直してください"
+HELD = ("利用者がブラウザを操作中です。同じ操作を繰り返さず、会話では利用者に終わったか聞き、"
+        "仕事では task_update で waiting_input にしてください")
 _DATE_TYPES = ("date", "time", "datetime-local", "month", "week")
 
 # ページの中で動かす JS。ページのスクリプトに差し替えられないよう、専用の world で動かす。
@@ -162,6 +166,19 @@ class BrowserError(Exception):
     """利用者にそのまま見せてよい日本語のメッセージを持つ。"""
 
 
+class Busy(Exception):
+    """gently() の時間内に返事が無い。ブラウザは閉じていない。
+    BrowserError にしない（settle などが握りつぶして待ち続けるため）。"""
+
+
+def is_web_url(url: str) -> bool:
+    try:
+        u = urlsplit(url)
+        return u.scheme in ("http", "https") and bool(u.hostname)
+    except ValueError:
+        return False
+
+
 def find_browser() -> str | None:
     """使うブラウザの実行ファイル。ANCILLA_BROWSER_PATH を指定したときは、それだけを見る。"""
     explicit = (settings.get("ANCILLA_BROWSER_PATH") or "").strip()
@@ -215,8 +232,14 @@ def _read_port(prof: Path) -> list[str]:
 
 
 def _drop_sessions(prof: Path) -> None:
-    """Chrome の復元用の記録を消す。欄の中身が平文で残ることがある（ページがパスワードの欄を見える形に変えたとき）。"""
+    """Chrome の復元用の記録と、フォームの入力履歴を消す。欄の中身が平文で残る
+    （復元用は、ページがパスワードの欄を見える形に変えたとき。入力履歴は、フォームを送ったときの文字の欄）。"""
     shutil.rmtree(prof / "Default" / "Sessions", ignore_errors=True)
+    for name in ("Web Data", "Web Data-journal"):
+        try:
+            (prof / "Default" / name).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("browser: 入力履歴を消せません {}", name)
 
 
 def _close_stale(prof: Path) -> None:
@@ -259,6 +282,9 @@ class _Session:
         self.tabs: list[str] = []
         self.sessions: dict[str, str] = {}  # タブの targetId -> session
         self.frames: dict[str, str] = {}  # 別プロセスの iframe の session -> 親の session
+        self.holder = ""  # 引き継いだ WebUI のタブの id。空ならエージェントが操作してよい
+        self.takes = 0  # 引き継いだ回数。引き継ぐ前の承認カードで、後から操作しないため
+        self.soft_end: float | None = None  # gently() の期限
 
     # ---- 起動と終了 ----
 
@@ -333,6 +359,7 @@ class _Session:
             self.target = self.page = self.loader = ""
             self.tabs, self.sessions, self.frames, self.refs = [], {}, {}, {}
             self.typed, self.dialogs = {}, []
+            self.holder = ""
 
     def touch(self) -> None:
         """使うたびに呼ぶ。しばらく使わなければ閉じる。"""
@@ -342,7 +369,35 @@ class _Session:
         self.timer.daemon = True
         self.timer.start()
 
+    # ---- 利用者の引き継ぎ ----（どれも lock を持って呼ぶ）
+
+    def refuse_if_held(self) -> None:
+        if self.holder:
+            raise BrowserError(HELD)
+
+    def is_holder(self, holder_id: str) -> bool:
+        return bool(self.holder) and hmac.compare_digest(holder_id.encode(errors="replace"), self.holder.encode())
+
+    def forget(self) -> None:
+        """引き継ぎの前後で、番号・打った文字・ダイアログの文を次の持ち主に渡さない。"""
+        if self.running():
+            try:
+                with self.gently(3):
+                    self._pages()  # 届いているダイアログの知らせを読み切ってから消す
+            except (Busy, BrowserError):
+                pass
+        self.refs, self.typed, self.dialogs = {}, {}, []
+
     # ---- CDP ----
+
+    @contextlib.contextmanager
+    def gently(self, seconds: float):
+        """この間の call() は、合わせて seconds で打ち切り、ブラウザを閉じずに Busy にする。lock を持って使う。"""
+        self.soft_end = time.monotonic() + seconds
+        try:
+            yield
+        finally:
+            self.soft_end = None
 
     def _send(self, method: str, session: str | None = None, **params) -> int:
         i = next(self._ids)
@@ -358,6 +413,8 @@ class _Session:
         try:
             i = self._send(method, session, **params)
             end = time.monotonic() + timeout
+            if self.soft_end is not None:
+                end = min(end, self.soft_end)
             while True:
                 msg = json.loads(self.ws.recv(timeout=max(end - time.monotonic(), 0)))
                 if msg.get("id") == i:
@@ -367,6 +424,8 @@ class _Session:
                 if "method" in msg:
                     self._on_event(msg["method"], msg.get("params", {}), msg.get("sessionId"))
         except TimeoutError:
+            if self.soft_end is not None:
+                raise Busy from None  # 遅れて届く返事は、次の call() が id で読み飛ばす
             logger.warning("browser: 応答がないので閉じます {}", method)
             self.close()  # 固まったページを引きずらないように作り直す
             raise BrowserError("ブラウザが時間内に応答しないので閉じました。もう一度開いてください") from None
@@ -573,10 +632,10 @@ class _Session:
         role, name, raw = shown
         kind, button = info["kind"], ""
         if op == "secret" and not info["fill"]:
-            raise BrowserError("保管庫の値を入れられるのはパスワードの欄だけです（新しいパスワード・確認コード・カードの欄には入れません）")
+            raise BrowserError("保管庫の値を入れられるのはパスワードの欄だけです（新しいパスワード・確認コード・カードの欄には入れません）（WebUI の「ブラウザ」で引き継げます）")
         if op == "type":
             if info["secret"]:
-                raise BrowserError("パスワード・確認コード・カードの欄には入力しません（パスワードは browser_fill_secret で保管庫から入れます。確認コードは利用者が自分で入れます）")
+                raise BrowserError("パスワード・確認コード・カードの欄には入力しません（パスワードは browser_fill_secret で保管庫から入れます。確認コードは利用者が自分で入れます）（WebUI の「ブラウザ」で引き継げます）")
             if kind == "other":
                 raise BrowserError("この要素には文字を入力できません。押すなら browser_click を使ってください")
             if kind == "select" and enter:
@@ -588,7 +647,7 @@ class _Session:
         facts = {
             "op": op, "ref": ref, "loader": loader, "node": node, "kind": kind,
             "site": self._origin(frame, frames), "top": self._origin(top, frames),
-            "element": f'{role} "{name}"', "role": role, "raw": raw, "text": text, "enter": enter, "button": button,
+            "takes": self.takes, "element": f'{role} "{name}"', "role": role, "raw": raw, "text": text, "enter": enter, "button": button,
         }
         return facts, (session, frame, node, kind)
 

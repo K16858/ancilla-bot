@@ -32,7 +32,7 @@ ancilla api token list
 | `GET /api/v1/incidents?all=1` | 既定は未解決のみ |
 | `GET /api/v1/incidents/{INC-000001}` | 詳細（Event・影響・診断） |
 | `GET /api/v1/features` | 機能の設定状況（`ancilla doctor` の検査のうち、導入の検査（root・Python・Git・.env）と Core の生存確認を除いたもの）。`[{id, label, ok, detail, next, optional}]`。`next` は直す手順のコマンド、`optional` が true の項目（Discord / Slack）は未設定でも問題ない |
-| `GET /api/v1/me` | トークン名と role と承認モード（`{name, role, approval_mode, homelab}`。`approval_mode` は `careful` / `standard` / `auto`。`homelab` は `homelab.yaml` があるか）。UI が操作ボタンの出し分けと現在のモード表示、HomeLab の項目を出すかに使う |
+| `GET /api/v1/me` | トークン名と role と承認モード（`{name, role, approval_mode, homelab, browser}`。`browser` は Core のマシンに Chrome / Chromium があるか。`approval_mode` は `careful` / `standard` / `auto`。`homelab` は `homelab.yaml` があるか）。UI が操作ボタンの出し分けと現在のモード表示、HomeLab の項目を出すかに使う |
 | `GET /api/v1/approvals` | 承認待ち。`run_id` `tool` `args` `description`（操作・対象・引数・期限）`created_at` `expires_at`（TTL=`ANCILLA_APPROVAL_TTL_HOURS`）`source`（依頼元）`effect`（ツールの影響の種類）`remember_options`（承認時に選べる記憶。`task` = 「この仕事（会話）の間は許可」は external_write かつ標準モードのときだけ、`always` = 「今後このツールは許可」は privileged 以外。引数や相手を見て判定するツール（`homelab_run_action` `agent_mail_send` `browser_click` `browser_type` `browser_fill_secret`）はどちらも選べず空。承認の POST に `{"remember": ...}` で渡す） |
 | `GET /api/v1/approval-rules` | 承認の常設ルールとスコープ付き許可（role: read。作成・削除は operate）。`{"rules": [{id, target, verdict, note, created_by, created_at}], "permits": [{id, target, scope, expires_at, created_at}]}`。`target` はツール名（完全一致）か `effect:<effect>`、`verdict` は `allow` / `ask` / `deny`。permits は期限内のものだけ。同梱ルール（`created_by: bundled`）も消せる |
 | `GET /api/v1/tasks` | 受信箱用のタスク一覧（role: read）。`{"jobs": [...], "todos": [...], "agent_tasks": [...]}`。既定は未完了だけ。`?all=1` で作成から7日以内の終わったものも含む。job / todo は `id` `content` `status`（`pending` `in_progress` `waiting_input` `completed` `failed` `cancelled`）`progress` `owner` `source` `artifacts` `scheduled_at` `created_at` `completed` `last_run_id`。`agent_tasks` は Ancilla が自分で始めたもの（`source=self`） |
@@ -139,6 +139,33 @@ stdio のコネクタ（Core のマシンでプログラムを動かす）と `e
 `POST /api/v1/approval-rules`（operate） — `{"target", "verdict", "note"?}` → 201 で行を返す。`target` が登録済みのツール名でも `effect:` + 既知の effect でもない、または `verdict` が不正なら 400。`DELETE /api/v1/approval-rules/{id}` / `DELETE /api/v1/approval-permits/{id}`（operate）は 200 / 404。ルールと許可を変えられるのは利用者だけで、ツール（LLM）からは触れない。作成・削除は監査ログ（`approval_rules`）に残る。deny は常に拒否、ask は毎回カード（自律の Run は拒否）、allow は会話・job などの Run で承認なしになる（heartbeat・アイドル・event の Run と、外のものを読んだ Run では効かない）。ツール名のルールは `effect:` より優先し、同じ段で重なれば厳しい方（deny > ask > allow）が勝つ。
 
 `POST /api/v1/approvals/{run_id}/approve` / `/reject` — `{"message": "..."}`。CLI（`ancilla approve`）・Discord・Slack と同じ `approve_run` / `reject_run` を呼ぶので、期限（TTL）と Policy の再検査も同一。承認は同期実行で、homelab の再起動は Node の応答待ち（最大 約 60 秒）でブロックする（接続ごとのスレッドなので他は塞がれない）。job の Run の承認は、承認したツールだけを実行して返り、続きは背景で job が進める（job が終わっていれば実行しない）。拒否・期限切れ・Policy DENY も 200 でメッセージに入る。承認待ちの確保は DB の `UPDATE ... WHERE status='pending'` で原子的に行うため、同時に承認しても実行は 1 回。承認の body に `{"remember": "always"}` を付けると、そのツールの allow ルールを作る。`{"remember": "task", "hours": N}`（1〜168）は、その Run のスコープ（job の Run なら `task:<id>`、それ以外は `conversation`）で N 時間の許可を作る（標準モードの external_write だけに効く）。承認が成功したときだけ残り、不正な値は承認せずに 400。ホストでの実行（privileged）のツールは `always` にできない（400）。allow ルールでも、ホストでの実行を通すのは会話だけ（仕事・ルーチン・自律では拒否）。承認者は `pending_approvals.resolved_by` と `action_log.approved_by` に `webui:<token名>` / `cli` / `discord` / `slack` で残る。引数や相手を見て判定するツール（上の 5 つ）は `remember` を付けると 400（承認もしない）。`browser_click` / `browser_type` は承認そのものがサイトごとの許可（対象 `browser:<サイトの出どころ>`、範囲 `conversation:<スレッド>` か `task:<id>`、2 時間。[packs.md](packs.md)）を作り、`GET /api/v1/approval-rules` の `permits` に出る（`DELETE /api/v1/approval-permits/{id}` で消せる）。`browser_fill_secret` の許可の対象は `browser-secret:<保管庫の項目名>@<サイトの出どころ>` で、`browser:…` の許可とは別。
+
+## ブラウザの引き継ぎ（role: operate）
+
+エージェントが使う専用ヘッドレスブラウザを、利用者が見て操作する。どちらの応答も `Cache-Control: no-store`。read / agent は 403、Core のマシンに Chrome / Chromium が無ければ 404。
+
+`GET /api/v1/browser` — 今の画面。引き継いだ id は `X-Browser-Holder` ヘッダーで送る（逆プロキシのアクセスログに残らないように、クエリには置かない）。
+- `{"busy": true}`: エージェントの操作中か、ページが応答しない（約 3 秒で諦める。ブラウザは閉じない）。
+- `{"running", "held", "mine"}`: 閉じているとき（`running: false`）と、ほかの画面が引き継いでいるとき（`held: true, mine: false`）はこれだけ。
+- ほかは加えて `url` `title` `width` `height`（ページの CSS ピクセル。スクロールバーを含む。画像の画素数とは違うことがある）`image`（base64 の JPEG）。持ち主には `dialogs`（前の画像の後に自動で閉じたダイアログの文。返したら消える）。
+- 持ち主でない要求は、ブラウザの状態（タブ・番号・閉じるまでの時間）を変えない。
+
+`POST /api/v1/browser` — 本文は 32 KiB まで。`{"action": ..., "id": ...}`。`take` 以外は、引き継いだ `id` が要る（違えば 409）。
+
+| action | 追加の項目 |
+|---|---|
+| `take` | なし。閉じていれば起動し、`{"ok": true, "id"}` を返す。前の持ち主は置き換わる |
+| `release` | なし。エージェントに返す。エージェントはページを読み直すまで操作できない |
+| `open` | `url`（http / https。`browser_open` と同じく内側のアドレスは開けない） |
+| `back` `reload` | なし |
+| `mouse` | `path`: `[[x, y], ...]` 1〜200 点。最初で押し、順に動かして最後で離す（1 点はクリック） |
+| `wheel` | `x` `y` `dx` `dy` |
+| `text` | `text`: 1〜4000 文字 |
+| `key` | `key`: `Enter` `Tab` `Backspace` `Delete` `Escape` `ArrowUp` `ArrowDown` `ArrowLeft` `ArrowRight` `Home` `End` `PageUp` `PageDown`。`Tab` だけ `shift: true` |
+
+不正な指定は 400、id が違う・閉じている・応答が無い・選択欄や日付の一覧が開いたままの `mouse` は 409、起動できなければ 503。監査ログ（`browser`）に残るのは `take` `release` `open <出どころ>` だけで、座標・キー・打った文字は残さない。
+
+持ち主がいる間、`browser_*` のツールは何もせずに断る（承認済みの操作も）。10 分使われないとブラウザが閉じ、引き継ぎも終わる。
 
 ## 外のエージェント（role: agent、JSON）
 
