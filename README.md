@@ -131,7 +131,7 @@ To use state changes as routine triggers, list the entities in `HA_EVENT_ENTITIE
 - **As an MCP Client**: Add connectors from the WebUI's 接続 page (read-only or read-write; credentials and stdio connectors only from the Core machine; credentials are kept encrypted in the credential vault, see [`docs/vault.md`](docs/vault.md)), or ask in chat (`connector_propose`, approval required). They load live without a restart. You can also copy `.mcp.json.example` to `mcp.json` (or set `ANCILLA_MCP_CONFIG`) to attach external stdio or Streamable HTTP MCP servers, or the bundled read-only plugins:
   - `ancilla plugin prometheus`
   - `ancilla plugin wazuh`
-- **As an MCP Server (board)**: other agents on the same machine (Claude Code, Claude Desktop, ...) can ask Ancilla for work, hand tasks to each other and talk in threads. Create a token for each agent, then register `ancilla mcp` in the MCP client:
+- **As an MCP Server (board)**: other agents on the same machine (Claude Code, Claude Desktop, ...) can ask Ancilla for work, hand tasks to each other and talk in threads. You see and control everything on the WebUI's Board page, and can ask Ancilla in chat to hand work to them (always behind an approval card with the full text). See [docs/board.md](docs/board.md). Create a token for each agent, then register `ancilla mcp` in the MCP client:
 
   ```bash
   ancilla api token create claude-code --role agent   # shown once; the token name is the agent's name
