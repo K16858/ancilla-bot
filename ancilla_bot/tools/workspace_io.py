@@ -123,6 +123,8 @@ def list_workspace(
                     name = str(rel)
                 except ValueError:
                     continue
+                if run_agent.get() and current == root and not child.is_dir():
+                    continue  # _resolve と同じく、外のエージェントの依頼には直下のファイルを見せない（名前も）
                 if child.is_dir():
                     collected.append(name + "/")
                     if depth < max_depth:

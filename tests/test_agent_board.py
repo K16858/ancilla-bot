@@ -312,6 +312,8 @@ def test_workspace_top_level_is_closed_to_agent(tmp_path, monkeypatch):
         assert workspace_io.read_file("USER.md").startswith("Error")
         assert workspace_io.write_file("agent/a.md", "ok") and (tmp_path / "agent" / "a.md").read_text(encoding="utf-8") == "ok"
         assert workspace_io.read_file("agent/a.md") == "ok"
+        listed = workspace_io.list_workspace()
+        assert "USER.md" not in listed and "a.md" in listed  # 名前も見せない。サブフォルダの中は見える
     finally:
         run_agent.reset(token)
 
