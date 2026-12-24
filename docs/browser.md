@@ -52,6 +52,7 @@ docker compose -f compose.yaml -f compose.browser.yaml up -d --build
 
 - ユーザーの番号は `.env` の `ANCILLA_UID` / `ANCILLA_GID` で変えられます（既定 1000）。
 - `compose.browser.yaml` は、Docker の既定の seccomp（使えるシステムコールの制限）を外します。外さないと Chromium 自身のサンドボックスが動かないためです。代わりに、コンテナの権限（capability）を全部落とし、後から権限を増やせないようにしています。それでも、カーネルの弱点を突かれたときの守りは既定より薄くなります。気になる場合は、Core をコンテナの外で動かしてください。
+- 確かめたのは Docker Desktop（Windows）だけです。Linux の Docker では、AppArmor がサンドボックスを止めることがあります。そのときは「サンドボックスを使えません」と出ます。
 - `--no-sandbox` は付けません。悪いページから Core を守る仕組みを切ることになるためです。
 
 ## 動かないとき
