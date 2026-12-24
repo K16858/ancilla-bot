@@ -76,9 +76,6 @@ def run_core(args: argparse.Namespace) -> None:
     if not reclaim_listen_port(api_bind_port()):
         logger.error("API port {} is in use by another process", api_bind_port())
         raise SystemExit(1)
-    preflight_error = run_preflight()
-    if preflight_error:
-        logger.error("preflight failed: {}", preflight_error)
 
     def _resume_suspended(run_id: str) -> None:
         run = get_agent_run(run_id)
@@ -170,10 +167,18 @@ def run_core(args: argparse.Namespace) -> None:
     )
     mcp_http_thread.start()
 
-    if preflight_error is None:
-        start_loops()
-    else:
-        logger.error("heartbeat and idle disabled until the LLM check passes: {}", preflight_error)
+    def _check_llm() -> None:
+        try:
+            error = run_preflight()
+        except Exception as e:
+            error = f"LLM check failed: {type(e).__name__}"
+        if error:
+            logger.error("heartbeat and idle disabled until the LLM check passes: {}", error)
+        else:
+            start_loops()
+
+    # モデルの読み込みや混雑で返事が遅いことがある。待つと API が開かず、ancilla start が失敗とみなして止めてしまう
+    threading.Thread(target=_check_llm, daemon=True, name="preflight").start()
     previous_sigterm = signal.getsignal(signal.SIGTERM)
 
     def _request_resident_stop(signum: int, frame: Any) -> None:
