@@ -1,10 +1,13 @@
-"""browser_open / browser_read: 専用のヘッドレスブラウザでページを開いて読む。"""
+"""browser_open / browser_read / browser_click / browser_type: 専用のヘッドレスブラウザでページを開いて読み、操作する。"""
 
 from __future__ import annotations
 
 from urllib.parse import urlsplit
 
+from ancilla_bot import vault
 from ancilla_bot.browser.session import SESSION, BrowserError
+from ancilla_bot.core.run_context import current_run_id, mark_read_external
+from ancilla_bot.heartbeat.db import append_audit_log, mark_run_read_external
 from ancilla_bot.tools.schemas import _schema
 from ancilla_bot.tools.spec import ToolSpec, register
 
@@ -41,6 +44,68 @@ def browser_read(find: str = "", page: int = 1, **_: object) -> str:
         finally:
             SESSION.touch()
 
+
+def _operate(name: str, args: dict) -> str:
+    """判定を通った相手を操作する。「Error:」で返すのは、操作が済んでいないときだけ（済んだ後にやり直させない）。"""
+    from ancilla_bot.browser import guard  # guard は policy を読むので、ツールの登録中には import しない
+
+    with SESSION.lock:
+        try:
+            try:
+                facts, where = guard.locate(guard.take_target(name, args))
+                mark_read_external()  # この後の結果にはページの文（ダイアログの文など）が入る。失敗の結果でも印を付ける
+                mark_run_read_external(current_run_id.get())
+                try:
+                    note = SESSION.act(facts, where)
+                except BrowserError:
+                    raise
+                except Exception as e:
+                    raise BrowserError(f"操作できたか分かりません（{type(e).__name__}）。browser_read で確かめてください") from None
+            except BrowserError as e:
+                return f"Error: {e}\n{SESSION.take_dialogs()}".rstrip()
+            what = f"{facts['op']} {facts['site']} {facts['element']}" + (" + Enter" if facts["enter"] and not note else "")
+            append_audit_log("browser", vault.scrub(what))
+            show_page = facts["op"] == "click" or facts["enter"]
+            body = ""
+            try:
+                SESSION.settle()
+                if show_page:
+                    body = SESSION.read()
+            except BrowserError as e:
+                body = f"（操作は行いましたが、その後のページは読めませんでした: {e}）"
+            dialogs = SESSION.take_dialogs()
+            done = "押しました。" if facts["op"] == "click" else "入力しました。"
+            head = f"{done}{note + '。' if note else ''}\n{dialogs}"
+            return (head + body).rstrip()
+        finally:
+            SESSION.touch()
+
+
+def browser_click(ref: int | None = None, **_: object) -> str:
+    return _operate("browser_click", {"ref": ref})
+
+
+def browser_type(ref: int | None = None, text: str = "", enter: bool = False, **_: object) -> str:
+    return _operate("browser_type", {"ref": ref, "text": text, "enter": enter})
+
+
+register(ToolSpec(
+    "browser_click",
+    "Click the element with [ref=N] on the page open in the headless browser and return the new page. "
+    "Needs the user's approval (once per site in a conversation or job; every time on shopping, payment, finance and social sites). "
+    "Buttons that finalize money or account changes are never clicked.",
+    _schema({"ref": {"type": "integer", "description": "N of [ref=N] from the page text"}}, required=["ref"]),
+    "external_write", "browser", browser_click))
+
+register(ToolSpec(
+    "browser_type",
+    "Type text into the field with [ref=N] on the page open in the headless browser (replaces its content; for a drop-down, "
+    "picks the option with that label). enter=true also presses Enter and returns the new page. "
+    "Needs approval like browser_click. Passwords, one-time codes and card fields are refused.",
+    _schema({"ref": {"type": "integer", "description": "N of [ref=N] from the page text"},
+             "text": {"type": "string"}, "enter": {"type": "boolean", "description": "press Enter after typing, default false"}},
+            required=["ref", "text"]),
+    "external_write", "browser", browser_type))
 
 register(ToolSpec(
     "browser_open",

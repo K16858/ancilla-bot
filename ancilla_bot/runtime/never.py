@@ -47,7 +47,8 @@ def _credentials(tool_name: str, args: dict[str, Any], cap: Capability) -> bool:
     return bool(w & _CRED) or ("account" in w and bool(w & _ACCOUNT_OPS))
 
 
-# なりすまし・ブラウザのクリック操作は、それを扱うツールを入れるとき（3-5, 3-8）に足す。
+# なりすましは、それを扱うツールを入れるとき（3-5）に足す。
+# ブラウザのクリックと入力は、押す相手を見ないと分からないので browser/guard.py が止める。
 # (id, 理由, matcher(tool_name, args, capability) -> bool)
 NEVER_LIST: list[tuple[str, str, Callable[[str, dict[str, Any], Capability], bool]]] = [
     ("protected_state", "承認モード・規則・資格情報・監査ログを変えたり読んだりさせない", _protected_state),

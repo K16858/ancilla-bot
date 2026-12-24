@@ -28,6 +28,7 @@ _REJECT_RE = re.compile(r"^\s*(?:/)?reject\s+(\S+)\s*$", re.IGNORECASE)
 
 def approval_request_message(run_id: str, tool_name: str, args: dict[str, Any]) -> str:
     detail = packs.approval_detail(tool_name, args)
+    args = {k: v for k, v in args.items() if k != "_card"}
     return (
         f"承認が必要です (run_id={run_id})\n"
         f"tool: {tool_name}\n"
@@ -126,12 +127,14 @@ def list_pending() -> list[dict[str, Any]]:
         args = json.loads(p.pop("args_json") or "{}")
         created = datetime.strptime(str(p["created_at"]), "%Y-%m-%d %H:%M:%S")
         detail = packs.approval_detail(p["tool_name"], args, created)
+        args.pop("_card", None)
         effect = effect_for(p["tool_name"])
         remember = []
-        if effect == "external_write" and approval_mode() == "standard":  # 許可（permit）が効くのはここだけ
-            remember.append("task")
-        if effect != "privileged" and p["tool_name"] not in packs.args_tools():  # 引数判定ツールは allow ルールが効かない
-            remember.append("always")
+        if p["tool_name"] not in packs.args_tools():  # 引数判定ツールは allow ルールもツール名の許可も効かない
+            if effect == "external_write" and approval_mode() == "standard":  # 許可（permit）が効くのはここだけ
+                remember.append("task")
+            if effect != "privileged":
+                remember.append("always")
         out.append({
             "run_id": p["run_id"], "tool": p["tool_name"], "args": args, "description": detail,
             "effect": effect, "remember_options": remember,

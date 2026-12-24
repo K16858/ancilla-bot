@@ -589,6 +589,9 @@ def make_server(
                             # ホストでの実行を1回の操作で常に許可にしない（同梱の規則を消すのは別の明示の操作）
                             self._json(400, {"error": "ホストでの実行は「いつも許可」にできません"})
                             return
+                        if pend["tool_name"] in packs.args_tools():
+                            self._json(400, {"error": "このツールは承認を記憶できません"})
+                            return
                         remember = (pend["tool_name"], kind, hours or 0)
                 if is_v1:
                     by = f"webui:{self._token_name}"

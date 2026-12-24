@@ -298,7 +298,17 @@ def test_pending_remember_options_and_me_mode(api, tool, monkeypatch):
                 for a in httpx.get(f"{api}/api/v1/approvals", headers=H("read"), timeout=10).json()}
 
     assert opts() == {"demo__write": ("external_write", ["task", "always"]), "demo__host": ("privileged", []),
-                      "homelab_run_action": ("external_write", ["task"]), "demo__local": ("local_write", ["always"])}
+                      "homelab_run_action": ("external_write", []), "demo__local": ("local_write", ["always"])}
     _mode(monkeypatch, "careful")
     assert opts()["demo__write"][1] == ["always"]
     assert httpx.get(f"{api}/api/v1/me", headers=H("read"), timeout=10).json()["approval_mode"] == "careful"
+
+
+@pytest.mark.parametrize("name", ["browser_click", "homelab_run_action", "agent_mail_send"])
+def test_remember_refused_for_args_tools(api, monkeypatch, name):
+    """引数や相手を見て判定するツールは、承認を記憶できない（承認もしない）。"""
+    _cap(monkeypatch, "external_write", name)
+    _pending("ra", tool=name)
+    r = _approve(api, "ra", {"remember": "task", "hours": 2})
+    assert r.status_code == 400
+    assert db.get_pending_approval("ra") is not None and rules.list_permits() == []

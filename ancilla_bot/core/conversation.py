@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ancilla_bot.core.agent_loop import run_agent_loop_with_tools
+from ancilla_bot.core.run_context import run_thread
 from ancilla_bot.core.execution import ConversationBusy, AgentRuntime, first_reply_sec, get_runtime
 from ancilla_bot.core.state import STATE
 from ancilla_bot.llm.context_window import resolve_max_history_chars
@@ -288,14 +289,18 @@ def _process(
     if was_ended and conversation_history:
         loop_history = [*loop_history, {"role": "system", "content": _RESET_PENDING_NOTE}]  # 保存はしない
 
-    raw, emotion = run_agent_loop_with_tools(
-        user_input,
-        loop_history,
-        on_turn=on_turn,
-        images=images,
-        source=source,
-        parent_run_id=parent_run_id,
-    )
+    thread_token = run_thread.set(thread_id)
+    try:
+        raw, emotion = run_agent_loop_with_tools(
+            user_input,
+            loop_history,
+            on_turn=on_turn,
+            images=images,
+            source=source,
+            parent_run_id=parent_run_id,
+        )
+    finally:
+        run_thread.reset(thread_token)
     response, has_marker = _extract_end_marker(raw)
     ended = ch.closes_session and (has_marker or is_end_conversation_phrase(user_input))
     if ended:

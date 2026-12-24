@@ -11,7 +11,17 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 
 4つ目は homeassistant（`ancilla_bot/homeassistant/pack.py`。`ha_states` / `ha_call_service` と、WebSocket の `state_changed` をイベント `homeassistant.state_changed` にする `start_services`。`HA_URL` と `HA_TOKEN` が空なら隠れる）。
 
-ブラウザは browser（`ancilla_bot/browser/pack.py`。専用のヘッドレス Chromium でページを開いて読む `browser_open` / `browser_read`。Chrome / Chromium / Edge が見つからなければ隠れる）。
+ブラウザは browser（`ancilla_bot/browser/pack.py`。専用のヘッドレス Chromium でページを開いて読む `browser_open` / `browser_read` と、押す・打つ `browser_click` / `browser_type`。Chrome / Chromium / Edge が見つからなければ隠れる）。
+
+`browser_click` / `browser_type` は Pack の `policy_hook`（`browser/guard.py`）が、今のページの相手を見て判定する。
+
+- 外のものを読んだ Run でも、サイトごとに 1 回の承認で、その会話（その仕事）の間だけ最長 2 時間続けられる。別のサイト・別の会話・別の仕事では、また承認を求める。サイトは要素があるフレームの出どころ。
+- 買い物・支払い・金融・SNS らしいサイト（ホスト名で判断。`ANCILLA_BROWSER_ASK_SITES` で足せる）と、慎重モードでは毎回承認を求める。`effect:external_write` の ask ルールも毎回、deny は拒否。allow は効かない。
+- 仕事（job）以外の自律の実行では使えない。
+- 購入・注文・支払い・送金の確定と、パスワードの変更・アカウントの削除などのボタンは、どのモードでも承認があっても押さない。名前の照合による見落とし止めで、**保証ではない**（アイコン・画像・変わった言い回しのボタン、フォームを使わず Enter をページの JS が受ける欄は通る）。
+- パスワード・確認コード・カードの欄には入力しない。
+- 承認した後でページが変わっていれば操作せず、開き直すように返す。
+- クリックは座標ではなく要素そのものに送るので、本物の操作かを調べる（`isTrusted`）サイトは反応しないことがある。
 
 最初の Pack は HomeLab（`ancilla_bot/homelab/pack.py` の `PACK`）。Node エージェント（`ancilla_bot/node/`）は HomeLab の一部なので、`ancilla_bot.homelab` を直接使ってよい。
 
@@ -24,6 +34,7 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 | `register_tools()` | `ToolSpec` を `register()` する | `tools/defs/__init__.py` |
 | `tool_available(name)` | 今使えるか。`None` は自分のツールではない | `runtime/capability.py` |
 | `args_tools` / `policy_hook(name, args, autonomous)` | 引数を見て判定するツール名の集合と、その判定 `(verdict, message)`。集合のツールには effect ルールを効かせず、名前の deny / ask ルールだけ効く | `runtime/policy.py`, `runtime/approval.py` |
+| `approval_card(name, args)` | `args_tools` が承認待ちになるとき、判定した内容（dict）を返す。Core が引数の `_card` に保存し（モデルの `_card` は使わない）、承認の後の実行中だけ `run_context.approved_card` で渡す。`None` はカード無し | `core/agent_loop.py` |
 | `approval_detail(name, args, created)` | 承認カード・承認依頼文の説明。`None` は自分のツールではない | `runtime/approval.py` |
 | `api_get(parts, query)` | `/api/v1` の GET。`(status, body)` か、`None`（自分の経路ではない） | `api/v1.py` |
 | `stream_open(after)` | SSE の源。開始位置の文字列から、「新着の SSE チャンクを返す関数」を作る。位置が不正なら `ValueError` | `api/server.py` |

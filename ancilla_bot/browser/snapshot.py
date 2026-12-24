@@ -9,7 +9,8 @@ _ACT = frozenset({
     "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "tab", "menuitem",
     "menuitemcheckbox", "menuitemradio", "option", "slider", "spinbutton", "listbox", "treeitem", "DisclosureTriangle",
 })
-_FIELDS = frozenset({"textbox", "searchbox", "spinbutton"})
+# 日付と時刻の欄は、中の「年」「月」の部品ではなく欄そのものを 1 つの欄として出す
+_FIELDS = frozenset({"textbox", "searchbox", "spinbutton", "Date", "DateTime", "InputTime"})
 _SHOW_VALUE = frozenset({"combobox", "slider", "meter", "progressbar"})  # 文字を打てないものだけ
 _SKIP = frozenset({"RootWebArea", "InlineTextBox", "LineBreak", "none", "generic", "ListMarker"})
 
@@ -27,9 +28,11 @@ def _is_field(node: dict) -> bool:
     return _text(node, "role") in _FIELDS or bool(_props(node).get("editable"))
 
 
-def _field_text(node: dict, nodes: dict) -> str:
-    """欄の中身は出さない。エージェント自身が打った文字だけを見せる処理は、後でここに足す。"""
-    if _text(node, "value"):
+def _field_text(node: dict, nodes: dict, mine: str | None) -> str:
+    """欄の中身は出さない。エージェント自身が打った文字がそのまま残っているときだけ見せる。"""
+    if value := _text(node, "value"):
+        if mine and value == " ".join(mine.split()):
+            return f' = "{value[:200]}"'
         return " （入力あり）"
     if _text(node, "role") in _FIELDS:
         return ""  # 空の入力欄の子は、プレースホルダの文字のことがある
@@ -46,19 +49,34 @@ def title_of(tree: list[dict]) -> str:
     return _text(tree[0], "name") if tree else ""
 
 
-def render(tree: list[dict], ref_of: Callable[[int], int]) -> list[str]:
-    """1 つのフレームの木を行にする。ref_of は backendDOMNodeId を ref の番号にする。"""
-    nodes = {n["nodeId"]: n for n in tree}
+def _namer(tree: list[dict]) -> Callable[[dict], str]:
+    """画面に出す名前を作る関数。"""
     # 欄の値は、ラベルなどの名前に取り込まれることがあるので、名前からも消す
     # ponytail: 4 文字未満は、ふつうの言葉を壊すので消さない
     typed = sorted((v for n in tree if _is_field(n) and len(v := _text(n, "value")) >= 4), key=len, reverse=True)
-    out: list[str] = []
 
     def name_of(node: dict) -> str:
         name = _text(node, "name")
         for v in typed:
             name = name.replace(v, "（入力値）")
         return name[:300]
+
+    return name_of
+
+
+def element(tree: list[dict], backend_id: int) -> tuple[str, str, str] | None:
+    """(role, 画面に出す名前, そのままの名前)。画面に出ない要素は None。"""
+    for n in tree:
+        if n.get("backendDOMNodeId") == backend_id and not n.get("ignored"):
+            return _text(n, "role"), _namer(tree)(n), _text(n, "name")
+    return None
+
+
+def render(tree: list[dict], ref_of: Callable[[int], int], mine: Callable[[int], str | None] = lambda b: None) -> list[str]:
+    """1 つのフレームの木を行にする。ref_of は backendDOMNodeId を ref の番号にする。mine はエージェントがその欄に打った文字。"""
+    nodes = {n["nodeId"]: n for n in tree}
+    name_of = _namer(tree)
+    out: list[str] = []
 
     def walk(node_id: str, depth: int, named: bool) -> None:
         node = nodes.get(node_id)
@@ -69,7 +87,8 @@ def render(tree: list[dict], ref_of: Callable[[int], int]) -> list[str]:
         if _is_field(node):  # 中には入らない
             if not ignored:
                 ref = f" [ref={ref_of(node['backendDOMNodeId'])}]" if "backendDOMNodeId" in node else ""
-                out.append(f'{"  " * depth}{role} "{name_of(node)}"{ref}{_field_text(node, nodes)}')
+                text = _field_text(node, nodes, mine(node.get("backendDOMNodeId")))
+                out.append(f'{"  " * depth}{role} "{name_of(node)}"{ref}{text}')
             return
         show = False
         if not ignored and role not in _SKIP:

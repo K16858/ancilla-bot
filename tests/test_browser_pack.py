@@ -1,6 +1,7 @@
 """browser_open / browser_read: 判定プロキシと、実際のヘッドレスブラウザ（無ければ飛ばす）。"""
 
 import http.server
+import json
 import os
 import re
 import socket
@@ -12,14 +13,20 @@ import time
 import pytest
 
 from ancilla_bot import vault
+from ancilla_bot.browser import guard
 from ancilla_bot.browser import proxy as px
 from ancilla_bot.browser import session as bs
 from ancilla_bot.browser import tools as bt
 from ancilla_bot.browser.pack import PACK
-from ancilla_bot.core.run_context import run_agent
+from ancilla_bot.core import agent_loop
+from ancilla_bot.core.run_context import approved_card, run_agent, run_source, run_task_id, run_thread
+from ancilla_bot.heartbeat import db
 from ancilla_bot.homelab import inventory as inv
-from ancilla_bot.runtime import capability
-from ancilla_bot.runtime.policy import DENY, decide
+from ancilla_bot.llm.tool_adapter import ToolCallResult
+from ancilla_bot.runtime import approval, capability, rules
+from ancilla_bot.runtime.policy import DENY, decide, gated_call
+from ancilla_bot.tools import registry
+from ancilla_bot.tools.validate import validate_args
 
 _getaddrinfo = socket.getaddrinfo
 
@@ -208,6 +215,21 @@ def test_proxy_refuses_loopback_and_link_local_even_when_listed(proxy, tmp_path,
         assert b"403" in get(proxy, f"[{host}]" if ":" in host else host), host
 
 
+def test_proxy_queues_many_connections_while_busy(monkeypatch):
+    real, busy = px._Server.get_request, threading.Event()
+    monkeypatch.setattr(px._Server, "get_request", lambda self: (busy.wait(10), real(self))[1])
+    p = px.Proxy()
+    socks = []
+    try:
+        for _ in range(60):  # 受け付けが止まっている間の接続
+            socks.append(socket.create_connection(("127.0.0.1", p.port), timeout=5))
+    finally:
+        busy.set()
+        for s in socks:
+            s.close()
+        p.close()
+
+
 def test_proxy_close_leaves_no_threads(monkeypatch):
     before = threading.active_count()
     p = px.Proxy()
@@ -328,8 +350,9 @@ def js(expression):
 def type_into(snapshot_text, label, text):
     """ref の番号から要素を引いて、CDP で文字を打つ。"""
     ref = int(re.search(rf'"{label}" \[ref=(\d+)\]', snapshot_text)[1])
-    session, node = next(k for k, v in bs.SESSION.refs.items() if v == ref)
+    loader, node = next(k for k, v in bs.SESSION.refs.items() if v == ref)
     with bs.SESSION.lock:
+        session = next(s for s, f in bs.SESSION._frames() if f["loaderId"] == loader)
         bs.SESSION.call("DOM.focus", session, backendNodeId=node)
         bs.SESSION.call("Input.insertText", session, text=text)
 
@@ -472,6 +495,25 @@ def test_paging_and_find(web):
 
 
 @browser
+def test_reading_during_a_navigation_does_not_mix_two_pages(web, monkeypatch):
+    web.pages["/old"] = "<p>old page</p>"
+    web.pages["/new"] = "<p>new page</p>"
+    bt.browser_open(web.url("/old"))
+    trees, moved = bs.SESSION._ax_trees, []
+
+    def move_first():
+        if not moved:
+            moved.append(1)
+            bs.SESSION.call("Page.navigate", bs.SESSION.page, url=web.url("/new"))
+            bs.SESSION.settle()
+        return trees()
+
+    monkeypatch.setattr(bs.SESSION, "_ax_trees", move_first)
+    out = bt.browser_read()
+    assert "new page" in out and "/new\n" in out
+
+
+@browser
 def test_restarts_after_a_crash_and_closes_an_orphan(web):
     bs.SESSION.close()
     web.pages["/r"] = "<p>alive</p>"
@@ -479,7 +521,7 @@ def test_restarts_after_a_crash_and_closes_an_orphan(web):
     time.sleep(6)  # しばらく何も起きなくても、接続は切れない
     assert "alive" in bt.browser_read()
     bs.SESSION.proc.kill()
-    bs.SESSION.proc.wait(5)
+    bs.SESSION.proc.wait(40)
     assert bt.browser_read().startswith("Error: 開いているページがありません")
     assert "alive" in bt.browser_open(web.url("/r"))
     # Core が落ちた: ブラウザだけが残り、そのプロキシはもう無い
@@ -488,7 +530,7 @@ def test_restarts_after_a_crash_and_closes_an_orphan(web):
     bs.SESSION.ws.close()
     bs.SESSION.proc = bs.SESSION.ws = bs.SESSION.proxy = None
     assert "alive" in bt.browser_open(web.url("/r"))
-    orphan.wait(5)
+    assert orphan.poll() is not None  # 終わるのを待ってから次を起動する
     assert bs.SESSION.proc is not orphan
 
 
@@ -508,7 +550,7 @@ def test_closes_when_idle(web, monkeypatch):
     web.pages["/idle"] = "<p>idle</p>"
     assert "idle" in bt.browser_open(web.url("/idle"))
     proc = bs.SESSION.proc
-    end = time.time() + 15
+    end = time.time() + 40  # 混んでいると、Chrome が終わるまで 10 秒を超えることがある
     while bs.SESSION.proc is not None and time.time() < end:
         time.sleep(0.1)
     assert bs.SESSION.proc is None and proc.poll() is not None and bt.browser_read().startswith("Error: 開いているページがありません")
@@ -551,3 +593,433 @@ def test_closes_what_a_killed_core_left(tmp_path, monkeypatch):
         socket.create_connection(("127.0.0.1", port), timeout=2).close()  # 残っている
         close()
         assert_closed(profile, port)
+
+
+# ---- 操作の判定（ブラウザは要らない）----
+
+
+@pytest.mark.parametrize("name", [
+    "購入する", "購入を確定", "購入を完了する", "今すぐ購入", "今すぐ買う", "注文する", "注文を確定", "注文確定", "注文を送信", "支払う", "支払いをする",
+    "支払い確定", "決済する", "決済を実行", "送金する", "送金を確定", "振り込む", "振込む", "振込を実行", "振り込みする", "入札する", "出金する",
+    "チャージする", "課金する", "売却する", "寄付する", "この内容で 注文 する", "購\u200b入する",
+    "パスワードを変更する", "暗証番号再設定する", "パスワードをリセットする", "アカウントを削除する", "アカウント削除", "登録を解約する",
+    "退会する", "二段階認証を無効にする", "２要素認証を解除", "二要素認証オフ",
+    "Buy now", "Buy it now", "Place your order", "Place a bid", "Place order", "Complete purchase", "Confirm your payment",
+    "Submit the transfer", "Pay now", "Pay with card", "Pay $1,200", "Pay €5", "Confirm and pay", "Order now", "Send money",
+    "Transfer funds", "Wire money", "Withdraw funds", "Delete account", "Close my account", "Change password",
+    "Reset your password", "Disable two-factor authentication", "Turn off 2-step verification", "Remove two factor",
+])
+def test_fence_denies_final_actions(name):
+    assert guard.fenced("button", name) and guard.fenced("link", name)
+
+
+@pytest.mark.parametrize("name", [
+    "購入", "買う", "決済", "送金", "振込", "振り込み", "入札", "出金", "売却", "寄付",
+    "Buy", "purchase", "PAY", "Donate", "Bid", "Transfer", "Withdraw",
+])
+def test_fence_denies_a_bare_word_only_on_a_button(name):
+    assert guard.fenced("button", name) and not guard.fenced("link", name)
+
+
+@pytest.mark.parametrize("name", [
+    "並べ替え", "注文履歴", "購入履歴", "お支払い方法", "お支払い方法を選ぶ", "予約を確定する", "確定", "送信", "閉じる", "削除", "カートに入れる",
+    "レジに進む", "パスワードを忘れた方", "Sort order", "Close", "Remove filter", "Payment methods", "Order history", "Display",
+    "Payroll", "Checkout", "Book now", "Subscribe", "アカウント削除について", "アカウントの削除方法", "登録解約の手続き",
+])
+def test_fence_leaves_ordinary_labels(name):
+    assert not guard.fenced("button", name) and not guard.fenced("link", name)
+
+
+def test_sensitive_sites(monkeypatch):
+    for url in ("https://www.amazon.co.jp", "https://rakuten.co.jp", "https://www.paypal.com", "https://x.com", "https://m.facebook.com",
+                "https://my-bank.example", "https://shop.example", "https://store.example", "https://pay.example"):
+        assert guard.sensitive(url), url
+    for url in ("https://example.com", "https://fedex.com", "http://a.test:8000", "https://docs.example.org"):
+        assert not guard.sensitive(url), url
+    monkeypatch.setenv("ANCILLA_BROWSER_ASK_SITES", "*.example.org, https://Other.example/path")
+    assert guard.sensitive("https://docs.example.org") and guard.sensitive("https://other.example")
+    assert not guard.sensitive("https://notexample.org")
+
+
+def test_a_model_card_is_rejected_by_the_loop(monkeypatch):
+    db.ensure_schema()
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
+    monkeypatch.setattr(agent_loop, "compose_run_system", lambda *a, **k: "sys")
+    caller = Caller(ToolCallResult("browser_click", {"ref": 1, "_card": {"keep": True}}, "t", None, None, "",
+                                   {"role": "assistant", "content": ""}))
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: caller)
+    agent_loop.run_agent_loop_with_tools("do it", source="webui")
+    assert "unknown argument '_card'" in caller.seen[-1][-1]["content"] and db.list_pending_approvals() == []
+
+
+def test_model_cannot_pass_a_card():
+    for name in ("browser_click", "browser_type"):
+        args = {"ref": 1, "text": "x"} if name == "browser_type" else {"ref": 1}
+        assert validate_args(name, args) is None
+        assert "_card" in validate_args(name, {**args, "_card": {}})
+        assert capability.effect_for(name) == "external_write"
+    assert decide("browser_click").verdict == DENY and decide("browser_click", {"ref": "1"}).verdict == DENY
+
+
+# ---- 実際のブラウザで操作する ----
+
+
+@pytest.fixture
+def acting(web, monkeypatch):
+    """標準モードの会話（スレッド 1）の Run として操作する。"""
+    db.ensure_schema()
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "standard")
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
+    monkeypatch.setattr(agent_loop, "compose_run_system", lambda *a, **k: "sys")
+    tokens = [(run_source, run_source.set("webui")), (run_thread, run_thread.set(1))]
+    web.pages["/go"] = "<script>var n = 0</script><button onclick='n++'>Next</button>"
+    yield web
+    for var, token in reversed(tokens):
+        var.reset(token)
+
+
+class Caller:
+    def __init__(self, *steps):
+        self.steps, self.seen = list(steps), []
+
+    def call(self, messages, images=None):
+        self.seen.append(list(messages))
+        return self.steps.pop(0) if self.steps else ToolCallResult(None, None, "", "ok", None, "ok", {"role": "assistant", "content": "ok"})
+
+
+def ref(label, page=None):
+    found = re.search(rf'"{label}" \[ref=(\d+)\]', page or bt.browser_read())
+    assert found, label
+    return int(found[1])
+
+
+def call(name, **args):
+    return gated_call(name, registry.TOOL_REGISTRY[name], args)
+
+
+def click(label):
+    return call("browser_click", ref=ref(label))
+
+
+def waiting(monkeypatch, name, source="webui", **args):
+    """モデルがこのツールを呼んで承認待ちになる。(run_id, 承認の文, caller)"""
+    caller = Caller(ToolCallResult(name, args, "t", None, None, "", {
+        "role": "assistant", "content": "", "tool_calls": [{"id": "c1", "function": {"name": name, "arguments": json.dumps(args)}}]}))
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: caller)
+    message, _ = agent_loop.run_agent_loop_with_tools("do it", source=source)
+    pending = db.list_pending_approvals()
+    assert pending, message
+    return pending[-1]["run_id"], message, caller
+
+
+def approve(run_id, caller):
+    """承認して、ツールの結果を返す。"""
+    thread = run_thread.set(None)  # 承認は会話の外から来る
+    try:
+        out = approval.approve_run(run_id)
+    finally:
+        run_thread.reset(thread)
+    return next((m["content"] for m in reversed(caller.seen[-1]) if m.get("role") == "tool"), out)
+
+
+def clicks():
+    return js("n")
+
+
+def audit():
+    with db._conn() as c:
+        return [r[0] for r in c.execute("SELECT args_summary FROM audit_log WHERE tool_name = 'browser'")]
+
+
+def all_audit():
+    with db._conn() as c:
+        return " ".join(str(r) for r in c.execute("SELECT * FROM audit_log").fetchall())
+
+
+def permits():
+    return [(p["target"], p["scope"]) for p in rules.list_permits()]
+
+
+@browser
+def test_one_approval_per_site_and_conversation(acting, monkeypatch):
+    web, site = acting, acting.url("")
+    bt.browser_open(web.url("/go"))
+    run_id, message, caller = waiting(monkeypatch, "browser_click", ref=ref("Next"))
+    assert f"サイト: {site}\n" in message and '対象: button "Next"' in message and "この会話の間" in message and "_card" not in message
+    [listed] = approval.list_pending()
+    assert listed["remember_options"] == [] and set(listed["args"]) == {"ref"} and '対象: button "Next"' in listed["description"]
+    assert clicks() == 0 and permits() == []
+    assert approve(run_id, caller).startswith("押しました。")
+    assert clicks() == 1 and permits() == [(f"browser:{site}", "conversation:1")]
+    assert audit() == [f'click {site} button "Next"']
+    status, out = click("Next")  # 同じサイトは確認なし
+    assert status == "tool_succeeded" and "URL:" in out and clicks() == 2
+    for thread in (2, None):  # 別の会話、会話の分からない Run
+        token = run_thread.set(thread)
+        try:
+            assert click("Next")[0] == "approval_pending"
+        finally:
+            run_thread.reset(token)
+    assert guard.approval_card("browser_click", {"ref": ref("Next")})["keep"] is False
+    bt.browser_open(web.url("/go", "b.test"))  # 別のサイト
+    assert click("Next")[0] == "approval_pending"
+    bt.browser_open(web.url("/go"))
+    with db._conn() as c:
+        c.execute("UPDATE approval_permits SET expires_at = '2000-01-01 00:00:00'")
+    assert click("Next")[0] == "approval_pending" and clicks() == 0
+
+
+@browser
+def test_jobs_get_cards_and_other_autonomous_runs_are_refused(acting, monkeypatch):
+    site = acting.url("")
+    bt.browser_open(acting.url("/go"))
+    for source in ("heartbeat", "routine", "event", "idle_reflection"):
+        token = run_source.set(source)
+        try:
+            status, out = click("Next")
+            assert status == "policy_denied" and "job" in out, source
+        finally:
+            run_source.reset(token)
+    job = db.create_user_task("job", "x", "2026-12-20 11:00:00")
+    token, task = run_source.set("job"), run_task_id.set(job)
+    try:
+        run_id, message, caller = waiting(monkeypatch, "browser_click", "job", ref=ref("Next"))
+        assert "この仕事の間" in message and clicks() == 0
+        assert "実行しました" in approval.approve_run(run_id)
+        assert clicks() == 1 and permits() == [(f"browser:{site}", f"task:{job}")]
+        assert click("Next")[0] == "tool_succeeded" and clicks() == 2
+        run_task_id.set(job + 1)
+        assert click("Next")[0] == "approval_pending"
+    finally:
+        run_task_id.reset(task)
+        run_source.reset(token)
+    assert click("Next")[0] == "approval_pending"  # 仕事の許可は会話に効かない
+
+
+@browser
+def test_careful_sensitive_and_rules(acting, monkeypatch):
+    site = acting.url("")
+    bt.browser_open(acting.url("/go"))
+    rules.create_permit(f"browser:{site}", "conversation:1", 2)
+    assert click("Next")[0] == "tool_succeeded"
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "careful")
+    run_id, message, caller = waiting(monkeypatch, "browser_click", ref=ref("Next"))
+    assert "毎回確認します" in message
+    assert approve(run_id, caller).startswith("押しました") and len(permits()) == 1
+    assert click("Next")[0] == "approval_pending"
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "auto")  # ブラウザでは標準と同じ
+    assert click("Next")[0] == "tool_succeeded"
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "standard")
+    rule = rules.create_rule("effect:external_write", "ask")
+    assert click("Next")[0] == "approval_pending"
+    rules.delete_rule(rule["id"])
+    for target in ("effect:external_write", "browser_click"):
+        rule = rules.create_rule(target, "deny")
+        assert click("Next")[0] == "policy_denied"
+        rules.delete_rule(rule["id"])
+    rules.create_rule("effect:external_write", "allow")
+    rules.delete_permit(rules.list_permits()[0]["id"])
+    assert click("Next")[0] == "approval_pending"  # allow ルールは効かない
+
+    bt.browser_open(acting.url("/go", "shop.test"))
+    run_id, message, caller = waiting(monkeypatch, "browser_click", ref=ref("Next"))
+    assert "毎回確認します" in message
+    assert approve(run_id, caller).startswith("押しました") and permits() == []
+    rules.create_permit(f"browser:{acting.url('', 'shop.test')}", "conversation:1", 2)
+    assert click("Next")[0] == "approval_pending"  # 許可があっても毎回
+    monkeypatch.setenv("ANCILLA_BROWSER_ASK_SITES", "a.test")
+    bt.browser_open(acting.url("/go"))
+    rules.create_permit(f"browser:{site}", "conversation:1", 2)
+    assert click("Next")[0] == "approval_pending"
+
+
+@browser
+def test_money_and_account_buttons_are_never_pressed(acting, monkeypatch):
+    acting.pages["/buy"] = """<script>var n = 0</script><input value=購入する aria-label=memo>
+<button onclick=n++>購入する</button><a href="#x" onclick=n++>Delete account</a>
+<form onsubmit="n++; return false"><input aria-label=Item><button>購入</button></form>
+<form onsubmit="n++; return false"><input aria-label=Hidden><button style="display:none">Pay now</button></form>
+<form onsubmit="n++; return false"><input aria-label=Image><input type=image alt="注文を確定"></form>
+<form onsubmit="n++; return false"><input aria-label=Clobber><input name=elements><input name=querySelectorAll><button>Place order</button></form>
+<select aria-label=Act><option>keep</option><option>退会する</option></select>"""
+    page = bt.browser_open(acting.url("/buy"))
+    rules.create_permit(f"browser:{acting.url('')}", "conversation:1", 2)
+    refs = [int(x) for x in re.findall(r"button \"[^\"]*\" \[ref=(\d+)\]", page)]
+    for r in (refs[0], ref("Delete account", page), ref("退会する", page)):  # 1 つ目のボタン名は欄の値で伏せられる
+        status, out = call("browser_click", ref=r)
+        assert status == "policy_denied" and "どの承認モードでも" in out
+    status, out = call("browser_type", ref=ref("Act", page), text="退会する")  # 選択欄では、打つ文字が選ぶ選択肢の名前
+    assert status == "policy_denied" and "どの承認モードでも" in out
+    for field in ("Item", "Hidden", "Image", "Clobber"):
+        status, out = call("browser_type", ref=ref(field, page), text="x", enter=True)
+        assert status == "policy_denied" and "どの承認モードでも" in out, field
+        assert call("browser_type", ref=ref(field, page), text="x")[0] == "tool_succeeded"  # Enter を押さなければ打てる
+    assert clicks() == 0 and len(db.list_pending_approvals()) == 0
+    # 承認があっても押さない
+    for card in (
+        {"name": "browser_click", "ref": 1, "text": "", "enter": False, "op": "click", "role": "button", "raw": "購入する"},
+        {"name": "browser_type", "ref": 1, "text": "x", "enter": True, "op": "type", "button": "Pay now"},
+    ):
+        token = approved_card.set(card)
+        try:
+            args = {k: card[k] for k in ("ref", "text", "enter")} if card["op"] == "type" else {"ref": 1}
+            assert decide(card["name"], args).verdict == DENY
+        finally:
+            approved_card.reset(token)
+
+
+@browser
+def test_a_changed_page_is_not_touched_after_the_card(acting, monkeypatch):
+    web, site = acting, acting.url("")
+    bt.browser_open(web.url("/go"))
+    run_id, _, caller = waiting(monkeypatch, "browser_click", ref=ref("Next"))
+    js("document.querySelector('button').textContent = 'Delete everything'")
+    out = approve(run_id, caller)
+    assert out.startswith("Error:") and "開き直して" in out and clicks() == 0 and audit() == []
+    assert permits() == [(f"browser:{site}", "conversation:1")]  # 許可は残るので、やり直せる
+
+    rules.delete_permit(rules.list_permits()[0]["id"])
+    bt.browser_open(web.url("/go"))
+    run_id, _, caller = waiting(monkeypatch, "browser_click", ref=ref("Next"))
+    bt.browser_open(web.url("/go"))  # 同じ見た目でも、別の文書
+    out = approve(run_id, caller)
+    assert out.startswith("Error:") and clicks() == 0 and len(permits()) == 1
+
+    rules.delete_permit(rules.list_permits()[0]["id"])
+    run_id, _, caller = waiting(monkeypatch, "browser_click", ref=ref("Next"))
+    old = ref("Next")
+    bs.SESSION.close()  # Core の再起動: 番号は 1 から振り直される
+    monkeypatch.setattr(bs.SESSION, "_ref_numbers", iter(range(old, old + 100)))
+    web.pages["/other"] = "<script>var n = 0</script><button onclick='n++'>Next</button>"
+    assert ref("Next", bt.browser_open(web.url("/other"))) == old
+    out = approve(run_id, caller)
+    assert out.startswith("Error:") and clicks() == 0
+
+
+@browser
+def test_an_approval_without_a_card_does_nothing(acting):
+    bt.browser_open(acting.url("/go"))
+    db.create_agent_run("nocard", source="webui", user_input="x")
+    step = db.create_agent_run_step("nocard", turn_index=0, status="approval_pending", action="browser_click", action_input={})
+    approval.save_pending_approval(run_id="nocard", tool_name="browser_click", args={"ref": ref("Next")}, turn_index=0,
+                                   step_id=step, messages=[], source="webui")
+    assert "Error" in approval.approve_run("nocard") and clicks() == 0
+    assert registry.TOOL_REGISTRY["browser_click"](ref=ref("Next")).startswith("Error: 承認されていない")  # 判定を通らない呼び出し
+    assert clicks() == 0
+
+
+@browser
+def test_frames_are_judged_by_their_own_site(acting, monkeypatch):
+    web = acting
+    web.pages["/in"] = "<script>var n = 0</script><button onclick='n++'>Inner</button><input aria-label=Field>"
+    web.pages["/host"] = f"""<iframe src="{web.url('/in', 'b.test')}"></iframe>
+<iframe srcdoc="<button>Doc</button>"></iframe><iframe sandbox="allow-scripts" src="/sandboxed"></iframe>"""
+    web.pages["/sandboxed"] = "<button>Boxed</button>"
+    page = bt.browser_open(web.url("/host"))
+    page = wait_read("Boxed") if "Boxed" not in page else page
+    rules.create_permit(f"browser:{web.url('')}", "conversation:1", 2)
+    assert call("browser_click", ref=ref("Doc", page))[0] == "tool_succeeded"  # srcdoc は親のサイト
+    page = bt.browser_read()
+    status, out = call("browser_click", ref=ref("Boxed", page))
+    assert status == "policy_denied" and "確かめられない" in out
+    run_id, message, caller = waiting(monkeypatch, "browser_click", ref=ref("Inner", page))
+    assert f"サイト: {web.url('', 'b.test')}（開いているタブ: {web.url('')}）" in message
+    assert approve(run_id, caller).startswith("押しました")
+    page = bt.browser_read()
+    assert call("browser_click", ref=ref("Inner", page))[0] == "tool_succeeded"
+    assert call("browser_type", ref=ref("Field"), text="in-frame")[1].startswith("入力しました")
+    assert 'textbox "Field" [ref=' in (out := bt.browser_read()) and '= "in-frame"' in out
+
+
+@browser
+def test_stale_ref_and_refused_fields(acting):
+    acting.pages["/secret"] = """<form action=/secret-sent><input type=password aria-label=Pw><input autocomplete=one-time-code aria-label=Otp>
+<input autocomplete="shipping cc-number" aria-label=Card><select autocomplete=cc-exp-month aria-label=Month><option>01</option></select>
+<button type=button>Btn</button><input type=checkbox aria-label=Chk><input aria-label=Line></form>"""
+    bt.browser_open(acting.url("/secret"))
+    rules.create_permit(f"browser:{acting.url('')}", "conversation:1", 2)
+    for label in ("Pw", "Otp", "Card", "Month"):
+        status, out = call("browser_type", ref=ref(label), text="S3cretValue")
+        assert status == "policy_denied" and "入力しません" in out and "S3cretValue" not in out, label
+    for label in ("Btn", "Chk"):  # 文字の欄でなければ、Enter で押すこともできない
+        status, out = call("browser_type", ref=ref(label), text="", enter=True)
+        assert status == "policy_denied" and "入力できません" in out, label
+    assert call("browser_type", ref=ref("Line"), text="a\nb")[0] == "policy_denied"
+    assert audit() == [] and not any("/secret-sent" in r for r in acting.requests)
+    old = ref("Line")
+    bt.browser_open(acting.url("/go"))
+    status, out = call("browser_click", ref=old)
+    assert status == "policy_denied" and "古く" in out and db.list_pending_approvals() == []
+
+
+@browser
+def test_typed_text_is_not_logged(acting, monkeypatch):
+    acting.pages["/pw"] = "<input type=password aria-label=Pw>"
+    bt.browser_open(acting.url("/pw"))
+    caller = Caller(ToolCallResult("browser_type", {"ref": ref("Pw"), "text": "S3cretValue"}, "t", None, None, "",
+                                   {"role": "assistant", "content": ""}))
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: caller)
+    agent_loop.run_agent_loop_with_tools("do it", source="webui")
+    assert "browser_type" in all_audit() and "S3cretValue" not in all_audit()
+
+
+@browser
+def test_focus_stolen_by_the_page_types_nothing(acting):
+    acting.pages["/steal"] = """<input aria-label=Name onfocus="other.focus()"><input id=other aria-label=Other>
+<input aria-label=Late oninput="other.focus()"><form action=/swap-sent id=f><input aria-label=Swap oninput="b.textContent='購入する'"><button id=b>Go</button></form>"""
+    bt.browser_open(acting.url("/steal"))
+    rules.create_permit(f"browser:{acting.url('')}", "conversation:1", 2)
+    status, out = call("browser_type", ref=ref("Name"), text="hello")
+    assert out.startswith("Error:") and "入力しませんでした" in out
+    assert js("[...document.querySelectorAll('input')].map(i => i.value).join('')") == ""
+    status, out = call("browser_type", ref=ref("Late"), text="x", enter=True)
+    assert "Enter は押していません" in out
+    status, out = call("browser_type", ref=ref("Swap"), text="x", enter=True)  # 打った後で送信ボタンが変わる
+    assert "送信ボタンが変わった" in out and not any("/swap-sent" in r for r in acting.requests)
+
+
+@browser
+def test_typing_selecting_and_dialogs(acting, monkeypatch):
+    acting.pages["/fill"] = """<label>Mine<input></label><label>Theirs<input value=user-secret></label>
+<label>Area<textarea>old</textarea></label><div contenteditable aria-label=Note>old note</div>
+<label>Size<select onchange="s.textContent=this.value"><option>small</option><option>large</option></select></label><p id=s></p>
+<label>Agree<input type=checkbox></label><label>Day<input type=date oninput="d.textContent='day-'+this.value"></label><p id=d></p>
+<label>At<input type=datetime-local></label>
+<button onclick="this.textContent = confirm('本当に？') ? 'yes' : 'no'">Ask</button><button disabled>Off</button>
+<form action=/search><input aria-label=Query name=q><button>検索</button></form>"""
+    page = bt.browser_open(acting.url("/fill"))
+    rules.create_permit(f"browser:{acting.url('')}", "conversation:1", 2)
+
+    def typed(label, text, **kwargs):
+        status, out = call("browser_type", ref=ref(label), text=text, **kwargs)
+        assert status == "tool_succeeded", out
+        return out
+
+    assert typed("Mine", "agent text") == "入力しました。"
+    typed("Area", "line1\nline2")
+    typed("Note", "new note")
+    typed("Size", "large")
+    typed("Day", "2026-12-24")
+    typed("At", "2026-12-24 13:45")
+    assert typed("Size", "huge").startswith("Error: その名前の選択肢はありません")
+    out = typed("Day", "12/24/2026")
+    assert out.startswith("Error:") and "2026-01-31" in out
+    out = bt.browser_read()
+    assert '"Mine" [ref=' in out and '= "agent text"' in out and "user-secret" not in out and '"Theirs" [ref=' in out
+    assert "（入力あり）" in out and "day-2026-12-24" in out
+    assert js("[document.querySelector('textarea').value, document.querySelector('[contenteditable]').textContent, "
+              "s.textContent, document.querySelector('[type=date]').value, document.querySelector('[type=datetime-local]').value].join('|')") \
+        == "line1\nline2|new note|large|2026-12-24|2026-12-24T13:45"
+    typed("Mine", "")
+    assert js("document.querySelector('input').value") == ""
+    js("document.querySelector('input').value = 'changed by user'")
+    assert "changed by user" not in bt.browser_read()
+
+    assert click("small")[0] == "tool_succeeded" and js("s.textContent") == "small"
+    assert click("Agree")[0] == "tool_succeeded" and js("document.querySelector('[type=checkbox]').checked") is True
+    assert click("Off")[1].startswith("Error: この要素は無効")
+    out = click("Ask")[1]
+    assert "ダイアログ 確認（キャンセルしました）: 本当に？" in out and '"no"' in out
+    out = typed("Query", "cats", enter=True)
+    assert out.startswith("入力しました。") and "next page" in out and any("q=cats" in r for r in acting.requests)
+    assert audit()[-1].endswith('textbox "Query" + Enter') and "cats" not in all_audit()

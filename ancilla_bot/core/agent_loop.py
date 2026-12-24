@@ -9,10 +9,11 @@ from typing import Any, Callable, Final
 
 from loguru import logger
 
-from ancilla_bot import settings
+from ancilla_bot import packs, settings
 from ancilla_bot.core.cancel import is_cancelled, is_suspended
 from ancilla_bot.core.reflection import verify_answer
 from ancilla_bot.core.run_context import (
+    approved_card,
     current_run_id,
     has_read_external,
     is_autonomous,
@@ -20,6 +21,7 @@ from ancilla_bot.core.run_context import (
     run_agent,
     run_source,
     run_task_id,
+    run_thread,
 )
 from ancilla_bot.core.run_context import read_external as _read_external_var
 from ancilla_bot.heartbeat.db import (
@@ -273,6 +275,10 @@ def continue_after_approval(
 
     tool_name = str(pending["tool_name"])
     args = normalize_args(tool_name, dict(pending.get("args") or {}))
+    card = args.pop("_card", None)
+    card = card if isinstance(card, dict) else {}
+    scope = str(card.get("scope") or "")
+    thread = int(scope.split(":", 1)[1]) if scope.startswith("conversation:") else None
     messages: list[dict[str, Any]] = list(pending.get("messages") or [])
     turn = int(pending["turn_index"])
     step_id = int(pending["step_id"])
@@ -299,6 +305,8 @@ def continue_after_approval(
     from ancilla_bot.runtime.persona import _temporary_persona
 
     persona_token = _temporary_persona.set(_temporary_persona.get())
+    # ponytail: 別のツールのカードを承認した続きはスレッドが分からず、ブラウザはまた確認する（厳しい側）。保存するなら承認待ちの行に持たせる
+    thread_token = run_thread.set(thread)  # 続きの Run は、カードを出した会話の許可を使う
     try:
         func = TOOL_REGISTRY.get(tool_name)
         if func is None:
@@ -309,26 +317,30 @@ def continue_after_approval(
 
         from ancilla_bot.runtime.policy import DENY, decide
 
-        decision = decide(tool_name, args)
-        if decision.verdict == DENY:
-            resolve_pending_approval(int(pending["id"]), "rejected")
-            _finish_run(run_id, "failed", last_error=decision.message)
-            note_job_approval(run, tool_name, f"{tool_name} は実行できなかった: {decision.message}")
-            return decision.message, None
-
-        update_agent_run_status(run_id, "running")
-        arg_error = validate_args(tool_name, args)
+        card_token = approved_card.set(card)  # 再判定とこの 1 回の実行の間だけ
         try:
-            if arg_error:
-                result = invalid_args_message(tool_name, arg_error)
-                step_status = "invalid_arguments"
-            else:
-                result = func(**args)
-                step_status = "tool_succeeded"
-                _note_external_read(run_id, tool_name, result)
-        except Exception as e:
-            result = f"Error: {e!s}"
-            step_status = "tool_failed"
+            decision = decide(tool_name, args)
+            if decision.verdict == DENY:
+                resolve_pending_approval(int(pending["id"]), "rejected")
+                _finish_run(run_id, "failed", last_error=decision.message)
+                note_job_approval(run, tool_name, f"{tool_name} は実行できなかった: {decision.message}")
+                return decision.message, None
+
+            update_agent_run_status(run_id, "running")
+            arg_error = validate_args(tool_name, args)
+            try:
+                if arg_error:
+                    result = invalid_args_message(tool_name, arg_error)
+                    step_status = "invalid_arguments"
+                else:
+                    result = func(**args)
+                    step_status = "tool_succeeded"
+                    _note_external_read(run_id, tool_name, result)
+            except Exception as e:
+                result = f"Error: {e!s}"
+                step_status = "tool_failed"
+        finally:
+            approved_card.reset(card_token)
 
         resolve_pending_approval(int(pending["id"]), "approved")
         complete_agent_run_step(
@@ -372,6 +384,7 @@ def continue_after_approval(
             retry_after_verify=False,
         )
     finally:
+        run_thread.reset(thread_token)
         _temporary_persona.reset(persona_token)
         current_run_id.reset(run_token)
         _read_external_var.reset(ext_token)
@@ -514,7 +527,9 @@ def _agent_loop_turns(
                     )
                     continue
                 prev_call = call_key
-            shown = {k: v for k, v in args.items() if k != "body"} if parsed_result.action == "agent_mail_send" else args  # メールの本文は記録しない
+            # メールの本文と、ブラウザに打つ文字（パスワードのこともある）は記録しない
+            unlogged = "body" if parsed_result.action == "agent_mail_send" else "text" if parsed_result.action == "browser_type" else None
+            shown = {k: v for k, v in args.items() if k != unlogged}
             logger.info("tool_call action={} args={}", parsed_result.action, shown)
             append_audit_log(parsed_result.action, str(shown))
             try:
@@ -530,10 +545,12 @@ def _agent_loop_turns(
                     complete_agent_run_step(
                         step_id, step_status, observation=result, error=result
                     )
+                    args = {k: v for k, v in args.items() if k != "_card"}  # _card は Core だけが付ける（上書きし、混ぜない）
+                    card = packs.approval_card(parsed_result.action, args)
                     msg = save_pending_approval(
                         run_id=run_id,
                         tool_name=parsed_result.action,
-                        args=args,
+                        args=args if card is None else {**args, "_card": card},
                         turn_index=turn,
                         step_id=step_id,
                         messages=messages,

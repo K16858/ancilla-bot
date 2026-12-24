@@ -163,6 +163,7 @@ class _Handler(socketserver.BaseRequestHandler):
 
 class _Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
+    request_queue_size = 128  # 標準の 5 では、画像の多いページや混んだ機械で接続が断られる
     proxy: "Proxy"
 
     def handle_error(self, request, client_address) -> None:  # 通信の失敗は標準エラーに出さない

@@ -15,6 +15,12 @@ current_run_id: ContextVar[str] = ContextVar("current_run_id", default="")
 # いまの Run が担当している job の id（背景の実行者だけが入れる）
 run_task_id: ContextVar[int | None] = ContextVar("run_task_id", default=None)
 
+# 会話の Run のスレッド（許可の範囲に使う。会話でなければ None）
+run_thread: ContextVar[int | None] = ContextVar("run_thread", default=None)
+
+# 承認されたツールを実行する間だけ入る、承認した内容（カードの無い承認は空の dict）。それ以外は None
+approved_card: ContextVar[dict | None] = ContextVar("approved_card", default=None)
+
 # この Run が外のもの（Web・検索・外部サービス）を読んだ印。外で読んだ内容に動かされうるので、方針が厳しくなる
 read_external: ContextVar[bool] = ContextVar("read_external", default=False)
 

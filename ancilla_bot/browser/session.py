@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+import psutil
 from loguru import logger
 from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
@@ -30,6 +31,7 @@ IDLE_SEC = 600.0
 MAX_TABS = 3
 LAUNCH_TIMEOUT = 20.0
 COMMAND_TIMEOUT = 20.0
+EXIT_TIMEOUT = 15.0  # 混んだ機械の Windows では、接続を閉じてから終わるまで 10 秒を超えることがある
 NAVIGATE_TIMEOUT = 45.0
 SETTLE_TIMEOUT = 8.0
 
@@ -53,6 +55,91 @@ _FLAGS = (
 
 
 _SECRETS = {s.name for s in settings.SETTINGS if s.secret}
+
+STALE = "その番号は古くなっています。browser_read で読み直してください"
+_DATE_TYPES = ("date", "time", "datetime-local", "month", "week")
+
+# ページの中で動かす JS。ページのスクリプトに差し替えられないよう、専用の world で動かす。
+# フォームや document は、name を付けた要素で自分のメソッドを隠せる（DOM clobbering）ので、prototype から呼ぶ
+_JS_INFO = """function(){
+  if (!(this instanceof Element)) return null;
+  const attr = n => (Element.prototype.getAttribute.call(this, n) || '');
+  const tag = this.localName, type = tag === 'input' ? this.type : '';
+  const ac = attr('autocomplete').toLowerCase().split(/\\s+/);
+  const secret = type === 'password' || ac.some(a => a.startsWith('cc-') || ['current-password', 'new-password', 'one-time-code'].includes(a));
+  let kind = 'other';
+  if (tag === 'textarea') kind = 'multiline';
+  else if (tag === 'select') kind = 'select';
+  else if (%s.includes(type)) kind = 'date';
+  else if (['text', 'search', 'email', 'url', 'tel', 'number', 'password'].includes(type)) kind = 'text';
+  else if (tag !== 'input' && this.isContentEditable) kind = 'multiline';
+  return {kind, secret};
+}""" % list(_DATE_TYPES)
+
+_JS_SUBMIT = """function(){
+  const f = this.form;
+  if (!f) return null;
+  const root = Node.prototype.getRootNode.call(this);
+  const proto = root.nodeType === 9 ? Document.prototype : DocumentFragment.prototype;
+  for (const b of proto.querySelectorAll.call(root, 'button,input'))
+    if (b.form === f && (b.type === 'submit' || b.type === 'image')) return b;
+  return null;
+}"""
+
+_JS_LABEL = """function(){
+  return [Element.prototype.getAttribute.call(this, 'aria-label'), this.value, this.textContent, this.title, this.alt]
+    .find(v => typeof v === 'string' && v.trim()) || '';
+}"""
+
+# 座標ではなく要素そのものに送る（座標だと、上に重ねた別の出どころの画面が受け取れる）
+# ponytail: 本物の操作かを調べる（isTrusted）サイトは反応しない
+_JS_CLICK = """function(){
+  const changed = el => ['input', 'change'].forEach(t => EventTarget.prototype.dispatchEvent.call(el, new Event(t, {bubbles: true, composed: true})));
+  if (Element.prototype.matches.call(this, ':disabled') || Element.prototype.getAttribute.call(this, 'aria-disabled') === 'true') return 'disabled';
+  if (this.localName === 'option') {
+    const s = Element.prototype.closest.call(this, 'select');
+    if (s) { if (s.disabled) return 'disabled'; this.selected = true; changed(s); return 'ok'; }
+  }
+  Element.prototype.scrollIntoView.call(this, {block: 'center', inline: 'center'});
+  const fire = (C, t) => EventTarget.prototype.dispatchEvent.call(this, new C(t, {bubbles: true, cancelable: true, composed: true, button: 0}));
+  fire(PointerEvent, 'pointerdown'); fire(MouseEvent, 'mousedown'); fire(PointerEvent, 'pointerup'); fire(MouseEvent, 'mouseup');
+  if (this instanceof HTMLElement) HTMLElement.prototype.click.call(this); else fire(MouseEvent, 'click');
+  return 'ok';
+}"""
+
+_JS_SELECT = """function(t){
+  if (this.disabled) return 'disabled';
+  const o = Array.from(this.options).find(o => o.label.trim() === t.trim() || o.text.trim() === t.trim());
+  if (!o) return 'missing';
+  if (o.disabled) return 'disabled';
+  o.selected = true;
+  for (const n of ['input', 'change']) EventTarget.prototype.dispatchEvent.call(this, new Event(n, {bubbles: true, composed: true}));
+  return 'ok';
+}"""
+
+_JS_DATE = """function(v){
+  if (this.disabled || this.readOnly) return 'disabled';
+  const old = this.value;
+  this.value = v;
+  if (v !== '' && this.value !== v && this.value !== v.replace(' ', 'T')) { this.value = old; return 'bad'; }
+  for (const n of ['input', 'change']) EventTarget.prototype.dispatchEvent.call(this, new Event(n, {bubbles: true, composed: true}));
+  return 'ok';
+}"""
+
+# いま入力先がこの要素か。select が真なら中身を選ぶ（次の入力で置き換わる）
+_JS_ACTIVE = """function(select){
+  const root = Node.prototype.getRootNode.call(this);
+  const get = Object.getOwnPropertyDescriptor((root.nodeType === 9 ? Document : ShadowRoot).prototype, 'activeElement').get;
+  const active = () => get.call(root) === this && Document.prototype.hasFocus.call(this.ownerDocument);
+  if (!active()) return false;
+  if (select) {
+    if (this.select) this.select(); else getSelection().selectAllChildren(this);
+  }
+  return active();
+}"""
+
+_JS_ERASE = "function(){ Document.prototype.execCommand.call(this.ownerDocument, 'delete'); }"
+_DATE_FORMATS = "date は 2026-01-31、time は 13:45、datetime-local は 2026-01-31T13:45、month は 2026-01、week は 2026-W05"
 
 
 class BrowserError(Exception):
@@ -113,13 +200,18 @@ def _close_stale(prof: Path) -> None:
     if found := _read_port(prof):
         try:
             with _ws(*found) as ws:
-                ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
-                end = time.monotonic() + 10
-                while True:  # ブラウザが終わると接続が閉じる
-                    ws.recv(timeout=max(end - time.monotonic(), 0))
-        except (OSError, WebSocketException):  # TimeoutError は OSError
+                ws.send(json.dumps({"id": 1, "method": "SystemInfo.getProcessInfo"}))
+                while (msg := json.loads(ws.recv(timeout=5))).get("id") != 1:
+                    pass
+                proc = psutil.Process(next(p["id"] for p in msg["result"]["processInfo"] if p["type"] == "browser"))
+                ws.send(json.dumps({"id": 2, "method": "Browser.close"}))
+                try:
+                    proc.wait(EXIT_TIMEOUT)  # 終わるまでプロファイルの鍵が外れず、次を起動できない
+                except psutil.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(EXIT_TIMEOUT)
+        except (OSError, WebSocketException, psutil.Error):  # TimeoutError は OSError
             pass
-        time.sleep(0.5)  # プロファイルの鍵が外れるまで
     (prof / "DevToolsActivePort").unlink(missing_ok=True)
 
 
@@ -134,7 +226,9 @@ class _Session:
         self.timer: threading.Timer | None = None
         self._ids = itertools.count(1)
         self._ref_numbers = itertools.count(1)  # 使った番号は二度と使わない
-        self.refs: dict[tuple[str, int], int] = {}  # (session, backendDOMNodeId) -> ref
+        self.refs: dict[tuple[str, int], int] = {}  # (フレームの文書の loaderId, backendDOMNodeId) -> ref
+        self.typed: dict[tuple[str, int], str] = {}  # 同じ鍵 -> エージェントがその欄に打った文字
+        self.dialogs: list[tuple[str, str]] = []  # 操作の間に閉じたダイアログ (種類, 文)
         self.target = self.page = ""  # 今のタブの targetId と sessionId
         self.loader = ""
         self.tabs: list[str] = []
@@ -193,7 +287,7 @@ class _Session:
                 try:
                     self.ws.send(json.dumps({"id": next(self._ids), "method": "Browser.close"}))
                     if self.proc:
-                        self.proc.wait(5)
+                        self.proc.wait(EXIT_TIMEOUT)
                 except (OSError, WebSocketException, subprocess.TimeoutExpired):
                     pass
                 try:
@@ -203,7 +297,7 @@ class _Session:
             if self.proc and self.proc.poll() is None:
                 self.proc.kill()
                 try:
-                    self.proc.wait(5)
+                    self.proc.wait(EXIT_TIMEOUT)
                 except subprocess.TimeoutExpired:
                     logger.warning("browser: プロセスを終了できません pid={}", self.proc.pid)
             if self.proxy:
@@ -211,6 +305,7 @@ class _Session:
             self.proc = self.proxy = self.ws = self.timer = None
             self.target = self.page = self.loader = ""
             self.tabs, self.sessions, self.frames, self.refs = [], {}, {}, {}
+            self.typed, self.dialogs = {}, []
 
     def touch(self) -> None:
         """使うたびに呼ぶ。しばらく使わなければ閉じる。"""
@@ -245,6 +340,7 @@ class _Session:
                 if "method" in msg:
                     self._on_event(msg["method"], msg.get("params", {}), msg.get("sessionId"))
         except TimeoutError:
+            logger.warning("browser: 応答がないので閉じます {}", method)
             self.close()  # 固まったページを引きずらないように作り直す
             raise BrowserError("ブラウザが時間内に応答しないので閉じました。もう一度開いてください") from None
         except (OSError, WebSocketException):
@@ -255,6 +351,8 @@ class _Session:
         if method == "Page.javascriptDialogOpening":
             # 閉じる。ページを離れる確認だけは承諾する（断ると移れない）
             self._send("Page.handleJavaScriptDialog", session, accept=params.get("type") == "beforeunload")
+            if params.get("type") != "beforeunload":
+                self.dialogs.append((params.get("type", ""), params.get("message", "")))
         elif method == "Target.attachedToTarget" and params["targetInfo"]["type"] in ("page", "iframe"):
             child, info = params["sessionId"], params["targetInfo"]
             if info["type"] == "page":
@@ -262,6 +360,7 @@ class _Session:
             else:
                 self.frames[child] = session or ""
             self._send("Page.enable", child)
+            self._send("Emulation.setFocusEmulationEnabled", child, enabled=True)  # hasFocus() で入力先を確かめられるようにする
             self._send("Target.setAutoAttach", child, autoAttach=True, waitForDebuggerOnStart=False, flatten=True)
             self._send("Runtime.runIfWaitingForDebugger", child)
         elif method == "Target.detachedFromTarget":
@@ -343,14 +442,14 @@ class _Session:
             raise BrowserError("ページを開けませんでした（接続できません）")
         return frame
 
-    def _ref(self, session: str, backend_id: int) -> int:
-        key = (session, backend_id)
+    def _ref(self, loader: str, backend_id: int) -> int:
+        key = (loader, backend_id)
         if key not in self.refs:
             self.refs[key] = next(self._ref_numbers)
         return self.refs[key]
 
-    def _ax_trees(self):
-        """(session, AX の木) を、今のページ、その中の iframe の順に返す。"""
+    def _frames(self):
+        """(session, フレーム) を、今のページ、その中の iframe の順に返す。"""
         sessions = [self.page]
         for session in sessions:  # 途中で増える（入れ子の iframe）
             try:
@@ -363,24 +462,36 @@ class _Session:
             while stack:
                 node = stack.pop(0)
                 stack[:0] = node.get("childFrames", [])
-                try:
-                    yield session, self.call("Accessibility.getFullAXTree", session, frameId=node["frame"]["id"])["nodes"]
-                except BrowserError:
-                    if not self.running():
-                        raise
+                yield session, node["frame"]
+
+    def _tree(self, session: str, frame: dict) -> list[dict]:
+        return self.call("Accessibility.getFullAXTree", session, frameId=frame["id"])["nodes"]
+
+    def _ax_trees(self):
+        """(フレームの loaderId, AX の木) を返す。"""
+        for session, frame in self._frames():
+            try:
+                yield frame["loaderId"], self._tree(session, frame)
+            except BrowserError:
+                if not self.running():
+                    raise
 
     def read(self, find: str = "", part: int = 1) -> str:
         if not self.running():
             raise BrowserError("開いているページがありません。browser_open で開いてください")
         self._follow_tabs()
-        frame = self._check_reached()
+        for _ in range(3):  # 読む間に別のページへ移ると、前の URL と次の本文が混ざるので読み直す
+            frame = self._check_reached()
+            trees = list(self._ax_trees())
+            if self._check_reached()["loaderId"] == frame["loaderId"]:
+                break
         if frame["url"] == "about:blank":
             raise BrowserError("開いているページがありません。browser_open で開いてください")
         if frame["loaderId"] != self.loader:
             self.loader, self.refs = frame["loaderId"], {}
         title, lines = "", []
-        for n, (session, tree) in enumerate(self._ax_trees()):
-            body = snapshot.render(tree, lambda b: self._ref(session, b))
+        for n, (loader, tree) in enumerate(trees):
+            body = snapshot.render(tree, lambda b: self._ref(loader, b), lambda b: self.typed.get((loader, b)))
             if n == 0:
                 title = snapshot.title_of(tree)
             elif body:
@@ -394,6 +505,134 @@ class _Session:
         total = -(-len(text) // size) or 1
         part = min(max(part, 1), total)
         return f"{head}({part}/{total})\n{text[(part - 1) * size: part * size]}"
+
+    # ---- 操作する ----
+
+    def _js(self, session: str, frame_id: str, backend_id: int, code: str, *args, by_value: bool = True):
+        ctx = self.call("Page.createIsolatedWorld", session, frameId=frame_id, worldName="ancilla")["executionContextId"]
+        obj = self.call("DOM.resolveNode", session, backendNodeId=backend_id, executionContextId=ctx)["object"]["objectId"]
+        r = self.call("Runtime.callFunctionOn", session, objectId=obj, functionDeclaration=code,
+                      arguments=[{"value": a} for a in args], returnByValue=by_value, userGesture=True)
+        if "exceptionDetails" in r:
+            raise BrowserError("ページの操作に失敗しました")
+        return r["result"].get("value") if by_value else r["result"]
+
+    def inspect(self, op: str, *, ref: int = 0, at: tuple[str, int] | None = None, text: str = "", enter: bool = False) -> tuple[dict, tuple]:
+        """操作の相手を今のページから調べる。(判定と照合に使う事実, 操作に使う場所)。モデルやページの JS の言い分は使わない。
+        ref の代わりに at=(loaderId, backendDOMNodeId) で指せる（承認の後）。扱えない相手は BrowserError。"""
+        if not self.running():
+            raise BrowserError(STALE)
+        self._follow_tabs()
+        top = self._check_reached()
+        at = at or next((k for k, v in self.refs.items() if v == ref), None)
+        if at is None:
+            raise BrowserError(STALE)
+        loader, node = at
+        frames = {f["id"]: (s, f) for s, f in self._frames()}
+        found = [v for v in frames.values() if v[1]["loaderId"] == loader]
+        if len(found) != 1:
+            raise BrowserError(STALE)
+        session, frame = found[0]
+        try:
+            info = self._js(session, frame["id"], node, _JS_INFO)
+            shown = snapshot.element(self._tree(session, frame), node)
+        except BrowserError:
+            if not self.running():
+                raise
+            raise BrowserError(STALE) from None
+        if not info or not shown:
+            raise BrowserError(STALE)
+        role, name, raw = shown
+        kind, button = info["kind"], ""
+        if op == "type":
+            if info["secret"]:
+                raise BrowserError("パスワード・確認コード・カードの欄には入力しません")
+            if kind == "other":
+                raise BrowserError("この要素には文字を入力できません。押すなら browser_click を使ってください")
+            if kind == "select" and enter:
+                raise BrowserError("選択欄では enter を使えません")
+            if kind != "multiline" and ("\r" in text or "\n" in text):
+                raise BrowserError("この欄には改行を入力できません")
+            if enter:
+                button = self._submit_label(session, frame, node)
+        facts = {
+            "op": op, "ref": ref, "loader": loader, "node": node, "kind": kind,
+            "site": self._origin(frame, frames), "top": self._origin(top, frames),
+            "element": f'{role} "{name}"', "role": role, "raw": raw, "text": text, "enter": enter, "button": button,
+        }
+        return facts, (session, frame, node, kind)
+
+    def _origin(self, frame: dict, frames: dict) -> str:
+        """そのフレームの出どころ。about:blank や srcdoc は親をたどる。"""
+        while frame:
+            origin = frame.get("securityOrigin", "")
+            if origin.startswith(("http://", "https://")):
+                return origin
+            if not frame["url"].startswith("about:"):
+                break
+            frame = frames.get(frame.get("parentId"), (None, None))[1]
+        raise BrowserError("この要素がどのサイトのものか確かめられないので、操作できません")
+
+    def _submit_label(self, session: str, frame: dict, node: int) -> str:
+        """Enter を押したときに働く、フォームの既定の送信ボタンの表示名。無ければ空。"""
+        obj = self._js(session, frame["id"], node, _JS_SUBMIT, by_value=False).get("objectId")
+        if not obj:
+            return ""
+        backend = self.call("DOM.describeNode", session, objectId=obj)["node"]["backendNodeId"]
+        shown = snapshot.element(self._tree(session, frame), backend)
+        label = shown[2] if shown else ""
+        return label or " ".join(str(self._js(session, frame["id"], backend, _JS_LABEL)).split()) or "（名前の無いボタン）"
+
+    def act(self, facts: dict, where: tuple) -> str:
+        """inspect() が調べた要素そのものを操作する。戻り値は利用者に伝える一言（無ければ空）。"""
+        session, frame, node, kind = where
+        self.proxy.refused.clear()
+        self.proxy.failed.clear()
+        self.dialogs.clear()
+        js = lambda code, *args: self._js(session, frame["id"], node, code, *args)
+        if facts["op"] == "click":
+            if js(_JS_CLICK) == "disabled":
+                raise BrowserError("この要素は無効になっていて押せません")
+            return ""
+        text = facts["text"]
+        if kind in ("select", "date"):
+            result = js(_JS_SELECT if kind == "select" else _JS_DATE, text)
+            if result == "missing":
+                raise BrowserError("その名前の選択肢はありません")
+            if result == "disabled":
+                raise BrowserError("この欄は変えられません")
+            if result == "bad":
+                raise BrowserError(f"この形式では入力できません。{_DATE_FORMATS} の形で指定してください")
+            if kind == "date":
+                self.typed[(facts["loader"], node)] = text
+        if kind != "select":
+            self.call("DOM.focus", session, backendNodeId=node)
+        if kind in ("text", "multiline"):
+            if not js(_JS_ACTIVE, True):
+                raise BrowserError("入力欄にフォーカスを置けないので、入力しませんでした")
+            if text:
+                self.call("Input.insertText", session, text=text)
+            else:
+                js(_JS_ERASE)
+            self.typed[(facts["loader"], node)] = text
+        if not facts["enter"]:
+            return ""
+        # 打った文字でページが入力先や送信ボタンを変えることがあるので、押す直前にもう一度確かめる
+        if not js(_JS_ACTIVE, False):
+            return "入力欄からフォーカスが外れたので、Enter は押していません"
+        if self._submit_label(session, frame, node) != facts["button"]:
+            return "送信ボタンが変わったので、Enter は押していません"
+        for event in ("keyDown", "keyUp"):
+            self.call("Input.dispatchKeyEvent", session, type=event, key="Enter", code="Enter", windowsVirtualKeyCode=13,
+                      **({"text": "\r"} if event == "keyDown" else {}))
+        return ""
+
+    def take_dialogs(self) -> str:
+        """操作の間に閉じたダイアログの知らせ。無ければ空。"""
+        names = {"alert": "お知らせ（閉じました）", "confirm": "確認（キャンセルしました）", "prompt": "入力の確認（キャンセルしました）"}
+        out = "".join(f"ダイアログ {names.get(t, t)}: {' '.join(m.split())[:200]}\n" for t, m in self.dialogs[:5])
+        self.dialogs.clear()
+        return vault.scrub(out)
 
 
 SESSION = _Session()

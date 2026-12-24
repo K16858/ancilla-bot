@@ -25,6 +25,7 @@ class Pack:
     args_tools: frozenset[str] = frozenset()  # 引数を見て判定するツール（policy は effect ルールを効かせず名前のルールだけ見る）
     policy_hook: Callable[[str, dict[str, Any], bool], tuple[str, str] | None] | None = None  # (name, args, autonomous) -> (verdict, message)
     approval_detail: Callable[[str, dict[str, Any], datetime | None], str | None] | None = None  # 承認カードの説明文
+    approval_card: Callable[[str, dict[str, Any]], dict | None] | None = None  # 承認待ちに _card として保存する、判定した内容
     api_get: Callable[[list[str], dict[str, str]], tuple[int, Any] | None] | None = None  # /api/v1 の GET。None = 自分の経路ではない
     stream_open: Callable[[str], Callable[[], list[str]]] | None = None  # SSE: 開始位置の文字列 -> 「新着の SSE チャンクを返す関数」。不正な位置は ValueError
     connections: Callable[[], dict[str, list[dict]]] | None = None  # /api/v1/connections に足す {種別: 一覧}
@@ -64,6 +65,13 @@ def policy_verdict(name: str, args: dict[str, Any], autonomous: bool) -> tuple[s
     for p in load_packs():
         if p.policy_hook and name in p.args_tools:
             return p.policy_hook(name, args, autonomous)
+    return None
+
+
+def approval_card(name: str, args: dict[str, Any]) -> dict | None:
+    for p in load_packs():
+        if p.approval_card and name in p.args_tools:
+            return p.approval_card(name, args)
     return None
 
 

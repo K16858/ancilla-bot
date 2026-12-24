@@ -7,7 +7,8 @@ from typing import Any
 
 from ancilla_bot.packs import Pack
 
-TOOLS = frozenset({"browser_open", "browser_read"})
+ACT_TOOLS = frozenset({"browser_click", "browser_type"})  # 相手を見て判定する（guard.py）
+TOOLS = frozenset({"browser_open", "browser_read"}) | ACT_TOOLS
 
 
 def _register_tools() -> None:
@@ -30,4 +31,25 @@ def _start_services(runtime: Any, stop: threading.Event) -> list[threading.Threa
     return [t]
 
 
-PACK = Pack(name="browser", register_tools=_register_tools, tool_available=_tool_available, start_services=_start_services)
+def _policy_hook(name: str, args: dict[str, Any], autonomous: bool) -> tuple[str, str]:
+    from ancilla_bot.browser import guard
+
+    return guard.policy_hook(name, args, autonomous)
+
+
+def _approval_card(name: str, args: dict[str, Any]) -> dict | None:
+    from ancilla_bot.browser import guard
+
+    return guard.approval_card(name, args)
+
+
+def _approval_detail(name: str, args: dict[str, Any], created=None) -> str | None:
+    from ancilla_bot.browser import guard
+
+    return guard.approval_detail(name, args, created)
+
+
+PACK = Pack(
+    name="browser", register_tools=_register_tools, tool_available=_tool_available, start_services=_start_services,
+    args_tools=ACT_TOOLS, policy_hook=_policy_hook, approval_card=_approval_card, approval_detail=_approval_detail,
+)
