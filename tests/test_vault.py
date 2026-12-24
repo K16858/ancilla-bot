@@ -155,3 +155,13 @@ def test_canary_never_leaks(api, monkeypatch, tmp_path):
     blob = "\n".join(texts)
     assert canary_env not in blob and canary_hdr not in blob
     assert "use mcp-one-api_key -> mcp:one run=r9" in "\n".join(_audit())
+
+
+def test_names_for_a_destination_and_collapsed_scrub(monkeypatch):
+    monkeypatch.setattr(vault, "_seen", set())
+    vault.put("web", "two  words\there", "", ["https://Example.com/"])
+    vault.put("mcp", "v-12345", "", ["mcp:x"])
+    assert vault.names_for("https://example.com") == ["web"] and vault.names_for("https://example.com:8443") == []
+    assert vault.has_web_items() and all(i["used_at"] is None for i in vault.list_items())
+    assert vault.resolve("web", "https://example.com") == "two  words\there"
+    assert vault.scrub("a two  words\there b two words here") == "a *** b ***"

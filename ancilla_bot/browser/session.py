@@ -8,6 +8,7 @@ from __future__ import annotations
 import atexit
 import itertools
 import json
+import logging
 import os
 import shutil
 import socket
@@ -25,6 +26,7 @@ from websockets.sync.client import connect
 from ancilla_bot import settings, vault
 from ancilla_bot.browser import snapshot
 from ancilla_bot.browser.proxy import Proxy, norm_host
+from ancilla_bot.core.run_context import current_run_id
 
 PAGE_CHARS = 8000
 IDLE_SEC = 600.0
@@ -48,6 +50,7 @@ _FLAGS = (
     "--headless=new", "--remote-debugging-port=0", "--window-size=1280,900", "--mute-audio",
     "--proxy-bypass-list=<-loopback>",  # これが無いと localhost はプロキシを通らない
     "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic",
+    "--enable-automation",  # Chrome 自身のパスワード保存の仕組みを動かさない（保管庫の外に残さない）
     "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-component-update",
     "--disable-sync", "--disable-default-apps", "--disable-extensions", "--disable-breakpad", "--no-pings",
     "--disable-features=MediaRouter,OptimizationHints,Translate", "--password-store=basic", "--use-mock-keychain",
@@ -73,7 +76,8 @@ _JS_INFO = """function(){
   else if (%s.includes(type)) kind = 'date';
   else if (['text', 'search', 'email', 'url', 'tel', 'number', 'password'].includes(type)) kind = 'text';
   else if (tag !== 'input' && this.isContentEditable) kind = 'multiline';
-  return {kind, secret};
+  const fill = type === 'password' && !ac.some(a => a.startsWith('cc-') || a === 'new-password' || a === 'one-time-code');
+  return {kind, secret, fill};
 }""" % list(_DATE_TYPES)
 
 _JS_SUBMIT = """function(){
@@ -122,6 +126,18 @@ _JS_DATE = """function(v){
   const old = this.value;
   this.value = v;
   if (v !== '' && this.value !== v && this.value !== v.replace(' ', 'T')) { this.value = old; return 'bad'; }
+  for (const n of ['input', 'change']) EventTarget.prototype.dispatchEvent.call(this, new Event(n, {bubbles: true, composed: true}));
+  return 'ok';
+}"""
+
+# 保管庫の値をこの要素に入れる。フォーカスは使わない（奪った別の欄や別の出どころに入らないように）。
+# 同じ呼び出しの中で、出どころと欄の種類を確かめてから入れる。返すのは状態の語だけ
+_JS_FILL = """function(value, site){
+  if (self.origin !== site || this.ownerDocument !== document || !this.isConnected) return 'changed';
+  const ac = (Element.prototype.getAttribute.call(this, 'autocomplete') || '').toLowerCase().split(/\\s+/);
+  if (this.localName !== 'input' || this.type !== 'password' || ac.some(a => a.startsWith('cc-') || a === 'new-password' || a === 'one-time-code')) return 'changed';
+  if (Element.prototype.matches.call(this, ':disabled') || this.readOnly) return 'disabled';
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(this, value);
   for (const n of ['input', 'change']) EventTarget.prototype.dispatchEvent.call(this, new Event(n, {bubbles: true, composed: true}));
   return 'ok';
 }"""
@@ -177,11 +193,14 @@ def _launch_error(exe: str, stderr: str) -> BrowserError:
 
 
 def _ws(port: str, path: str):
+    # websockets は DEBUG で送受信の中身を書く。この接続には保管庫の値が流れるので、WARNING より下は出さない
+    quiet = logging.getLogger("ancilla.browser.cdp")
+    quiet.setLevel(logging.WARNING)
     sock = socket.create_connection(("127.0.0.1", int(port)), timeout=5)  # sock を渡すと環境のプロキシを使わない
     sock.settimeout(None)  # 残すと、この秒数なにも届かないだけで接続が切れる
     try:
         return connect(f"ws://127.0.0.1:{port}{path}", sock=sock, open_timeout=5, close_timeout=2,
-                       max_size=None, max_queue=None, ping_interval=None).__enter__()  # 閉じるのは close()
+                       max_size=None, max_queue=None, ping_interval=None, logger=quiet).__enter__()  # 閉じるのは close()
     except BaseException:
         sock.close()
         raise
@@ -193,6 +212,11 @@ def _read_port(prof: Path) -> list[str]:
     except OSError:
         return []
     return lines if len(lines) == 2 else []
+
+
+def _drop_sessions(prof: Path) -> None:
+    """Chrome の復元用の記録を消す。欄の中身が平文で残ることがある（ページがパスワードの欄を見える形に変えたとき）。"""
+    shutil.rmtree(prof / "Default" / "Sessions", ignore_errors=True)
 
 
 def _close_stale(prof: Path) -> None:
@@ -213,6 +237,7 @@ def _close_stale(prof: Path) -> None:
         except (OSError, WebSocketException, psutil.Error):  # TimeoutError は OSError
             pass
     (prof / "DevToolsActivePort").unlink(missing_ok=True)
+    _drop_sessions(prof)
 
 
 class _Session:
@@ -300,6 +325,8 @@ class _Session:
                     self.proc.wait(EXIT_TIMEOUT)
                 except subprocess.TimeoutExpired:
                     logger.warning("browser: プロセスを終了できません pid={}", self.proc.pid)
+            if self.proc:
+                _drop_sessions(profile_dir())
             if self.proxy:
                 self.proxy.close()
             self.proc = self.proxy = self.ws = self.timer = None
@@ -499,7 +526,8 @@ class _Session:
             lines += body
         if find:
             lines = [x.strip() for x in lines if find.lower() in x.lower()]
-        head = vault.scrub(f"URL: {snapshot.show_url(frame.get('unreachableUrl') or frame['url'] + frame.get('urlFragment', ''))}\nタイトル: {title[:200]}\n")
+        url = vault.scrub(frame.get("unreachableUrl") or frame["url"] + frame.get("urlFragment", ""))  # 切る前に伏せる
+        head = vault.scrub(f"URL: {snapshot.show_url(url)}\nタイトル: {title[:200]}\n")
         text = vault.scrub("\n".join(lines) or ("（一致する行はありません）" if find else "（読める内容がありません）"))  # 分ける前に伏せる
         size = PAGE_CHARS - len(head) - 20
         total = -(-len(text) // size) or 1
@@ -544,9 +572,11 @@ class _Session:
             raise BrowserError(STALE)
         role, name, raw = shown
         kind, button = info["kind"], ""
+        if op == "secret" and not info["fill"]:
+            raise BrowserError("保管庫の値を入れられるのはパスワードの欄だけです（新しいパスワード・確認コード・カードの欄には入れません）")
         if op == "type":
             if info["secret"]:
-                raise BrowserError("パスワード・確認コード・カードの欄には入力しません")
+                raise BrowserError("パスワード・確認コード・カードの欄には入力しません（パスワードは browser_fill_secret で保管庫から入れます。確認コードは利用者が自分で入れます）")
             if kind == "other":
                 raise BrowserError("この要素には文字を入力できません。押すなら browser_click を使ってください")
             if kind == "select" and enter:
@@ -590,6 +620,9 @@ class _Session:
         self.proxy.failed.clear()
         self.dialogs.clear()
         js = lambda code, *args: self._js(session, frame["id"], node, code, *args)
+        if facts["op"] == "secret":
+            self._fill(facts, js)
+            return ""
         if facts["op"] == "click":
             if js(_JS_CLICK) == "disabled":
                 raise BrowserError("この要素は無効になっていて押せません")
@@ -620,17 +653,39 @@ class _Session:
         # 打った文字でページが入力先や送信ボタンを変えることがあるので、押す直前にもう一度確かめる
         if not js(_JS_ACTIVE, False):
             return "入力欄からフォーカスが外れたので、Enter は押していません"
-        if self._submit_label(session, frame, node) != facts["button"]:
+        if vault.scrub(self._submit_label(session, frame, node)) != facts["button"]:
             return "送信ボタンが変わったので、Enter は押していません"
         for event in ("keyDown", "keyUp"):
             self.call("Input.dispatchKeyEvent", session, type=event, key="Enter", code="Enter", windowsVirtualKeyCode=13,
                       **({"text": "\r"} if event == "keyDown" else {}))
         return ""
 
+    def _fill(self, facts: dict, js) -> None:
+        """保管庫の値は、ここで取り出して欄に渡すだけ。戻り値・例外・ログに出さない。"""
+        item = facts["item"]
+        try:
+            value = vault.resolve(item, facts["site"], run_id=current_run_id.get() or None)
+        except vault.VaultError as e:
+            raise BrowserError(str(e)) from None
+        if value is None:
+            raise BrowserError(f"保管庫の「{item}」はこのサイトに使えないので、入れていません")
+        if not vault.scrubbable(value):
+            raise BrowserError(f"保管庫の「{item}」の値は、伏せ字にできない形（短すぎる・改行がある）なので入れません")
+        try:
+            status = js(_JS_FILL, value, facts["site"])
+        except Exception:  # CDP の文は使わない（値を含むかもしれない）
+            raise BrowserError("入れられたか分かりません。browser_read で確かめてください") from None
+        finally:
+            del value
+        if status == "disabled":
+            raise BrowserError("この欄は変えられないので、入れていません")
+        if status != "ok":
+            raise BrowserError("欄かページが変わったので、入れていません。browser_open で開き直してください")
+
     def take_dialogs(self) -> str:
         """操作の間に閉じたダイアログの知らせ。無ければ空。"""
         names = {"alert": "お知らせ（閉じました）", "confirm": "確認（キャンセルしました）", "prompt": "入力の確認（キャンセルしました）"}
-        out = "".join(f"ダイアログ {names.get(t, t)}: {' '.join(m.split())[:200]}\n" for t, m in self.dialogs[:5])
+        out = "".join(f"ダイアログ {names.get(t, t)}: {vault.scrub(' '.join(m.split()))[:200]}\n" for t, m in self.dialogs[:5])
         self.dialogs.clear()
         return vault.scrub(out)
 

@@ -1,8 +1,9 @@
-"""browser_click / browser_type の判定と承認カード。
+"""browser_click / browser_type / browser_fill_secret の判定と承認カード。
 
 同じサイトは 1 回の承認で、その会話（その仕事）の間だけ続けられる。買い物・支払い・金融・SNS らしいサイトと
 慎重モードは毎回カード。お金とアカウントの確定ボタンは、どのモードでも承認があっても押さない。
 判定に使う事実は、今のページから Core が読む（session.inspect）。
+保管庫の値を入れる許可は、押す・打つ許可とは別で、項目とサイトの組ごと。値はここでは扱わない（名前だけ）。
 """
 
 from __future__ import annotations
@@ -21,10 +22,10 @@ from ancilla_bot.core.run_context import approved_card, run_task_id, run_thread
 from ancilla_bot.runtime import policy
 from ancilla_bot.runtime.rules import active_permit, create_permit, match_rule
 
-OPS = {"browser_click": "click", "browser_type": "type"}
+OPS = {"browser_click": "click", "browser_type": "type", "browser_fill_secret": "secret"}
 PERMIT_HOURS = 2
 # 承認カードと、操作の直前の今のページとで、すべて同じでなければ操作しない
-FACTS = ("op", "ref", "loader", "node", "kind", "site", "top", "element", "role", "raw", "text", "enter", "button")
+FACTS = ("op", "ref", "loader", "node", "kind", "site", "top", "element", "role", "raw", "text", "enter", "button", "item")
 
 # hook が調べた相手。ツールか approval_card が 1 回だけ取り出す（SESSION は仕事と会話で共有なので置かない）
 judged: ContextVar[dict | None] = ContextVar("browser_judged", default=None)
@@ -132,13 +133,39 @@ def _call(args: dict[str, Any]) -> tuple[Any, Any, Any]:
 
 
 def _same_call(name: str, args: dict[str, Any], t: dict) -> bool:
-    return t.get("name") == name and (t.get("ref"), t.get("text"), t.get("enter")) == _call(args)
+    if t.get("name") != name:
+        return False
+    if t.get("op") == "secret":  # モデルが item を省いたときは、判定で決めた項目
+        return t.get("ref") == args.get("ref") and args.get("item") in (None, "", t.get("item"))
+    return (t.get("ref"), t.get("text"), t.get("enter")) == _call(args)
+
+
+def _target(t: dict) -> str:
+    """許可の対象。値を入れる許可と、押す・打つ許可は混ぜない。"""
+    return f"browser-secret:{t['item']}@{t['site']}" if t.get("op") == "secret" else f"browser:{t['site']}"
+
+
+def _pick_item(site: str, item: str | None) -> str:
+    """このサイトに入れる保管庫の項目。ほかのサイトの項目の名前は出さない。"""
+    names = vault.names_for(site)
+    if item and item in names:
+        return item
+    if not item and len(names) == 1:
+        return names[0]
+    if not names:
+        raise BrowserError(f"このサイトに使える保管庫の項目がありません。利用者に `ancilla vault set <名前> --for {site}` か、WebUI の接続ページの「保管庫」で追加してもらってください")
+    raise BrowserError(f"item に、このサイトの項目名を指定してください: {', '.join(names)}")
 
 
 def _inspect(op: str, **kwargs) -> tuple[dict, tuple]:
-    """SESSION.lock を持って呼ぶ。"""
+    """SESSION.lock を持って呼ぶ。ページから来る文は、ここで保管庫の値を伏せる（カードは保存される）。
+    押さないボタンかは、伏せる前の名前で見て fenced に入れる。"""
     try:
-        return SESSION.inspect(op, **kwargs)
+        facts, where = SESSION.inspect(op, **kwargs)
+        facts["fenced"] = _fenced_target(facts)
+        for k in ("element", "raw", "button"):
+            facts[k] = vault.scrub(facts[k])
+        return facts, where
     except BrowserError:
         raise
     except Exception as e:  # 読めなければ操作しない
@@ -164,15 +191,20 @@ def policy_hook(name: str, args: dict[str, Any], autonomous: bool) -> tuple[str,
     ref, text, enter = _call(args)
     if not isinstance(ref, int) or isinstance(ref, bool) or not isinstance(text, str) or not isinstance(enter, bool):
         return policy.DENY, "Error: ref は整数、text は文字列、enter は true か false で指定してください。"
+    item = args.get("item")
+    if item is not None and not isinstance(item, str):
+        return policy.DENY, "Error: item は文字列で指定してください。"
     with SESSION.lock:
         try:
             facts, _ = _inspect(op, ref=ref, text=text, enter=enter)
+            if op == "secret":
+                facts["item"] = _pick_item(facts["site"], item)
         except BrowserError as e:
             return policy.DENY, f"Error: {e}"
         finally:
             if SESSION.running():
                 SESSION.touch()
-    if _fenced_target(facts):
+    if facts.pop("fenced"):
         return policy.DENY, _FENCE_MESSAGE
     if autonomous and run_task_id.get() is None:
         return policy.DENY, "Error: 自律の実行では、仕事（job）のときだけブラウザを操作できます。"
@@ -183,7 +215,7 @@ def policy_hook(name: str, args: dict[str, Any], autonomous: bool) -> tuple[str,
     allowed = bool(
         scope and rule != "ask" and policy.approval_mode() != "careful"
         and not sensitive(facts["site"]) and not sensitive(facts["top"])
-        and active_permit(f"browser:{facts['site']}", scope)
+        and active_permit(_target(facts), scope)
     )
     judged.set({**facts, "name": name, "scope": scope, "allowed": allowed})
     if allowed:
@@ -212,9 +244,15 @@ def approval_detail(name: str, args: dict[str, Any], created: datetime | None = 
         if card["enter"]:
             button = f"送信ボタン: {json.dumps(card['button'], ensure_ascii=False)}" if card["button"] else "送信ボタンは見つかりません"
             lines.append(f"Enter を押します（{button}）")
+    secret = card["op"] == "secret"
+    if secret:
+        lines.append(f"保管庫の項目: {card['item']}（値は表示しません）")
+        if card["site"].startswith("http://"):
+            lines.append("http のサイトなので、送るときに暗号化されません")
     if card["keep"]:
         who = "この仕事" if card["scope"].startswith("task:") else "この会話"
-        lines.append(f"承認すると、{who}の間、このサイトの操作を続けます（最長{PERMIT_HOURS}時間）")
+        does = "この項目を入れます" if secret else "操作を続けます"
+        lines.append(f"承認すると、{who}の間、このサイト{'に' if secret else 'の'}{does}（最長{PERMIT_HOURS}時間）")
     else:
         lines.append("このサイトは毎回確認します。10分以上たつと画面が閉じるので、もう一度確認することがあります")
     return vault.scrub("\n".join(lines)) + "\n"
@@ -231,8 +269,8 @@ def take_target(name: str, args: dict[str, Any]) -> dict:
     if card is None or not _same_call(name, args, card):
         raise BrowserError("承認されていない操作です")
     # 先に許可を作る。画面が変わっていてここで止まっても、仕事はやり直せる
-    if card.get("keep") and _keep(name, card) and not active_permit(f"browser:{card['site']}", card["scope"]):
-        create_permit(f"browser:{card['site']}", card["scope"], PERMIT_HOURS)
+    if card.get("keep") and _keep(name, card) and not active_permit(_target(card), card["scope"]):
+        create_permit(_target(card), card["scope"], PERMIT_HOURS)
     return card
 
 
@@ -241,8 +279,10 @@ def locate(want: dict) -> tuple[dict, tuple]:
     by = {"ref": want["ref"], "at": (want["loader"], want["node"])}
     try:
         facts, where = _inspect(want["op"], text=want["text"], enter=want["enter"], **by)
+        if want["op"] == "secret":  # 項目がまだ、今のサイトに使えるか
+            facts["item"] = _pick_item(facts["site"], want.get("item"))
     except BrowserError as e:
         raise BrowserError(f"{e}（操作していません。browser_open で開き直してください）") from None
-    if any(facts[k] != want[k] for k in FACTS) or _scope() != want["scope"]:
+    if facts["fenced"] or any(facts.get(k) != want.get(k) for k in FACTS) or _scope() != want["scope"]:
         raise BrowserError("確認した後で画面の内容が変わったので、操作していません。browser_open で開き直してください")
     return facts, where

@@ -1,4 +1,4 @@
-"""browser_open / browser_read / browser_click / browser_type: 専用のヘッドレスブラウザでページを開いて読み、操作する。"""
+"""browser_open / browser_read / browser_click / browser_type / browser_fill_secret: 専用のヘッドレスブラウザでページを開いて読み、操作する。"""
 
 from __future__ import annotations
 
@@ -64,7 +64,8 @@ def _operate(name: str, args: dict) -> str:
             except BrowserError as e:
                 return f"Error: {e}\n{SESSION.take_dialogs()}".rstrip()
             what = f"{facts['op']} {facts['site']} {facts['element']}" + (" + Enter" if facts["enter"] and not note else "")
-            append_audit_log("browser", vault.scrub(what))
+            secret = facts["op"] == "secret"
+            append_audit_log("browser", vault.scrub(what + (f" ({facts['item']})" if secret else "")))
             show_page = facts["op"] == "click" or facts["enter"]
             body = ""
             try:
@@ -74,6 +75,8 @@ def _operate(name: str, args: dict) -> str:
             except BrowserError as e:
                 body = f"（操作は行いましたが、その後のページは読めませんでした: {e}）"
             dialogs = SESSION.take_dialogs()
+            if secret:  # 値を入れた直後は、ページの文を返さない
+                return "入れました（値は表示しません）。"
             done = "押しました。" if facts["op"] == "click" else "入力しました。"
             head = f"{done}{note + '。' if note else ''}\n{dialogs}"
             return (head + body).rstrip()
@@ -89,6 +92,20 @@ def browser_type(ref: int | None = None, text: str = "", enter: bool = False, **
     return _operate("browser_type", {"ref": ref, "text": text, "enter": enter})
 
 
+def browser_fill_secret(ref: int | None = None, item: str | None = None, **_: object) -> str:
+    return _operate("browser_fill_secret", {"ref": ref, "item": item})
+
+
+register(ToolSpec(
+    "browser_fill_secret",
+    "Put a value the user stored in the vault into the password field with [ref=N] on the page open in the headless browser. "
+    "You never see the value. Works only on the site the vault item is bound to, and needs the user's approval "
+    "(once per site in a conversation or job). Press the login button afterwards with browser_click.",
+    _schema({"ref": {"type": "integer", "description": "N of [ref=N] of the password field"},
+             "item": {"type": "string", "description": "vault item name; omit when the site has only one"}},
+            required=["ref"]),
+    "external_write", "browser", browser_fill_secret))
+
 register(ToolSpec(
     "browser_click",
     "Click the element with [ref=N] on the page open in the headless browser and return the new page. "
@@ -101,7 +118,7 @@ register(ToolSpec(
     "browser_type",
     "Type text into the field with [ref=N] on the page open in the headless browser (replaces its content; for a drop-down, "
     "picks the option with that label). enter=true also presses Enter and returns the new page. "
-    "Needs approval like browser_click. Passwords, one-time codes and card fields are refused.",
+    "Needs approval like browser_click. Passwords (use browser_fill_secret), one-time codes and card fields are refused.",
     _schema({"ref": {"type": "integer", "description": "N of [ref=N] from the page text"},
              "text": {"type": "string"}, "enter": {"type": "boolean", "description": "press Enter after typing, default false"}},
             required=["ref", "text"]),

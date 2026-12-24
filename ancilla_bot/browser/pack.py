@@ -7,7 +7,7 @@ from typing import Any
 
 from ancilla_bot.packs import Pack
 
-ACT_TOOLS = frozenset({"browser_click", "browser_type"})  # 相手を見て判定する（guard.py）
+ACT_TOOLS = frozenset({"browser_click", "browser_type", "browser_fill_secret"})  # 相手を見て判定する（guard.py）
 TOOLS = frozenset({"browser_open", "browser_read"}) | ACT_TOOLS
 
 
@@ -20,7 +20,16 @@ def _tool_available(name: str) -> bool | None:
         return None
     from ancilla_bot.browser.session import find_browser
 
-    return find_browser() is not None
+    if find_browser() is None:
+        return False
+    if name == "browser_fill_secret":  # 入れられる項目が無ければ見せない
+        from ancilla_bot import vault
+
+        try:
+            return vault.has_web_items()
+        except Exception:  # 保管庫が読めないときは見せない（ほかのツールは使える）
+            return False
+    return True
 
 
 def _start_services(runtime: Any, stop: threading.Event) -> list[threading.Thread]:

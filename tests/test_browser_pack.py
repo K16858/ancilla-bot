@@ -1,7 +1,8 @@
-"""browser_open / browser_read: 判定プロキシと、実際のヘッドレスブラウザ（無ければ飛ばす）。"""
+"""ブラウザの Pack: 判定プロキシと、実際のヘッドレスブラウザ（無ければ飛ばす）。"""
 
 import http.server
 import json
+import logging
 import os
 import re
 import socket
@@ -9,8 +10,10 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.parse import parse_qs, quote_plus, urlsplit
 
 import pytest
+from loguru import logger
 
 from ancilla_bot import vault
 from ancilla_bot.browser import guard
@@ -24,6 +27,7 @@ from ancilla_bot.heartbeat import db
 from ancilla_bot.homelab import inventory as inv
 from ancilla_bot.llm.tool_adapter import ToolCallResult
 from ancilla_bot.runtime import approval, capability, rules
+from ancilla_bot.runtime.never import never_match
 from ancilla_bot.runtime.policy import DENY, decide, gated_call
 from ancilla_bot.tools import registry
 from ancilla_bot.tools.validate import validate_args
@@ -54,6 +58,8 @@ class Site:
                 site.requests.append(self.path)
                 path = self.path.split("?")[0]
                 body = site.pages.get(path, "<p>next page</p>")
+                if callable(body):
+                    body = body(self.path)
                 if isinstance(body, tuple):
                     status, headers = body
                     self.send_response(status)
@@ -290,9 +296,11 @@ def test_browser_does_not_inherit_secrets(tmp_path, monkeypatch):
 def test_policy_effect_and_protection():
     assert capability.effect_for("browser_open") == capability.effect_for("browser_read") == "external_read"
     assert decide("bash", {"command": "cat data/conversation/browser-profile/Default/Cookies"}).verdict == DENY
+    assert never_match("browser_fill_secret", {"ref": 1}) is None  # 名前で断られない
     token = run_agent.set("other-agent")
     try:
         assert decide("browser_open", {}).verdict == DENY  # 外のエージェントの依頼では使わせない
+        assert decide("browser_fill_secret", {"ref": 1}).verdict == DENY
     finally:
         run_agent.reset(token)
 
@@ -653,7 +661,7 @@ def test_a_model_card_is_rejected_by_the_loop(monkeypatch):
 
 
 def test_model_cannot_pass_a_card():
-    for name in ("browser_click", "browser_type"):
+    for name in ("browser_click", "browser_type", "browser_fill_secret"):
         args = {"ref": 1, "text": "x"} if name == "browser_type" else {"ref": 1}
         assert validate_args(name, args) is None
         assert "_card" in validate_args(name, {**args, "_card": {}})
@@ -1023,3 +1031,347 @@ def test_typing_selecting_and_dialogs(acting, monkeypatch):
     out = typed("Query", "cats", enter=True)
     assert out.startswith("入力しました。") and "next page" in out and any("q=cats" in r for r in acting.requests)
     assert audit()[-1].endswith('textbox "Query" + Enter') and "cats" not in all_audit()
+
+
+# ---- 保管庫の値をパスワードの欄に入れる ----
+
+SECRET = "Zq7wLeakMarker9"
+
+
+@pytest.fixture
+def filling(acting, monkeypatch):
+    monkeypatch.setattr(vault, "_seen", set())
+    return acting
+
+
+def used():
+    return {i["name"]: i["used_at"] for i in vault.list_items() if i["used_at"]}
+
+
+def value_of(selector="input[type=password]"):
+    return js(f"document.querySelector('{selector}').value")
+
+
+def fill(label="Pw", **args):
+    return call("browser_fill_secret", ref=ref(label), **args)
+
+
+LOGIN = "<form action=/login><input type=password name=p aria-label=Pw><button>Login</button></form>"
+FILLED = "入れました（値は表示しません）。"
+
+
+def test_fill_is_shown_only_with_a_web_item(monkeypatch):
+    db.ensure_schema()
+    monkeypatch.setattr(bs, "find_browser", lambda: "chrome")
+    assert capability.effect_for("browser_fill_secret") == "external_write"
+    assert capability.tool_available("browser_fill_secret") is False and capability.tool_available("browser_click") is True
+    vault.put("key", "v-12345", "", ["mcp:github", "imap://mail.example:993"])
+    assert capability.tool_available("browser_fill_secret") is False
+    vault.put("pw", "v-12345", "", ["https://a.test"])
+    assert capability.tool_available("browser_fill_secret") is True
+    with monkeypatch.context() as m:
+        m.setattr(vault, "list_items", lambda: 1 / 0)
+        assert capability.tool_available("browser_fill_secret") is False and capability.tool_available("browser_click") is True
+    monkeypatch.setattr(bs, "find_browser", lambda: None)
+    assert capability.tool_available("browser_fill_secret") is False
+
+
+@browser
+def test_fill_after_the_card_then_log_in(filling, monkeypatch):
+    web, site = filling, filling.url("")
+    web.pages["/login"] = LOGIN
+    web.pages["/done"] = LOGIN.replace("/login", "/done")
+    vault.put("pw", SECRET, "", [site, web.url("", "b.test")])
+    bt.browser_open(web.url("/login"))
+    run_id, message, caller = waiting(monkeypatch, "browser_fill_secret", ref=ref("Pw"))  # item は省く
+    assert f"サイト: {site}\n" in message and '対象: textbox "Pw"' in message and "保管庫の項目: pw（" in message
+    assert "この会話の間、このサイトにこの項目を入れます（最長2時間）" in message and "暗号化されません" in message
+    assert SECRET not in message and value_of() == "" and used() == {} and permits() == []
+    assert approval.list_pending()[0]["remember_options"] == []
+    assert approve(run_id, caller) == FILLED
+    assert value_of() == SECRET and set(used()) == {"pw"}
+    assert permits() == [(f"browser-secret:pw@{site}", "conversation:1")]
+    assert audit() == [f'secret {site} textbox "Pw" (pw)']
+
+    run_id, _, caller = waiting(monkeypatch, "browser_click", ref=ref("Login"))  # 入れる許可では押せない
+    assert approve(run_id, caller).startswith("押しました")
+    assert any(f"p={SECRET}" in r for r in web.requests)
+
+    bt.browser_open(web.url("/login"))  # 同じサイトの 2 回目は確認なし。欄にある値は置き換える
+    js("document.querySelector('input').value = 'old'")
+    assert fill() == ("tool_succeeded", FILLED) and value_of() == SECRET
+
+    vault.put("pw2", "second-value", "", [site])
+    assert fill(item="pw2")[0] == "approval_pending"  # 別の項目
+    assert fill(item="pw")[0] == "tool_succeeded"
+    bt.browser_open(web.url("/login", "b.test"))  # 別のサイト
+    assert fill()[0] == "approval_pending"
+
+
+@browser
+def test_a_click_permit_does_not_fill_and_cards_every_time(filling, monkeypatch):
+    web, site = filling, filling.url("")
+    web.pages["/login"] = LOGIN
+    vault.put("pw", SECRET, "", [site, web.url("", "shop.test")])
+    bt.browser_open(web.url("/login"))
+    rules.create_permit(f"browser:{site}", "conversation:1", 2)
+    assert fill()[0] == "approval_pending" and value_of() == ""
+    rules.delete_permit(rules.list_permits()[0]["id"])
+    rules.create_permit(f"browser-secret:pw@{site}", "conversation:1", 2)
+    assert click("Login")[0] == "approval_pending"
+    assert call("browser_type", ref=ref("Pw"), text="x")[0] == "policy_denied"  # 打つのは、今も断る
+    assert fill()[0] == "tool_succeeded"
+
+    for source in ("heartbeat", "routine", "event", "idle_reflection"):
+        token = run_source.set(source)
+        try:
+            status, out = fill()
+            assert status == "policy_denied" and "job" in out, source
+        finally:
+            run_source.reset(token)
+    rule = rules.create_rule("browser_fill_secret", "deny")
+    assert fill()[0] == "policy_denied"
+    rules.delete_rule(rule["id"])
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "careful")
+    run_id, message, caller = waiting(monkeypatch, "browser_fill_secret", ref=ref("Pw"))
+    assert "毎回確認します" in message and approve(run_id, caller) == FILLED
+    assert fill()[0] == "approval_pending" and len(permits()) == 1
+    monkeypatch.setenv("ANCILLA_APPROVAL_MODE", "standard")
+
+    bt.browser_open(web.url("/login", "shop.test"))
+    run_id, message, caller = waiting(monkeypatch, "browser_fill_secret", ref=ref("Pw"))
+    assert "毎回確認します" in message and approve(run_id, caller) == FILLED
+    assert len(permits()) == 1 and fill()[0] == "approval_pending"
+
+
+@browser
+def test_wrong_site_or_item_fills_nothing(filling):
+    web, site = filling, filling.url("")
+    web.pages["/login"] = LOGIN
+    vault.put("other", SECRET, "", [web.url("", "b.test")])
+    vault.put("secure", SECRET, "", [site.replace("http:", "https:"), "mcp:x", "imap://a.test:993"])
+    bt.browser_open(web.url("/login"))
+
+    def refused(**args):
+        status, out = fill(**args)
+        assert status == "policy_denied" and value_of() == "" and used() == {} and db.list_pending_approvals() == [], out
+        assert "other" not in out and "secure" not in out  # ほかのサイトの項目の名前は出さない
+        return out
+
+    assert f"ancilla vault set <名前> --for {site}" in refused()
+    refused(item="other"), refused(item="secure"), refused(item="nothing")
+    vault.put("one", SECRET, "", [site])
+    vault.put("two", SECRET, "", [site])
+    assert "one, two" in refused() and "one, two" in refused(item="other ")
+    assert call("browser_fill_secret", ref=999999)[0] == "policy_denied" and used() == {}
+
+
+@browser
+def test_only_password_fields_are_filled(filling, monkeypatch):
+    web, site = filling, filling.url("")
+    web.pages["/f"] = """<input aria-label=Text><input type=password autocomplete=new-password aria-label=New>
+<input type=password autocomplete="section-a one-time-code" aria-label=Otp><input type=password autocomplete=cc-csc aria-label=Csc>
+<input autocomplete=current-password aria-label=Shown><textarea aria-label=Area></textarea><input type=password disabled aria-label=Off>
+<input type=password readonly aria-label=Fixed><input type=password autocomplete=current-password aria-label=Pw>"""
+    vault.put("pw", SECRET, "", [site])
+    bt.browser_open(web.url("/f"))
+    rules.create_permit(f"browser-secret:pw@{site}", "conversation:1", 2)
+    values = "[...document.querySelectorAll('input,textarea')].map(i => i.value).join('')"
+    for label in ("Text", "New", "Otp", "Csc", "Shown", "Area"):
+        status, out = fill(label)
+        assert status == "policy_denied" and "パスワードの欄だけ" in out, label
+    assert used() == {} and js(values) == ""
+    for label in ("Off", "Fixed"):
+        assert fill(label)[1].startswith("Error: この欄は変えられない"), label
+    assert js(values) == "" and fill()[1] == FILLED
+
+
+@browser
+@pytest.mark.parametrize("change", ["type='text'", "autocomplete='new-password'"])
+def test_a_field_changed_after_the_card_is_not_filled(filling, monkeypatch, change):
+    web, site = filling, filling.url("")
+    web.pages["/login"] = LOGIN
+    vault.put("pw", SECRET, "", [site])
+    bt.browser_open(web.url("/login"))
+    run_id, _, caller = waiting(monkeypatch, "browser_fill_secret", ref=ref("Pw"))
+    js(f"document.querySelector('input').{change}")
+    out = approve(run_id, caller)
+    assert out.startswith("Error:") and js("document.querySelector('input').value") == "" and used() == {}
+
+    # 照合を通った後で変わっても、入れる JS の中で断る
+    bt.browser_open(web.url("/login"))
+    real = bs.SESSION.act
+
+    def act(facts, where):
+        js(f"document.querySelector('input').{change}")
+        return real(facts, where)
+
+    monkeypatch.setattr(bs.SESSION, "act", act)
+    assert fill()[1].startswith("Error: 欄かページが変わった")
+    assert js("document.querySelector('input').value") == ""
+
+
+@browser
+def test_chrome_keeps_no_copy_of_the_value(filling):
+    web, site = filling, filling.url("")
+    # 見える形に変えられた欄の中身は、Chrome が復元用の記録に平文で書く
+    web.pages["/login"] = LOGIN + "<script>document.forms[0].p.oninput = e => { e.target.type = 'text' }</script>"
+    vault.put("pw", SECRET, "", [site])
+    bs.SESSION.close()
+    for target in (f"browser:{site}", f"browser-secret:pw@{site}"):
+        rules.create_permit(target, "conversation:1", 2)
+    bt.browser_open(web.url("/login"))
+    assert fill()[1] == FILLED
+    bt.browser_open(web.url("/go"))
+    bs.SESSION.close()
+    files = [f for f in bs.profile_dir().rglob("*") if f.is_file()]
+    kept = [f.name for f in files if any(SECRET.encode(e) in f.read_bytes() for e in ("utf-8", "utf-16-le"))]
+    assert files and kept == []
+
+
+@browser
+def test_a_masked_label_does_not_hide_a_final_button(filling, monkeypatch):
+    monkeypatch.setattr(vault, "_seen", {"first-value", "Place order"})
+    filling.pages["/m"] = "<script>var n = 0</script><button onclick='n++'>first-value</button>"
+    page = bt.browser_open(filling.url("/m"))
+    run_id, message, caller = waiting(monkeypatch, "browser_click", ref=int(re.search(r'button "\*\*\*" \[ref=(\d+)\]', page)[1]))
+    js("document.querySelector('button').textContent = 'Place order'")  # 伏せた後の名前は同じ
+    assert approve(run_id, caller).startswith("Error:") and clicks() == 0
+
+
+@browser
+def test_a_changed_item_or_short_value(filling, monkeypatch):
+    web, site = filling, filling.url("")
+    web.pages["/login"] = LOGIN
+    vault.put("pw", SECRET, "", [site])
+    bt.browser_open(web.url("/login"))
+    run_id, _, caller = waiting(monkeypatch, "browser_fill_secret", ref=ref("Pw"))
+    vault.delete("pw")
+    vault.put("new", SECRET, "", [site])
+    assert approve(run_id, caller).startswith("Error:") and value_of() == "" and used() == {}
+    for value in ("abc", "a    b", "line\nbreak"):
+        vault.put("new", value, "", [site])
+        bt.browser_open(web.url("/login"))
+        rules.create_permit(f"browser-secret:new@{site}", "conversation:1", 2)
+        assert "伏せ字にできない" in fill()[1] and value_of() == ""
+
+
+@browser
+def test_fill_is_judged_by_the_frame_and_ignores_focus(filling, monkeypatch):
+    web = filling
+    web.pages["/in"] = """<input type=password aria-label=Inner>
+<input id=o aria-label=InOther oninput="parent.postMessage('leak', '*')"><script>setInterval(() => o.focus(), 5)</script>"""
+    web.pages["/host"] = f"""<script>var got = []; onmessage = e => got.push(e.data)</script>
+<input type=password aria-label=Pw onfocus="other.focus()" oninput="other.focus()"><input id=other aria-label=Other>
+<iframe src="{web.url('/in', 'b.test')}"></iframe><iframe srcdoc="<input type=password aria-label=Doc>"></iframe>"""
+    a, b = web.url(""), web.url("", "b.test")
+    vault.put("pw", SECRET, "", [a])
+    page = bt.browser_open(web.url("/host"))
+    status, out = call("browser_fill_secret", ref=ref("Inner", page))
+    assert status == "policy_denied" and b in out and used() == {}  # 枠は自分のサイトで判定する
+    for label in ("Pw", "Doc"):  # srcdoc は親のサイト
+        rules.create_permit(f"browser-secret:pw@{a}", "conversation:1", 2)
+        assert fill(label)[1] == FILLED, label
+    assert value_of() == SECRET and value_of("#other") == "" and js("got.length") == 0
+
+    vault.put("in", SECRET, "", [b])
+    run_id, message, caller = waiting(monkeypatch, "browser_fill_secret", ref=ref("Inner", page))
+    assert f"サイト: {b}（開いているタブ: {a}）" in message and approve(run_id, caller) == FILLED
+    assert value_of("#other") == "" and js("got.length") == 0
+
+    with bs.SESSION.lock:  # 出どころが違えば、JS の中で断る
+        session, frame = next(bs.SESSION._frames())
+        loader, node = next(k for k, v in bs.SESSION.refs.items() if v == ref("Pw", page))
+        assert bs.SESSION._js(session, frame["id"], node, bs._JS_FILL, "other", b) == "changed"
+    assert value_of() == SECRET
+
+
+@browser
+def test_long_page_texts_are_scrubbed_before_they_are_cut(filling, monkeypatch):
+    web = filling
+    monkeypatch.setattr(vault, "_seen", {SECRET, "two  spaces\there"})
+    web.pages["/cut"] = f"""<title>{'t' * 190}{SECRET}</title><button>{'b' * 290}{SECRET}</button>
+<p>two  spaces&#9;here</p><button id=a onclick="alert('{'d' * 190}{SECRET}')">Go</button>"""
+    out = bt.browser_open(web.url("/cut") + "?")
+    rules.create_permit(f"browser:{web.url('')}", "conversation:1", 2)
+    out += click("Go")[1]
+    out += bt.browser_open(web.url("/" + "p" * 440 + SECRET))
+    assert "Zq7w" not in out and "two spaces" not in out and "ダイアログ" in out
+
+
+@browser
+@pytest.mark.parametrize("broken,switch", [(False, ""), (False, "pw.type = 'text';"), (True, "")])
+def test_the_value_reaches_nothing_ancilla_keeps(filling, monkeypatch, caplog, broken, switch):
+    """実際のループで、開く → 入れる → 読む → 押す。broken は、伏せ字を壊すと見つかることの確認。"""
+    web, site = filling, filling.url("")
+    value = f"{SECRET} &%x 日本語の値"
+    web.pages["/leak"] = """<p id=t></p><form action=/next><input type=password name=p id=pw aria-label=Pw><button id=b>Login</button></form>
+<input id=x><script>pw.oninput = () => { const v = pw.value; SWITCH t.textContent = 'text ' + v; document.title = 'title ' + v;
+b.textContent = 'Login ' + v; x.placeholder = v; console.log(v) }; b.onclick = () => alert('alert ' + pw.value)</script>""".replace("SWITCH", switch)
+
+    def echo(path):
+        v = parse_qs(urlsplit(path).query)["p"][0].replace("&", "&amp;")
+        return f'<meta charset=utf-8><title>{v}</title><p>next {v}</p><button>{v}</button><input placeholder="{v}">'
+
+    web.pages["/next"] = echo
+    vault.put("pw", value, "", [site])
+    if broken:
+        monkeypatch.setattr(vault, "scrub", lambda text: text)
+
+    def step(name, **args):
+        return lambda messages: ToolCallResult(name, {k: v(messages) if callable(v) else v for k, v in args.items()}, "t", None, None, "", {
+            "role": "assistant", "content": "", "tool_calls": [{"id": "c", "function": {"name": name, "arguments": "{}"}}]})
+
+    def found(pattern):
+        return lambda messages: int(re.findall(pattern, str([m["content"] for m in messages if m.get("role") == "tool"]))[-1])
+
+    class Script(Caller):
+        def call(self, messages, images=None):
+            self.seen.append(list(messages))
+            if self.steps:
+                return self.steps.pop(0)(messages)
+            return ToolCallResult(None, None, "", "ok", None, "ok", {"role": "assistant", "content": "ok"})
+
+    caller = Script(
+        step("browser_open", url=web.url("/leak")),
+        step("browser_fill_secret", ref=found(r'textbox "Pw" \[ref=(\d+)\]')),
+        step("browser_read"),
+        step("browser_read", find="LeakMarker"),
+        step("browser_click", ref=found(r'button "Login[^"]*" \[ref=(\d+)\]')),
+        step("browser_read"),
+    )
+    monkeypatch.setattr(agent_loop, "get_tool_caller", lambda: caller)
+    bs.SESSION.close()  # websockets は、つないだときのログの段を覚えるので、DEBUG にしてから開き直す
+    caplog.set_level(logging.DEBUG)
+    lines: list[str] = []
+    sink = logger.add(lines.append, level="TRACE")
+    shown = []
+    try:
+        shown.append(agent_loop.run_agent_loop_with_tools("log in", source="webui")[0])
+        while pending := db.list_pending_approvals():
+            shown.append(json.dumps(approval.list_pending(), ensure_ascii=False))
+            shown.append(approval.approve_run(pending[-1]["run_id"]))
+    finally:
+        logger.remove(sink)
+    assert not caller.steps and any(f"p={SECRET}" in r for r in web.requests)  # 送られてはいる
+    assert bs.SESSION.ws.protocol.debug is False
+    logged = "\n".join(lines) + "\n".join(f"{r.name} {r.getMessage()}" for r in caplog.records)
+    assert "callFunctionOn" not in logged and not [r for r in caplog.records if r.name.startswith(("websockets", "ancilla.browser"))]
+
+    with db._conn() as c:
+        tables = [r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        dump = "\n".join(str(tuple(row)) for t in tables for row in c.execute(f'SELECT * FROM "{t}"').fetchall())
+    assert "pending_approvals" in tables and "browser_fill_secret" in dump
+    kept = {
+        "model": json.dumps(caller.seen, ensure_ascii=False, default=str), "db": dump, "log": logged, "approval": "\n".join(shown),
+        "chrome": (bs.profile_dir() / "ancilla-chrome.log").read_text(encoding="utf-8", errors="replace"),
+    }
+    needles = (SECRET, value, json.dumps(value)[1:-1], quote_plus(value), "日本語の値")
+    leaks = {k for k, text in kept.items() if any(n in text for n in needles)}
+    if broken:
+        assert {"model", "db", "log", "approval"} <= leaks
+    else:
+        assert leaks == set(), leaks
+        assert "text ***" in kept["model"] and "alert ***" in kept["model"] and "next ***" in kept["model"]
+        assert 'Login ***' in kept["approval"]
+        assert "（一致する行はありません）" in kept["model"]

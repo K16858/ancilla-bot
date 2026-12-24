@@ -11,7 +11,7 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 
 4つ目は homeassistant（`ancilla_bot/homeassistant/pack.py`。`ha_states` / `ha_call_service` と、WebSocket の `state_changed` をイベント `homeassistant.state_changed` にする `start_services`。`HA_URL` と `HA_TOKEN` が空なら隠れる）。
 
-ブラウザは browser（`ancilla_bot/browser/pack.py`。専用のヘッドレス Chromium でページを開いて読む `browser_open` / `browser_read` と、押す・打つ `browser_click` / `browser_type`。Chrome / Chromium / Edge が見つからなければ隠れる）。
+ブラウザは browser（`ancilla_bot/browser/pack.py`。専用のヘッドレス Chromium でページを開いて読む `browser_open` / `browser_read` と、押す・打つ `browser_click` / `browser_type`、保管庫の値をパスワードの欄に入れる `browser_fill_secret`（使う先が http(s) の項目があるときだけ）。Chrome / Chromium / Edge が見つからなければ隠れる）。
 
 `browser_click` / `browser_type` は Pack の `policy_hook`（`browser/guard.py`）が、今のページの相手を見て判定する。
 
@@ -19,7 +19,7 @@ HomeLab のような「ひとまとまりの機能」を、汎用層（API・CLI
 - 買い物・支払い・金融・SNS らしいサイト（ホスト名で判断。`ANCILLA_BROWSER_ASK_SITES` で足せる）と、慎重モードでは毎回承認を求める。`effect:external_write` の ask ルールも毎回、deny は拒否。allow は効かない。
 - 仕事（job）以外の自律の実行では使えない。
 - 購入・注文・支払い・送金の確定と、パスワードの変更・アカウントの削除などのボタンは、どのモードでも承認があっても押さない。名前の照合による見落とし止めで、**保証ではない**（アイコン・画像・変わった言い回しのボタン、フォームを使わず Enter をページの JS が受ける欄は通る）。
-- パスワード・確認コード・カードの欄には入力しない。
+- `browser_type` は、パスワード・確認コード・カードの欄には入力しない。パスワードの欄には `browser_fill_secret` が保管庫の値を入れる（AI は値を見ない。項目とサイトの組ごとに別の承認。[vault.md](vault.md)）。
 - 承認した後でページが変わっていれば操作せず、開き直すように返す。
 - クリックは座標ではなく要素そのものに送るので、本物の操作かを調べる（`isTrusted`）サイトは反応しないことがある。
 

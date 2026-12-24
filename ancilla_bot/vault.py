@@ -133,6 +133,22 @@ def delete(name: str) -> bool:
     return ok
 
 
+def names_for(destination: str) -> list[str]:
+    """destination に使える項目の名前。値は読まず、記録も残さない（使うときは resolve）。"""
+    dest = _norm(destination)
+    return [i["name"] for i in list_items() if dest in i["destinations"]]
+
+
+def has_web_items() -> bool:
+    """使う先が http(s) の項目があるか。"""
+    return any(d.startswith(("http://", "https://")) for i in list_items() for d in i["destinations"])
+
+
+def scrubbable(value: str) -> bool:
+    """scrub が伏せ字にできる値か。改行は、欄に入れるとブラウザが落とすので一致しなくなる。"""
+    return len(" ".join(value.split())) >= _MIN_SCRUB_LEN and "\n" not in value and "\r" not in value
+
+
 def resolve(name: str, destination: str, *, run_id: str | None = None) -> str | None:
     """許された送り先にだけ値を返す。それ以外は None。使った（断った）記録は必ず残す。"""
     dest = _norm(destination)
@@ -158,7 +174,9 @@ def scrub(text: str) -> str:
     """このプロセスで取り出した値が text にあれば *** にする。"""
     # ponytail: 完全に同じ文字列だけ。エンコードし直された値（base64、URL エンコード）は消せない
     with _seen_lock:
-        values = sorted((v for v in _seen if len(v) >= _MIN_SCRUB_LEN), key=len, reverse=True)
+        # ページの文は空白をまとめて読むので、まとめた形も伏せる
+        forms = {f for v in _seen for f in (v, " ".join(v.split())) if len(f) >= _MIN_SCRUB_LEN}
+    values = sorted(forms, key=len, reverse=True)
     for v in values:
         text = text.replace(v, "***")
     return text

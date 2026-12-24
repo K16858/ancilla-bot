@@ -5,6 +5,10 @@ from __future__ import annotations
 from typing import Callable
 from urllib.parse import urlsplit
 
+from ancilla_bot import vault
+
+# 保管庫の値は、長さで切る前に伏せる（切った後では一致せず、前半が残る）
+
 _ACT = frozenset({
     "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch", "tab", "menuitem",
     "menuitemcheckbox", "menuitemradio", "option", "slider", "spinbutton", "listbox", "treeitem", "DisclosureTriangle",
@@ -32,7 +36,7 @@ def _field_text(node: dict, nodes: dict, mine: str | None) -> str:
     """欄の中身は出さない。エージェント自身が打った文字がそのまま残っているときだけ見せる。"""
     if value := _text(node, "value"):
         if mine and value == " ".join(mine.split()):
-            return f' = "{value[:200]}"'
+            return f' = "{vault.scrub(value)[:200]}"'
         return " （入力あり）"
     if _text(node, "role") in _FIELDS:
         return ""  # 空の入力欄の子は、プレースホルダの文字のことがある
@@ -46,17 +50,17 @@ def _field_text(node: dict, nodes: dict, mine: str | None) -> str:
 
 
 def title_of(tree: list[dict]) -> str:
-    return _text(tree[0], "name") if tree else ""
+    return vault.scrub(_text(tree[0], "name")) if tree else ""
 
 
 def _namer(tree: list[dict]) -> Callable[[dict], str]:
     """画面に出す名前を作る関数。"""
     # 欄の値は、ラベルなどの名前に取り込まれることがあるので、名前からも消す
     # ponytail: 4 文字未満は、ふつうの言葉を壊すので消さない
-    typed = sorted((v for n in tree if _is_field(n) and len(v := _text(n, "value")) >= 4), key=len, reverse=True)
+    typed = sorted((v for n in tree if _is_field(n) and len(v := vault.scrub(_text(n, "value"))) >= 4), key=len, reverse=True)
 
     def name_of(node: dict) -> str:
-        name = _text(node, "name")
+        name = vault.scrub(_text(node, "name"))  # 欄の値で置き換える前に（先だと値の一部が残る）
         for v in typed:
             name = name.replace(v, "（入力値）")
         return name[:300]
@@ -94,7 +98,7 @@ def render(tree: list[dict], ref_of: Callable[[int], int], mine: Callable[[int],
         if not ignored and role not in _SKIP:
             if role == "StaticText":
                 if not named and _text(node, "name"):
-                    out.append("  " * depth + _text(node, "name"))
+                    out.append("  " * depth + vault.scrub(_text(node, "name")))
                 return
             name = name_of(node)
             show = bool(name) or role in _ACT
@@ -103,7 +107,7 @@ def render(tree: list[dict], ref_of: Callable[[int], int], mine: Callable[[int],
                 if role in _ACT and "backendDOMNodeId" in node:
                     line += f" [ref={ref_of(node['backendDOMNodeId'])}]"
                 if role in _SHOW_VALUE and (value := _text(node, "value")):
-                    line += f" = {value[:200]}"
+                    line += f" = {vault.scrub(value)[:200]}"
                 props = _props(node)
                 line += "".join(f" {k}" for k in ("checked", "disabled", "expanded", "selected", "focused")
                                 if props.get(k) not in (None, False, "false"))
