@@ -458,6 +458,12 @@ def run_read_external(run_id: str | None) -> bool:
     return bool(row and row[0])
 
 
+def _task_from_outside(row: dict[str, Any]) -> bool:
+    """仕事の行に外の人が書いた文が入りうるか（ほかのエージェントやメールの依頼、外のものを読んだ Run の途中経過）。"""
+    owner = str(row["owner"])
+    return owner == "mail" or owner.startswith("agent:") or task_read_external(row["id"])
+
+
 def task_read_external(task_id: int) -> bool:
     """job に紐付いた Run のどれかが外のものを読んだか（前の Run の記録を渡す先の Run に印を引き継ぐ）。"""
     ensure_schema()
@@ -2160,6 +2166,11 @@ def _manage_state(
                 if not rows:
                     return f"Table '{table}': no rows."
                 out = [_row_to_dict(c, r) for r in rows]
+                if table == "user_tasks" and any(_task_from_outside(r) for r in out):
+                    from ancilla_bot.core.run_context import current_run_id, mark_read_external
+
+                    mark_read_external()
+                    mark_run_read_external(current_run_id.get())
                 full = json.dumps(out, ensure_ascii=False, indent=0)
                 if len(full) <= 4000:
                     return full

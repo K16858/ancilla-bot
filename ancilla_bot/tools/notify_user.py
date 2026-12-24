@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from typing import Literal
 
-from ancilla_bot.core.run_context import run_source
-from ancilla_bot.heartbeat.db import try_record_notification_send, user_commitment_exists
+from ancilla_bot.core.run_context import current_run_id, mark_read_external, run_source
+from ancilla_bot.heartbeat.db import mark_run_read_external, try_record_notification_send, user_commitment_exists
 from ancilla_bot.notifications import append_notification, append_report, store
 
 _INTENTS = frozenset({"inform", "suggest", "remind", "request_action", "warning"})
@@ -82,6 +82,8 @@ def notification_digest(**kwargs: object) -> str:
     rows = store.take_digest(50)
     if not rows:
         return "まとめに回した通知はありません。"
+    mark_read_external()  # 仕事の結果やメールの件名など、外の人が書いた文が入る
+    mark_run_read_external(current_run_id.get())
     lines = []
     for r in rows:
         head = r["title"] or r["source"]

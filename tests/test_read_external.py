@@ -148,6 +148,53 @@ def test_job_starts_marked_when_previous_run_read_external(monkeypatch):
     assert marks == [True]
 
 
+def _job(owner="user"):
+    return db.create_user_task("job", "MARKER", "2026-12-20 11:00:00", owner=owner)
+
+
+def _job_that_read_the_web():
+    db.create_agent_run("web", source="job", user_input="x")
+    db.mark_run_read_external("web")
+    db.link_run_to_task("web", _job())
+
+
+@pytest.mark.parametrize(
+    "make,marked",
+    [
+        (lambda: _job("agent:other"), 1),
+        (lambda: _job("mail"), 1),
+        (_job_that_read_the_web, 1),
+        (_job, 0),
+        (lambda: db.create_user_task("todo", "MARKER", "2026-12-20 11:00:00"), 0),
+    ],
+)
+def test_reading_the_task_list_marks_run_only_for_outside_text(monkeypatch, make, marked):
+    """仕事の一覧には、ほかのエージェントやメールの差出人の文、Web を読んだ Run の途中経過が入る。"""
+    from ancilla_bot.tools.defs.memory_state import manage_state
+
+    make()
+    seen = []
+    _tools(monkeypatch, demo_loc=lambda **kw: seen.append(out := manage_state("user_tasks", "select", {})) or out)
+    _use(monkeypatch, FakeCaller(_act("demo_loc"), _answer("ok")))
+    run_agent_loop_with_tools("hi", source="user")
+    assert "MARKER" in seen[0]
+    assert [r["read_external"] for r in _runs() if r["id"] != "web"] == [marked]
+
+
+def test_reading_the_digest_marks_run(monkeypatch):
+    from ancilla_bot.notifications import store
+    from ancilla_bot.tools.notify_user import notification_digest
+
+    rows = []
+    monkeypatch.setattr(store, "take_digest", lambda n: rows)
+    _tools(monkeypatch, demo_loc=lambda **kw: notification_digest())
+    for expected in (0, 1):
+        _use(monkeypatch, FakeCaller(_act("demo_loc"), _answer("ok")))
+        run_agent_loop_with_tools("hi", source="routine")
+        assert sorted(r["read_external"] for r in _runs())[-1] == expected
+        rows.append({"title": "", "source": "job", "created_at": "2026-12-20T11:00:00", "message": "m", "reason": ""})
+
+
 @pytest.mark.parametrize(
     "mode,marked,expected",
     [
