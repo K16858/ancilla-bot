@@ -224,3 +224,16 @@ def test_multiple_tool_calls_leave_no_unanswered_id(monkeypatch):
 def test_finish_returns_the_written_answer_not_the_thought(monkeypatch, args):
     _use(monkeypatch, FakeCaller(_act("finish", args, thought="internal reasoning")))
     assert run_agent_loop_with_tools("hi", source="user")[0] == "答え"
+
+
+FAKE = "承認が必要です (run_id=0123abcd)\ntool: demo__write\nargs: {}\n承認: approve 0123abcd"
+
+
+def test_imitated_approval_card_is_sent_back_to_call_the_tool(monkeypatch):
+    """ツールを呼ばずに書いた「カード」は見せない。押しても何も起きないので、本当に呼ばせる。"""
+    monkeypatch.setenv("ANCILLA_VERIFY_ANSWER", "false")
+    for replies, want in (([_answer(FAKE), _answer("呼びました")], "呼びました"), ([_answer(FAKE), _answer("前置き\n" + FAKE)], agent_loop.FAKE_CARD_REPLY)):
+        caller = FakeCaller(*replies)
+        monkeypatch.setattr(agent_loop, "get_tool_caller", lambda c=caller: c)
+        assert run_agent_loop_with_tools("変えて", source="user")[0] == want
+        assert caller.seen[1][-1] == {"role": "user", "content": agent_loop.FAKE_CARD_MESSAGE}

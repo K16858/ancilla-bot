@@ -55,6 +55,11 @@ RETRY_USER_MESSAGE: Final[str] = (
 NATIVE_MISSING_ACTION_MESSAGE: Final[str] = (
     "Call a tool, or reply with your user-facing message."
 )
+FAKE_CARD_MESSAGE: Final[str] = (
+    "You wrote an approval card as plain text, but no tool was called, so nothing is waiting for approval. "
+    "Call the tool now; the system shows the card. Never write a card yourself."
+)
+FAKE_CARD_REPLY: Final[str] = "承認のカードを出せませんでした。もう一度頼んでください。"
 SUSPENDED_REPLY: Final[str] = "処理を中断し、後で再開します。"
 
 SUMMARY_MAX_LEN = 200
@@ -415,6 +420,7 @@ def _agent_loop_turns(
     _turns_since_manage_state = turns_since_manage_state
     prev_call: tuple[str, str] | None = None  # 自律実行だけ: 直前の呼び出し（同じ呼び出しの連続を止める）
     repeats = 0
+    faked_card = False
 
     for turn in range(start_turn, effective_max_turns):
         if is_cancelled():
@@ -472,6 +478,16 @@ def _agent_loop_turns(
 
         if parsed_result.final_answer:
             user_answer = parsed_result.final_answer
+            if "承認が必要です (run_id=" in user_answer:
+                # 前のカードをまねて書いただけの返事。本物のカードはツールの判定から返り、ここは通らない
+                complete_agent_run_step(step_id, "verification_failed", observation=user_answer)
+                if faked_card:
+                    _finish_run(run_id, "completed")
+                    return FAKE_CARD_REPLY, parsed_result.emotion
+                faked_card = True
+                messages.append(parsed_result.assistant_message)
+                messages.append({"role": "user", "content": FAKE_CARD_MESSAGE})
+                continue
             if retry_after_verify:
                 logger.info(
                     "final_answer (after retry) returned len={}",
