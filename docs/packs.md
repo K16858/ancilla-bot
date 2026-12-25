@@ -22,6 +22,7 @@
 | `mail/pack.py` | `mail_*` `agent_mail_*` | メールの設定と保管庫のパスワード |
 | `browser/pack.py` | `browser_*` | Chrome / Chromium / Edge がある |
 | `board_pack.py` | `board_read` `board_post` | agent ロールのトークンがある |
+| `settings_pack.py` | `settings_show` `settings_change` | いつでも |
 
 ## フック
 

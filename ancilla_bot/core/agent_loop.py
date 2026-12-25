@@ -543,8 +543,8 @@ def _agent_loop_turns(
                     )
                     continue
                 prev_call = call_key
-            # メールやボードに送る本文と、ブラウザに打つ文字（パスワードのこともある）は記録しない
-            unlogged = "body" if parsed_result.action == "agent_mail_send" else "text" if parsed_result.action in ("browser_type", "board_post") else None
+            # メールやボードに送る本文、ブラウザに打つ文字（パスワードのこともある）、設定の値（秘密を渡してくることがある）は記録しない
+            unlogged = "body" if parsed_result.action == "agent_mail_send" else "text" if parsed_result.action in ("browser_type", "board_post") else "values" if parsed_result.action == "settings_change" else None
             shown = {k: v for k, v in args.items() if k != unlogged}
             logger.info("tool_call action={} args={}", parsed_result.action, shown)
             append_audit_log(parsed_result.action, str(shown))

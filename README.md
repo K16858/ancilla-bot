@@ -62,6 +62,7 @@ The guides are in Japanese.
 
 | I want to... | Guide |
 |---|---|
+| change settings by talking to Ancilla | [settings](docs/settings.md) |
 | connect notes, a calendar, Home Assistant or MCP servers | [connect](docs/connect.md) |
 | let Ancilla read mail, write drafts, or have its own address | [mail](docs/mail.md) |
 | get a morning brief or run jobs on a schedule | [routines](docs/routines.md) |

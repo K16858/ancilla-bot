@@ -105,7 +105,7 @@ SETTINGS: tuple[Setting, ...] = (
     _s("ANCILLA_CONVERSATION_DIR", str, "data/conversation", "paths", "会話履歴の保存先", "locked"),
     _s("ANCILLA_NOTIFICATIONS_DIR", str, "data/notifications", "paths", "能動通知キューの保存先", "locked"),
     _s("ANCILLA_NOTIFY_DEDUP_MINUTES", int, 60, "agent", "同じ通知をこの分数以内に繰り返さない（0 で無効）", "live"),
-    _s("ANCILLA_QUIET_HOURS", str, "", "agent", "静かな時間（例 23:00-07:00。日をまたげる）。急ぎ・タイマー・リマインダー以外はまとめに回す。空で無効", "live"),
+    _s("ANCILLA_QUIET_HOURS", str, "", "agent", "静かな時間（例 23:00-07:00。日をまたげる）。急ぎ・タイマー・リマインダー以外の通知はまとめに回す。空で無効", "live"),
     _s("ANCILLA_PROMPTS_DIR", str, "data/prompts", "paths", "主記憶（システムプロンプト）の Markdown ディレクトリ", "locked"),
     _s("ANCILLA_SKILLS_DIR", str, "skills", "paths", "同梱スキルを置くディレクトリ", "locked"),
     _s("ANCILLA_PERSONAS_DIR", str, "personas", "paths", "ペルソナを置くディレクトリ", "locked"),

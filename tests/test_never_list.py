@@ -23,8 +23,18 @@ _BASH_DENIED = [
     "echo x > homelab.yaml",
     "cat active_persona.txt",
     "ls personas/",
+    "ancilla setup set ANCILLA_APPROVAL_MODE=auto",
+    "ancilla.exe api token create x --role operate",
+    "uv run ancilla vault set mail-imap",
+    "python -m ancilla_bot.cli setup keys",
+    "python -m ancilla_bot.cli.main -v api code",
+    "ancilla --log-file x.log setup",
+    "ancilla approve 1a2b3c",
+    "ancilla mail owner someone@example.com",
+    '"C:/x/ancilla.exe" setup',
 ]
-_BASH_OK = ["ls -la", "cat .envrc", "ls .environment", "source .venv/bin/activate", "echo foo.env"]
+_BASH_OK = ["ls -la", "cat .envrc", "ls .environment", "source .venv/bin/activate", "echo foo.env",
+            "ancilla status", "ancilla logs core", "ancilla mail status", "ls ancilla_bot/api", "cat docs/vault.md"]
 
 _TOOLS = [
     ("bank__transfer_funds", "external_write", True),

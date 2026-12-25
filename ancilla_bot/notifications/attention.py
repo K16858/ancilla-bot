@@ -20,16 +20,24 @@ USER_SCHEDULED = frozenset({"timer", "reminder"})
 _warned_quiet: set[str] = set()
 
 
+def parse_quiet_hours(raw: str) -> tuple[int, int] | None:
+    """「23:00-07:00」を、0時からの分の組にする。読めなければ None。"""
+    m = re.fullmatch(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", raw.strip())
+    if m:
+        a, b = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+        if a != b and max(a, b) < 24 * 60 and int(m[2]) < 60 and int(m[4]) < 60:
+            return a, b
+    return None
+
+
 def _in_quiet_hours(now: datetime) -> bool:
     raw = str(settings.get("ANCILLA_QUIET_HOURS") or "").strip()
     if not raw:
         return False
-    m = re.fullmatch(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", raw)
-    if m:
-        a, b = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
-        if a != b and max(a, b) < 24 * 60 and int(m[2]) < 60 and int(m[4]) < 60:
-            cur = now.hour * 60 + now.minute
-            return a <= cur < b if a < b else (cur >= a or cur < b)
+    if span := parse_quiet_hours(raw):
+        a, b = span
+        cur = now.hour * 60 + now.minute
+        return a <= cur < b if a < b else (cur >= a or cur < b)
     if raw not in _warned_quiet:
         _warned_quiet.add(raw)
         logger.warning("ANCILLA_QUIET_HOURS={!r} は HH:MM-HH:MM として読めないので、静かな時間は無いものとして扱う", raw)
