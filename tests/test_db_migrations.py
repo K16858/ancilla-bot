@@ -1,4 +1,5 @@
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
@@ -20,6 +21,35 @@ def _tables() -> set[str]:
 
 def test_fresh_db_is_baseline():
     db.ensure_schema()
+    assert _version() == LATEST
+
+
+def test_first_start_race_does_not_roll_the_version_back(monkeypatch):
+    """版が無いと読んだ直後に、別のスレッドが最後まで適用しても、版を 1 に戻さない（戻すと以後ずっと失敗する）。"""
+    with monkeypatch.context() as m:
+        m.setattr(migrations, "MIGRATIONS", [])
+        db.ensure_schema()
+    with db._conn() as c:
+        c.execute("PRAGMA user_version = 0")
+        path = c.execute("PRAGMA database_list").fetchone()[2]
+
+    class Raced(sqlite3.Connection):
+        done = False
+
+        def execute(self, sql, *args):
+            got = super().execute(sql, *args)
+            if sql == "PRAGMA user_version" and not self.done:
+                self.done = True
+                row = got.fetchone()
+                db.ensure_schema()  # 先を越される
+                return SimpleNamespace(fetchone=lambda: row)
+            return got
+
+    conn = sqlite3.connect(path, factory=Raced)
+    try:
+        assert migrations.apply(conn) == LATEST
+    finally:
+        conn.close()
     assert _version() == LATEST
 
 

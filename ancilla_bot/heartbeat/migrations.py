@@ -363,7 +363,10 @@ def apply(conn: sqlite3.Connection) -> int:
             "新しい版の Ancilla で作られた DB のため、ダウングレードには対応していません。"
         )
     if current == 0:  # 新規 DB、またはこの仕組みより前の既存 DB。データには触れず印だけ付ける
-        conn.execute(f"PRAGMA user_version = {BASELINE}")
+        conn.commit()
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("PRAGMA user_version").fetchone()[0] == 0:  # 待つ間に先に適用されていたら、版を巻き戻さない
+            conn.execute(f"PRAGMA user_version = {BASELINE}")
         conn.commit()
         current = BASELINE
     for version in range(current + 1, latest + 1):
@@ -372,6 +375,7 @@ def apply(conn: sqlite3.Connection) -> int:
         try:
             if conn.execute("PRAGMA user_version").fetchone()[0] >= version:  # 先に適用された
                 conn.rollback()
+                current = version
                 continue
             MIGRATIONS[version - BASELINE - 1](conn)
             conn.execute(f"PRAGMA user_version = {version}")
