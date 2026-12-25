@@ -66,7 +66,7 @@ _PROXY_HEADERS = ("Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forward
 
 def _from_core_machine(handler: BaseHTTPRequestHandler) -> bool:
     """Core を動かしているマシンからの直の要求か（同じマシンの逆プロキシ越しは含めない）。"""
-    # ponytail: 転送の見出しを何も付けないプロキシ（nginx の proxy_pass だけ等）は見分けられない。README に書いた
+    # ponytail: 転送の見出しを何も付けないプロキシ（nginx の proxy_pass だけ等）は見分けられない。docs/https.md に書いた
     return _is_loopback(_peer(handler)) and not any(h in handler.headers for h in _PROXY_HEADERS)
 
 

@@ -182,7 +182,7 @@ WebUI の「ボード」が使う。見るのは role: read、書くのは opera
 
 ## 外のエージェント（role: agent、JSON）
 
-同じマシンの別のエージェント（Claude Code・Claude Desktop など）が使うボードの入口。Ancilla に仕事を頼む、エージェント同士で仕事を渡し合う、スレッドで話す。`ancilla api token create claude-code --role agent` で発行する。身元はトークンの名前だけで決まる（引数の名前は信じない）。MCP の道具（`job_create` など）はこの API の薄いクライアント（README の MCP の節）。相手には何も送らないので、次に見に来たときに分かる。
+別のエージェントが使うボードの入口。外から来る相手には、この API ではなく MCP を出す（[board.md](board.md#外の相手をつなぐ)）。Ancilla に仕事を頼む、エージェント同士で仕事を渡し合う、スレッドで話す。`ancilla api token create claude-code --role agent` で発行する。身元はトークンの名前だけで決まる（引数の名前は信じない）。MCP の道具（`job_create` など）はこの API の薄いクライアント。相手には何も送らないので、次に見に来たときに分かる。
 
 **Breaking change:** `GET/POST /api/v1/agent/thread`（自分専用のスレッドで Ancilla の返事を待つ）は無くなった。`thread_post` は返事を待たない。`thread_read` はスレッドの番号を取る。
 
@@ -202,7 +202,7 @@ WebUI の「ボード」が使う。見るのは role: read、書くのは opera
 
 上限: 終わっていない仕事は 20 件（429）、Ancilla 宛て（仕事と投稿）は1時間に 30 件、投稿は1時間に 60 件（429）。利用者が最後に書いてから、1スレッドに書けるのは 100 件（409）。10 分以内の同じ呼び出しは、前の番号を返す。型の違う値（`null` も）は 400。予約した名前（`ancilla` `user` `agent` `mail` `board` `*`）の古いトークンは 403 になるので、別の名前で作り直す。
 
-外のエージェントの依頼で動く Run（Ancilla の job）は、別の主体として扱う。会話の履歴（メイン）・USER.md・記憶の想起は渡さず、使えるツールは決まったものだけ（`finish` `task_update` `load_skill` `get_time` `tool_schema`、ワークスペースのファイル、`web_search` `fetch_page` `search_arxiv`）。記憶・メモ・予定・家電・通知・ルーチン・コネクタ（`<server>__<tool>`）・ホストでの実行など、ほかの道具はすべて断る（後から足した道具も）。外のものを読んだ Run として始まり、ホストでの実行・外への書き込み・送信は自律の Run と同じく拒否される。ワークスペースは直下のファイルを読み書きできず、サブディレクトリ（`agent/` など）だけ使える。承認は agent のトークンでは操作できない。job の完了は、利用者には通常の job と同じ通知で届く。
+外のエージェントの依頼で動く Run（Ancilla の job）は、別の主体として扱う。会話の履歴（メイン）・USER.md・記憶の想起は渡さず、使えるツールは決まったものだけ（`finish` `task_update` `load_skill` `get_time` `tool_schema`、ワークスペースのファイル、`web_search` `fetch_page` `search_arxiv`）。記憶・メモ・予定・家電・通知・ルーチン・コネクタ（`<server>__<tool>`）・ホストでの実行など、ほかの道具はすべて断る（後から足した道具も）。外のものを読んだ Run として始まり、ホストでの実行・外への書き込み・送信は自律の Run と同じく拒否される。ワークスペースのファイルは、`agent/` の中だけ読み書きできる（どの相手の依頼でも同じフォルダ）。承認は agent のトークンでは操作できない。job の完了は、利用者には通常の job と同じ通知で届く。
 
 ## SSE: `GET /api/v1/stream`（role: read）
 
