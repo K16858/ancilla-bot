@@ -91,9 +91,9 @@ def check_bind_hosts(hosts: dict[str, str]) -> None:
     if not settings.get("ANCILLA_INSECURE_BIND"):
         raise SystemExit(
             f"ループバック以外では待ち受けできません（{', '.join(bad)}）。"
-            " 認証が無いため、意図的に公開する場合のみ ANCILLA_INSECURE_BIND=1 を設定してください。"
+            " 通信が平文なので、意図的に公開する場合のみ ANCILLA_INSECURE_BIND=1 を設定してください。"
         )
-    logger.warning("認証なしでループバック以外に待ち受けます: {}", ", ".join(bad))
+    logger.warning("平文のままループバック以外に待ち受けます: {}", ", ".join(bad))
 
 
 def api_bind_port() -> int:

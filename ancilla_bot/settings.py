@@ -118,8 +118,9 @@ SETTINGS: tuple[Setting, ...] = (
     _s("ANCILLA_API_PORT", int, 8765, "server", "Core API のポート", "locked"),
     _s("ANCILLA_CORE_URL", str, None, "server", "Client/Adapter が接続する Core URL（未設定なら bind から組み立てる）"),
     _s("ANCILLA_INSTANCE_NAME", str, "", "server", "インスタンス表示名（CLI 接続先表示用）"),
-    _s("ANCILLA_INSECURE_BIND", bool, False, "server", "ループバック以外で認証なしの待ち受けを許す（1）", "locked"),
+    _s("ANCILLA_INSECURE_BIND", bool, False, "server", "ループバック以外で平文の待ち受け（MCP と Node）を許す（1）", "locked"),
     _s("ANCILLA_MCP_HTTP_HOST", str, "127.0.0.1", "server", "MCP HTTP の待ち受けホスト", "locked"),
+    _s("ANCILLA_MCP_PUBLIC_HOST", str, "", "server", "プロキシやトンネルが /mcp を公開するホスト名（例: ancilla.example.com）。空なら足さない", "locked"),
     _s("ANCILLA_MCP_HTTP_PORT", int, 8767, "server", "MCP HTTP の待ち受けポート", "locked"),
     # channels
     _s("DISCORD_BOT_TOKEN", str, "", "channels", "Discord Bot トークン", "secret"),

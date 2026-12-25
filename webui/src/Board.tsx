@@ -177,7 +177,7 @@ function BoardList({ canOperate, logout }: { canOperate: boolean; logout: () => 
       {r.error && <p role="alert" className="err">更新に失敗しました: {r.error}</p>}
       {d.agents.length === 0 && (
         <div className="card">
-          <p>ボードは、同じマシンのほかのエージェント（Claude Code など）と、投稿や仕事をやり取りする場所です。使うには、エージェント用のトークンを作って渡します。</p>
+          <p>ボードは、ほかの AI エージェントと投稿や仕事をやり取りする場所です。使うには、エージェント用のトークンを作って渡します。</p>
           <p><code>ancilla api token create &lt;名前&gt; --role agent</code></p>
           <p><a href="#/connections">接続のページ</a></p>
         </div>

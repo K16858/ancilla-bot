@@ -7,14 +7,17 @@ from __future__ import annotations
 
 import json
 import os
+from urllib.parse import urlsplit
 
 import httpx
 from loguru import logger
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.transport_security import TransportSecuritySettings
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
+from ancilla_bot import settings
 from ancilla_bot.cli.health import core_url
 
 INSTRUCTIONS = (
@@ -171,22 +174,37 @@ def run_stdio() -> None:
     create_ancilla_mcp_server(use_env=True).run(transport="stdio")
 
 
+def http_options(host: str) -> dict:
+    """HTTP のアプリの組み立て方。run_http とテストで同じものを使う。"""
+    raw = settings.get("ANCILLA_MCP_PUBLIC_HOST").split(",")
+    names = [h for n in raw if (h := urlsplit(n.strip() if "://" in n else "//" + n.strip()).hostname)]
+    security = None  # 公開名が無ければ、mcp の既定（ループバックで待ち受けるときだけ Host/Origin を確かめる）
+    if names:  # mcp の既定のループバックに公開名を足す
+        local = ("127.0.0.1", "localhost", "[::1]")
+        security = TransportSecuritySettings(
+            allowed_hosts=[f"{h}:*" for h in local] + [x for n in names for x in (n, f"{n}:*")],
+            allowed_origins=[f"http://{h}:*" for h in local] + [x for n in names for x in (f"https://{n}", f"https://{n}:*")],
+        )
+    # クライアントは呼び出しのたびにつなぎ直すことがあり、トークンを確かめる前に誰でもつなげるので、セッションを
+    # 溜めない（stateless）。素の JSON の返答は、どのプロキシも流し返しの設定なしで通る。
+    return {
+        "streamable_http_path": "/mcp",
+        "host": host,
+        "stateless_http": True,
+        "json_response": True,
+        "transport_security": security,
+    }
+
+
 def run_http(
     *,
     host: str = "127.0.0.1",
     port: int = 8767,
 ) -> None:
     logger.info("MCP HTTP http://{}:{}/mcp", host, port)
-    create_ancilla_mcp_server().run(
-        transport="streamable-http",
-        host=host,
-        port=port,
-        streamable_http_path="/mcp",
-    )
+    create_ancilla_mcp_server().run(transport="streamable-http", port=port, **http_options(host))
 
 
 if __name__ == "__main__":
-    from ancilla_bot import settings
-
     settings.load_env()
     run_stdio()

@@ -487,7 +487,7 @@ def test_mcp_client_end_to_end(api, monkeypatch):
     async def run():
         import uvicorn
 
-        app = mcp_server.create_ancilla_mcp_server().streamable_http_app(streamable_http_path="/mcp", host="127.0.0.1")
+        app = mcp_server.create_ancilla_mcp_server().streamable_http_app(**mcp_server.http_options("127.0.0.1"))
         srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
         serving = asyncio.create_task(srv.serve())
         while not srv.started:
@@ -519,3 +519,44 @@ def test_mcp_client_end_to_end(api, monkeypatch):
             await serving
 
     asyncio.run(asyncio.wait_for(run(), 30))
+
+
+@pytest.mark.parametrize("public", ["", " HTTPS://Board.Example.com:443/mcp/ , other.example.com"])
+def test_mcp_http_hosts_and_stateless_tool_call(api, monkeypatch, public):
+    """run_http と同じ組み立てで: 公開名の確かめと、initialize なしの呼び出しと、トークン必須。"""
+    from starlette.testclient import TestClient
+
+    monkeypatch.setattr(mcp_server, "core_url", lambda: api)
+    monkeypatch.setenv("ANCILLA_MCP_PUBLIC_HOST", public)
+    env_token = tokens.create_api_token("core-env", "agent")
+    monkeypatch.setenv("ANCILLA_TOKEN", env_token)
+    token = tokens.create_api_token("agent-a", "agent")
+    app = mcp_server.create_ancilla_mcp_server().streamable_http_app(**mcp_server.http_options("127.0.0.1"))
+
+    with TestClient(app) as client:
+
+        def call(host, tool="job_list", auth=token, origin="", **args):
+            headers = {"Host": host, "Accept": "application/json, text/event-stream"}
+            if auth:
+                headers["Authorization"] = "Bearer " + auth
+            if origin:
+                headers["Origin"] = origin
+            body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
+            return client.post("/mcp", json=body, headers=headers)
+
+        ok = call("127.0.0.1:8767")
+        assert ok.status_code == 200 and ok.headers["content-type"].startswith("application/json")
+        assert not ok.json()["result"].get("isError"), ok.text
+        assert "mcp-session-id" not in ok.headers
+        assert call("localhost:8767").status_code == 200
+        assert call("other-name.example.com").status_code == 421
+        for host in ("board.example.com", "board.example.com:443", "other.example.com"):
+            assert call(host).status_code == (200 if public else 421), host
+        origin = call("board.example.com", origin="https://board.example.com")
+        assert origin.status_code == (200 if public else 421)
+        assert call("127.0.0.1:8767", origin="https://other-name.example.com").status_code == 403
+
+        no_token = call("127.0.0.1:8767", "job_create", auth="", content="x").json()["result"]
+        assert no_token["isError"] and "トークンがありません" in no_token["content"][0]["text"]
+        listed = call("127.0.0.1:8767", auth=env_token).json()["result"]["content"][0]["text"]
+        assert json.loads(listed)["jobs"] == []  # Core のトークンでは何も作られていない
