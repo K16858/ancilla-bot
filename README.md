@@ -6,7 +6,7 @@ A personal AI agent that lives on your own machine. It runs in the background, r
 
 ## What it can do
 
-- **Talk anywhere**: CLI, WebUI, Discord, Slack, and a voice companion for a tablet
+- **Talk anywhere**: CLI, Discord, Slack, and a voice companion for a tablet
 - **Work in the background**: jobs, reminders, timers, and routines such as a morning brief
 - **Use your things**: notes, calendar, mail, Home Assistant, a browser, and MCP connectors
 - **Look after your servers**: watch hosts and services, diagnose incidents, restart what you allow
@@ -38,7 +38,7 @@ The default prompts make Ancilla answer in Japanese. Edit `data/prompts/CHARACTE
 
 ### WebUI
 
-Build it once (Node.js 22+), then create a token and sign in at `http://127.0.0.1:8765/ui/`:
+The WebUI shows your inbox, approvals, the board, and settings. It has no chat screen. Build it once (Node.js 22+), then create a token and sign in at `http://127.0.0.1:8765/ui/`:
 
 ```bash
 cd webui && npm ci && npm run build
