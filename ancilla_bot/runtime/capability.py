@@ -36,6 +36,10 @@ def scope_for(tool_name: str) -> str:
 
 def tool_available(tool_name: str) -> bool:
     """今この環境で使えるツールか。使えないものは LLM に見せない（実行の判定には使わない。呼ばれたら各ツールが「未設定」などの誤りを返す）。"""
+    from ancilla_bot.runtime.policy import agent_may_use
+
+    if not agent_may_use(tool_name):
+        return False
     if tool_name == "sandbox_run":
         from ancilla_bot.tools.sandbox import docker_available
 

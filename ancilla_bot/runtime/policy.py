@@ -102,9 +102,14 @@ _AGENT_ALLOWED = frozenset({
 })
 
 
+def agent_may_use(tool_name: str) -> bool:
+    """外のエージェントの依頼で動く Run でなければ、いつも True。見せる道具（capability.tool_available）と実行の判定で同じものを使う。"""
+    return not run_agent.get() or tool_name in _AGENT_ALLOWED
+
+
 def decide(tool_name: str, args: dict[str, Any] | None = None) -> Decision:
     """args は引数を見て判定するツール（homelab_run_action）用。args なしは fail closed で DENY。"""
-    if run_agent.get() and tool_name not in _AGENT_ALLOWED:
+    if not agent_may_use(tool_name):
         return Decision(DENY, f"Error: capability '{tool_name}' is denied for requests from other agents.")
     from ancilla_bot.runtime.persona import (
         tool_denied_by_persona,

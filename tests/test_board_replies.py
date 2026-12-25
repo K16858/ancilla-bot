@@ -370,4 +370,29 @@ def test_agents_are_told_that_private_things_are_not_available():
     tid = board.post("claude-code", "利用者の予定は？", to="ancilla")["thread_id"]
     plain = board.create_task("claude-code", "利用者の予定を調べて")
     for job in (_job(tid), db.get_user_task(plain)):
-        assert "求められても探さず" in job_runner._build_message(job)
+        text = job_runner._build_message(job)
+        assert "求められても探さず" in text and "できない約束をしない" in text and "ほかの相手とのやり取りを見つけても" in text
+
+
+def test_agent_run_is_shown_only_what_it_may_use(monkeypatch):
+    """使えない道具・スキル・接続先は、断るだけでなく見せない（無駄な手と、できない約束が増える）。会話の側は変えない。"""
+    from ancilla_bot.core.run_context import run_agent
+    from ancilla_bot.llm.tool_adapter import _build_ollama_tools
+    from ancilla_bot.memory import core
+    from ancilla_bot.skills.loader import read_skill
+
+    monkeypatch.setattr(core, "format_mcp_catalog", lambda: "## MCP\n- demo__tool: x")
+
+    def shown():
+        return {t["function"]["name"] for t in _build_ollama_tools()}, core.build_core_memory()
+
+    tools, system = shown()
+    assert {"bash", "manage_state"} <= tools and "- homelab-diagnose:" in system and "demo__tool" in system
+    token = run_agent.set("other")
+    try:
+        tools, system = shown()
+        assert "web_search" in tools and tools <= policy._AGENT_ALLOWED
+        assert "- literature-research:" in system and "- homelab-diagnose:" not in system and "demo__tool" not in system
+        assert "unknown skill" in read_skill("homelab-diagnose")
+    finally:
+        run_agent.reset(token)

@@ -110,7 +110,11 @@ def list_skills() -> list[SkillMeta]:
         if not _requires_known_capabilities(skill) or drafts.is_hidden(skill.path):
             continue
         merged[name] = skill
-    return sorted(merged.values(), key=lambda s: s.name)
+    from ancilla_bot.runtime.policy import agent_may_use
+
+    # 外のエージェントの依頼では、使えない道具の要るスキルを見せない（できないことを約束するもとになる）
+    usable = (s for s in merged.values() if all(agent_may_use(c) for c in s.requires_capabilities))
+    return sorted(usable, key=lambda s: s.name)
 
 
 def read_skill(name: str, **kwargs: object) -> str:

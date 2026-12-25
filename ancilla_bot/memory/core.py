@@ -64,7 +64,7 @@ def build_core_memory(tools_block: str = "") -> str:
     if catalog:
         parts.append(_section(catalog, None))
 
-    mcp_catalog = format_mcp_catalog()
+    mcp_catalog = "" if run_agent.get() else format_mcp_catalog()  # 外のエージェントの依頼では、どれも使えない
     if mcp_catalog:
         parts.append(_section(mcp_catalog, None))
 
