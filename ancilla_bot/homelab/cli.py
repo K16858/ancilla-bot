@@ -33,7 +33,7 @@ def _node_core_url() -> tuple[str, str]:
         except ValueError:
             loop = False
         if loop:
-            h, note = "127.0.0.1", "Node 用の待ち受けがこの機械だけ（127.0.0.1）です。ほかの機械から繋ぐ方法は docs/homelab.md の「4. Node 通信路の保護」を見てください。"
+            h, note = "127.0.0.1", "Node 用の待ち受けがこの機械だけ（127.0.0.1）です。ほかの機械から繋ぐ方法は docs/homelab.md の「ほかのマシンからつなぐ」を見てください。"
     if ":" in h:
         h = f"[{h}]"
     return f"{'wss' if ctx else 'ws'}://{h}:{port}", note

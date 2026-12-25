@@ -1,31 +1,31 @@
 # タブレットやスマホから HTTPS で使う
 
-ブラウザは、マイク（Companion の声の入力）を HTTPS か `localhost` でしか許しません。`ANCILLA_LAN=1` は平文の HTTP なので、LAN の端末から画面は使えても声は入れられず、ログインのコードとトークンも LAN を平文で流れます。
+ブラウザは、HTTPS か `localhost` でしかマイクを使わせません。LAN の端末から声で話すには HTTPS が要ります。`ANCILLA_LAN=1` だけだと、画面は使えますが声は使えず、ログインのコードとトークンも暗号化されません。
 
-Core は HTTPS を持ちません。同じ機械で逆プロキシを動かし、LAN へ HTTPS で出します。Core はループバックのままにします（`ANCILLA_LAN` は要りません）。
+Core と同じマシンで逆プロキシを動かし、HTTPS にします。`ANCILLA_LAN` は要りません。
 
 ## Caddy（おすすめ）
 
-[Caddy](https://caddyserver.com/) は、自分の認証局（CA）で LAN 向けの証明書を作れます。`Caddyfile` の例:
+1. **[Caddy](https://caddyserver.com/) の `Caddyfile` に書く**。
 
-```
-ancilla.home.arpa {
-	tls internal
-	reverse_proxy 127.0.0.1:8765
-}
-```
+   ```
+   ancilla.home.arpa {
+   	tls internal
+   	reverse_proxy 127.0.0.1:8765
+   }
+   ```
 
-- `ancilla.home.arpa` は、端末から Core の機械を引ける名前にします（家のルーターの DNS に登録する、など）。名前を用意できなければ、Core の機械の LAN のアドレス（例 `https://192.168.1.10`）を書きます。
-- `tls internal` の証明書は、Caddy の CA を信頼した端末でだけ通ります。Caddy のデータのフォルダの `pki/authorities/local` にあるルート証明書（`root.crt`）を端末に送り、CA 証明書として入れて信頼します（iPadOS と iOS は、入れた後に「証明書信頼設定」で有効にします）。Core の機械のブラウザは `caddy trust` で信頼できます。
-- 自分のドメインがあれば、そのドメインを書くと Caddy が公開の証明書を取ります（ポート 80 / 443 を外から届くようにするか、DNS の認証を設定します）。このとき `tls internal` は要りません。
-- Caddy は `X-Forwarded-For` を既定で付けます。Core はこれで端末を「Core のマシンではない」と見分け、接続先の URL や資格情報の変更、ログインのコードを出すことなどを断ります。これらは Core のマシンの画面か CLI で行います。
-- 通知の流れ（`/api/v1/stream`、SSE）は、Caddy が既定ですぐ送ります。設定は要りません。
+   名前は、端末から Core のマシンを引けるものにします（家のルーターの DNS に登録するなど）。用意できなければ、LAN のアドレス（例 `https://192.168.1.10`）を書きます。
 
-端末では `https://ancilla.home.arpa/companion/`（WebUI は `/ui/`）を開き、Core の機械で `ancilla api code --role operate` を実行して、出たコードを入れます。
+2. **端末に証明書を信頼させる**。Caddy のデータのフォルダの `pki/authorities/local/root.crt` を端末に送り、CA 証明書として入れます。iPhone と iPad では、そのあと「証明書信頼設定」で有効にします。Core のマシンでは `caddy trust` で済みます。
+
+3. **端末で開く**。`https://ancilla.home.arpa/companion/`（WebUI は `/ui/`）を開き、Core のマシンで `ancilla api code --role operate` を実行して、出たコードを入れます。
+
+自分のドメインがあれば、その名前を書き、`tls internal` を消します。Caddy が公開の証明書を取るので、手順2は要りません。ポート 80 と 443 に外から届くか、DNS での認証が要ります。
 
 ## Nginx
 
-証明書は自分で用意します。必要な設定は、転送の見出しと、SSE を溜めないことです。
+証明書は自分で用意します。
 
 ```
 location / {
@@ -37,11 +37,8 @@ location / {
 }
 ```
 
-## 外のエージェントに MCP を出すとき
+## 気をつけること
 
-ここまでは、自分の端末で画面を使うための設定です。クラウドのエージェントなどをボードにつなぐときは、画面と API は出さず、MCP の入口だけを別の名前で出します。[board.md](board.md#外の相手をつなぐ) にあります。
-
-## 注意
-
-- 逆プロキシが `X-Forwarded-For` などの転送の見出しを付けないと、Core はプロキシ越しの要求を Core のマシンからの要求と見なし、「Core のマシンだけ」の操作がプロキシ越しにもできてしまいます（どの要求にもトークンは要ります）。Tailscale Serve などほかのプロキシを使うときは、転送の見出しを付けるか確かめてください。
-- Docker でも同じです。compose は Core をホストの `127.0.0.1:8765` に出すので、ホストの Caddy から `reverse_proxy 127.0.0.1:8765` で届きます。
+- **`X-Forwarded-For` を付けないプロキシは使わないでください**。付いていないと、資格情報の変更など「Core のマシンだけ」の操作が、ほかの端末からもできてしまいます。Caddy は初めから付けます。Tailscale Serve などを使うときは、付くか確かめてください。
+- Docker でも同じ設定で使えます。
+- クラウドのエージェントをボードにつなぐときは、画面を出さず、MCP の入口だけを出します。[ボード](board.md#外の相手をつなぐ)にあります。
