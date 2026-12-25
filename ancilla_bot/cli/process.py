@@ -150,11 +150,10 @@ def spawn_worker(name: str) -> int:
         "stdout": stdout,
         "stderr": stderr,
         "stdin": subprocess.DEVNULL,
-        "close_fds": sys.platform != "win32",
     }
     if sys.platform == "win32":
-        kwargs["creationflags"] = 0x00000200 | 0x00000008  # NEW_PROCESS_GROUP | DETACHED
-        kwargs["close_fds"] = False
+        # DETACHED_PROCESS だと、venv の python.exe が起こす本体に黒い窓が開き、閉じると worker ごと落ちる
+        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     else:
         kwargs["start_new_session"] = True
 
