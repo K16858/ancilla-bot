@@ -17,14 +17,14 @@ _OPEN_JOB = ("pending", "in_progress", "waiting_input")
 
 def _artifact_paths(raw: list[str]) -> list[str] | str:
     """ワークスペース内に収まる相対パス（posix）へ直す。外に出るものがあればエラー文字列。"""
-    from ancilla_bot.tools.workspace_io import _resolve, get_workspace_root
+    from ancilla_bot.tools.workspace_io import _resolve, get_workspace_root, refusal
 
     root = get_workspace_root().resolve()
     out: list[str] = []
     for item in raw:
         p = _resolve(str(item).strip()) if str(item).strip() else None
         if p is None or p == root:
-            return f"Error: artifact path must be inside the workspace: {item!r}"
+            return refusal(f"Error: artifact path must be inside the workspace: {item!r}")
         out.append(p.relative_to(root).as_posix())
     return out
 

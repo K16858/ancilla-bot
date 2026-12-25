@@ -310,22 +310,55 @@ def test_compose_run_system_skips_memory_recall_for_agent(monkeypatch):
         run_agent.reset(token)
 
 
-def test_workspace_top_level_is_closed_to_agent(tmp_path, monkeypatch):
+def test_workspace_outside_agent_dir_is_closed_to_agent(tmp_path, monkeypatch):
     from ancilla_bot.tools import workspace_io
+    from ancilla_bot.tools.defs.tasks import _artifact_paths
 
     monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path))
-    (tmp_path / "USER.md").write_text("CANARY", encoding="utf-8")
-    (tmp_path / "agent").mkdir()
-    assert "CANARY" in workspace_io.read_file("USER.md")
-    token = run_agent.set("claude-code")
+    closed = ["USER.md", "sub/canary.txt", "agent-private/canary.txt"]
+    for rel in closed:
+        (tmp_path / rel).parent.mkdir(exist_ok=True)
+        (tmp_path / rel).write_text("CANARY", encoding="utf-8")
+    assert "CANARY" in workspace_io.read_file("sub/canary.txt")
+    token = run_agent.set("agent-a")
     try:
-        assert workspace_io.read_file("USER.md").startswith("Error")
-        assert workspace_io.write_file("agent/a.md", "ok") and (tmp_path / "agent" / "a.md").read_text(encoding="utf-8") == "ok"
+        denied = "Error: 使えるのは agent/ 以下だけです。"
+        # agent/ がまだ無い: 一覧は空。"agent" という名前のファイルは作らせない
+        assert workspace_io.list_workspace() == workspace_io.list_workspace(".") == "(空)"
+        assert workspace_io.list_workspace("agent") == workspace_io.list_workspace("agent/") == "(空)"
+        assert workspace_io.write_file("agent", "x") == denied and not (tmp_path / "agent").exists()
+        assert workspace_io.write_file("agent/a.md", "ok").startswith("書き込み完了")
         assert workspace_io.read_file("agent/a.md") == "ok"
-        listed = workspace_io.list_workspace()
-        assert "USER.md" not in listed and "a.md" in listed  # 名前も見せない。サブフォルダの中は見える
+        for rel in closed + ["agent/../sub/canary.txt", str(tmp_path / "sub" / "canary.txt")]:
+            for result in (
+                workspace_io.read_file(rel),
+                workspace_io.list_workspace(rel),
+                workspace_io.edit_file_safe(rel, "append", content="x"),
+                workspace_io.write_file(rel, "x"),
+                workspace_io.move_file(rel, "agent/stolen.txt"),
+                workspace_io.move_file("agent/a.md", rel),
+                _artifact_paths([rel]),
+            ):
+                assert result == denied, (rel, result)
+        assert all((tmp_path / rel).read_text(encoding="utf-8") == "CANARY" for rel in closed)
+        assert workspace_io.list_workspace("sub") == denied
+        for path in ("", ".", "./", "agent/..", "agent"):
+            assert workspace_io.list_workspace(path).replace("\\", "/") == "agent/a.md", path
+        assert _artifact_paths(["agent/a.md"]) == ["agent/a.md"]
+        assert workspace_io.move_file("agent/a.md", "agent/b.md").startswith("Moved")
+        # agent/ の中から外へ出るリンクは、名前も中身も見せない
+        try:
+            (tmp_path / "agent" / "link").symlink_to(tmp_path / "sub", target_is_directory=True)
+        except OSError:  # Windows で権限が無いときはジャンクションにする
+            import _winapi
+
+            _winapi.CreateJunction(str(tmp_path / "sub"), str(tmp_path / "agent" / "link"))
+        assert workspace_io.list_workspace().replace("\\", "/") == "agent/b.md"
+        assert workspace_io.read_file("agent/link/canary.txt") == denied
     finally:
         run_agent.reset(token)
+    assert "CANARY" in workspace_io.read_file("USER.md")
+    assert "sub" in workspace_io.list_workspace()
 
 
 @pytest.mark.parametrize("tool", ["search_memory", "manage_state", "notes_read", "notes_search", "notes_append", "calendar_events",

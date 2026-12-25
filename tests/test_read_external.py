@@ -181,6 +181,20 @@ def test_reading_the_task_list_marks_run_only_for_outside_text(monkeypatch, make
     assert [r["read_external"] for r in _runs() if r["id"] != "web"] == [marked]
 
 
+@pytest.mark.parametrize("path,marked", [("agent/a.md", 1), ("mine/a.md", 0), ("agent-notes/a.md", 0)])
+def test_reading_a_file_written_for_other_agents_marks_run(monkeypatch, tmp_path, path, marked):
+    """agent/ には、ほかのエージェントの頼みで書いた文が入る。"""
+    from ancilla_bot.tools.workspace_io import read_file
+
+    monkeypatch.setenv("ANCILLA_WORKSPACE_DIR", str(tmp_path))
+    (tmp_path / path).parent.mkdir()
+    (tmp_path / path).write_text("MARKER", encoding="utf-8")
+    _tools(monkeypatch, demo_loc=lambda **kw: read_file(path))
+    _use(monkeypatch, FakeCaller(_act("demo_loc"), _answer("ok")))
+    run_agent_loop_with_tools("hi", source="user")
+    assert [r["read_external"] for r in _runs()] == [marked]
+
+
 def test_reading_the_digest_marks_run(monkeypatch):
     from ancilla_bot.notifications import store
     from ancilla_bot.tools.notify_user import notification_digest

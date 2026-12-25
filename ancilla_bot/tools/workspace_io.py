@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from ancilla_bot.cli.paths import get_workspace
-from ancilla_bot.core.run_context import run_agent
+from ancilla_bot.core.run_context import current_run_id, mark_read_external, run_agent
 
 _USER_MD_NAME = "user.md"
 
@@ -29,9 +29,15 @@ def _is_user_md(resolved: Path) -> bool:
     return resolved.name.lower() == _USER_MD_NAME
 
 
+def refusal(normal: str = "Error: パスは workspace 以下のみ許可されています。") -> str:
+    """_resolve が None を返したときの断り文。"""
+    return "Error: 使えるのは agent/ 以下だけです。" if run_agent.get() else normal
+
+
 def _resolve(path_str: str) -> Path | None:
     """
     パスを workspace 内に正規化する。外へ出る場合は None を返す。
+    外のエージェントの依頼は agent/ 以下だけ（USER.md・NOTE.md などほかのものは読み書きさせない）。
     """
     root = get_workspace_root().resolve()
     p = (root / path_str).resolve()
@@ -39,8 +45,10 @@ def _resolve(path_str: str) -> Path | None:
         p.relative_to(root)
     except ValueError:
         return None
-    if run_agent.get() and p.parent == root:  # 外のエージェントの依頼は、直下の USER.md・NOTE.md・AGENT.native.md などを読み書きさせない（成果物はサブディレクトリへ）
-        return None
+    if run_agent.get():
+        base = root / "agent"  # resolve しない（agent がリンクでも、リンク先を許す場所にしない）
+        if not p.is_relative_to(base) or (p == base and not p.is_dir()):  # agent という名前のファイルは作らせない
+            return None
     return p
 
 
@@ -57,13 +65,18 @@ def read_file(path: str, max_lines: int | None = None, **kwargs: object) -> str:
     _ = kwargs
     resolved = _resolve(path)
     if resolved is None:
-        return "Error: パスは workspace 以下のみ許可されています。"
+        return refusal()
     if not resolved.exists():
         return f"Error: ファイルが存在しません: {path}"
     try:
         text = resolved.read_text(encoding="utf-8")
     except OSError as e:
         return f"Error: 読み込みに失敗しました: {e}"
+    if resolved.is_relative_to(get_workspace_root().resolve() / "agent"):
+        from ancilla_bot.heartbeat.db import mark_run_read_external
+
+        mark_read_external()  # ほかのエージェントの頼みで書いた文が入る。ponytail: 一覧に出る名前だけでは付けない
+        mark_run_read_external(current_run_id.get())
     limit = max_lines if max_lines is not None else DEFAULT_READ_MAX_LINES
     limit = min(max(limit, 1), MAX_READ_LINES_LIMIT)
     lines = text.splitlines(keepends=True)
@@ -94,9 +107,15 @@ def list_workspace(
     """
     _ = kwargs
     path_str = path.strip() or "."
+    if run_agent.get():
+        root = get_workspace_root().resolve()
+        if (root / path_str).resolve() in (root, root / "agent"):  # 外のエージェントの依頼には agent/ の中身を見せる
+            if not (root / "agent").is_dir():
+                return "(空)"
+            path_str = "agent"
     resolved = _resolve(path_str)
     if resolved is None:
-        return "Error: パスは workspace 以下のみ許可されています。"
+        return refusal()
     if not resolved.exists():
         return f"Error: パスが存在しません: {path_str}"
     if resolved.is_file():
@@ -104,7 +123,7 @@ def list_workspace(
             rel = resolved.relative_to(get_workspace_root().resolve())
             return str(rel)
         except ValueError:
-            return "Error: パスは workspace 以下のみ許可されています。"
+            return refusal()
 
     max_entries = min(max(max_entries, 1), MAX_LIST_ENTRIES_LIMIT)
     max_depth = min(max(max_depth, 0), MAX_LIST_DEPTH_LIMIT)
@@ -123,8 +142,8 @@ def list_workspace(
                     name = str(rel)
                 except ValueError:
                     continue
-                if run_agent.get() and current == root and not child.is_dir():
-                    continue  # _resolve と同じく、外のエージェントの依頼には直下のファイルを見せない（名前も）
+                if run_agent.get() and _resolve(name) is None:
+                    continue  # agent/ の外へ出るリンクは、名前も中身も見せない
                 if child.is_dir():
                     collected.append(name + "/")
                     if depth < max_depth:
@@ -167,7 +186,7 @@ def edit_file_safe(
     _ = kwargs
     resolved = _resolve(path)
     if resolved is None:
-        return "Error: パスは workspace 以下のみ許可されています。"
+        return refusal()
     if _is_user_md(resolved):
         return "Error: USER.md is a projection. Use manage_state table=memories."
     if operation not in ("append", "replace"):
@@ -249,7 +268,7 @@ def write_file(path: str, content: str, **kwargs: object) -> str:
     _ = kwargs
     resolved = _resolve(path)
     if resolved is None:
-        return "Error: パスは workspace 以下のみ許可されています。"
+        return refusal()
     if _is_user_md(resolved):
         return "Error: USER.md is a projection. Use manage_state table=memories."
     try:
@@ -265,7 +284,7 @@ def trash_file(path: str, **kwargs: object) -> str:
     _ = kwargs
     resolved = _resolve(path)
     if resolved is None:
-        return "Error: パスは workspace 以下のみ許可されています。"
+        return refusal()
     if _is_user_md(resolved):
         return "Error: USER.md is a projection. Use manage_state table=memories."
     root = get_workspace_root().resolve()
@@ -296,7 +315,7 @@ def move_file(src: str, dest: str, **kwargs: object) -> str:
     src_p = _resolve(src)
     dest_p = _resolve(dest)
     if src_p is None or dest_p is None:
-        return "Error: パスは workspace 以下のみ許可されています。"
+        return refusal()
     if _is_user_md(src_p) or _is_user_md(dest_p):
         return "Error: USER.md is a projection. Use manage_state table=memories."
     if not src_p.exists():

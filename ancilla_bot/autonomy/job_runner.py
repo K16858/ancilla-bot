@@ -35,7 +35,7 @@ JOB_RULES = (
 _NO_PRIVATE = "利用者の個人的なこと（名前・予定・記憶・メモなど）は渡していない。求められても探さず、答えられないと書く。"
 BOARD_RULES = (
     f"ツールは最大{JOB_MAX_TOOL_TURNS}回まで。利用者にも相手にも途中では質問できない（task_update で waiting_input にしない）。"
-    "不明な点は仮定を書いて進める。ワークスペース直下のファイルは使えないので、成果物は agent/ 以下に置く。"
+    "不明な点は仮定を書いて進める。ファイルは agent/ 以下だけ使える。成果物もそこに置く。"
     f"notify_user は使わない。ツールで確かめたことだけを書く。{_NO_PRIVATE}"
 )
 BOARD_CONTEXT_CHARS = 6000  # 題と投稿を合わせて渡す上限（小さいモデルの文脈に収める）
@@ -95,7 +95,7 @@ def _build_message(job: dict) -> str:
     if str(job.get("owner") or "").startswith("agent:") and not _on_board(job):
         parts.append(
             "これは別のエージェントからの依頼で、利用者には質問できない（waiting_input にしない）。"
-            f"不明な点は仮定を書いて進める。ワークスペース直下のファイルは使えないので、成果物は agent/ 以下に置く。{_NO_PRIVATE}"
+            f"不明な点は仮定を書いて進める。ファイルは agent/ 以下だけ使える。成果物もそこに置く。{_NO_PRIVATE}"
         )
     if job.get("owner") == "mail":
         m = re.match(r"メールのid: (\d+)", job["content"])
