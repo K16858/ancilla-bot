@@ -6,6 +6,7 @@ from typing import Any
 
 import httpx
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from ancilla_bot import settings
 from ancilla_bot.plugins import READ_ONLY, TIMEOUT, compact, env_bool
@@ -16,7 +17,7 @@ _TRANSPORT: httpx.BaseTransport | None = None  # テスト用
 def _get(path: str, params: dict[str, Any] | None = None) -> Any:
     base = settings.get("PROMETHEUS_URL").rstrip("/")
     if not base:
-        raise ValueError("PROMETHEUS_URL is not set")
+        raise ToolError("PROMETHEUS_URL is not set")
     headers = {}
     token = settings.get("PROMETHEUS_TOKEN")
     if token:
@@ -32,11 +33,11 @@ def _get(path: str, params: dict[str, Any] | None = None) -> Any:
             r.raise_for_status()
             body = r.json()
     except httpx.HTTPStatusError as e:
-        raise RuntimeError(f"Prometheus HTTP {e.response.status_code}: {e.response.text[:300]}") from None
+        raise ToolError(f"Prometheus HTTP {e.response.status_code}: {e.response.text[:300]}") from None
     except httpx.HTTPError as e:
-        raise RuntimeError(f"Prometheus request failed: {type(e).__name__}: {e}") from None
+        raise ToolError(f"Prometheus request failed: {type(e).__name__}: {e}") from None
     if body.get("status") != "success":
-        raise RuntimeError(f"Prometheus error: {body.get('errorType')}: {body.get('error')}")
+        raise ToolError(f"Prometheus error: {body.get('errorType')}: {body.get('error')}")
     return body["data"]
 
 

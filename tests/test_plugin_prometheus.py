@@ -5,6 +5,7 @@ import json
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from ancilla_bot.plugins import prometheus as prom
 
@@ -87,20 +88,20 @@ def test_truncation(monkeypatch):
 
 def test_errors(monkeypatch):
     _mock(monkeypatch, lambda r: httpx.Response(400, json={"status": "error", "error": "bad"}))
-    with pytest.raises(RuntimeError, match="HTTP 400"):
+    with pytest.raises(ToolError, match="HTTP 400"):
         prom.query("x")
     _mock(monkeypatch, lambda r: httpx.Response(200, json={"status": "error", "errorType": "bad_data", "error": "parse"}))
-    with pytest.raises(RuntimeError, match="bad_data"):
+    with pytest.raises(ToolError, match="bad_data"):
         prom.query("x")
 
     def boom(req):
         raise httpx.ConnectError("nope")
 
     _mock(monkeypatch, boom)
-    with pytest.raises(RuntimeError, match="request failed"):
+    with pytest.raises(ToolError, match="request failed"):
         prom.query("x")
     monkeypatch.delenv("PROMETHEUS_URL")
-    with pytest.raises(ValueError):
+    with pytest.raises(ToolError):
         prom.query("x")
 
 

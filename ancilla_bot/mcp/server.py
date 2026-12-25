@@ -11,6 +11,7 @@ import os
 import httpx
 from loguru import logger
 from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.shared.exceptions import MCPError
 from mcp_types import INVALID_PARAMS
 
@@ -57,21 +58,22 @@ def _auth(ctx: Context, use_env: bool) -> str:
 
 
 def _call(ctx: Context, use_env: bool, method: str, path: str, body: dict | None = None, timeout: float = 30) -> str:
+    # 断りの理由は ToolError で返す。mcp 2.4 からは、ほかの例外の文を相手に見せない（"Error executing tool" だけになる）
     auth = _auth(ctx, use_env)
     if not auth:
-        raise ValueError(_NO_TOKEN)
+        raise ToolError(_NO_TOKEN)
     try:
         r = httpx.request(method, core_url() + path, headers={"Authorization": auth}, json=body, timeout=timeout)
     except httpx.HTTPError as e:
-        raise ValueError(f"Ancilla の Core につながりません: {e}") from e
+        raise ToolError(f"Ancilla の Core につながりません: {e}") from e
     if r.status_code == 401 or (r.status_code == 403 and "別の名前" not in r.text):
-        raise ValueError(f"トークンが無効か、agent ロールではありません。{_NO_TOKEN}")
+        raise ToolError(f"トークンが無効か、agent ロールではありません。{_NO_TOKEN}")
     try:
         data = r.json()
     except ValueError:
         data = {}
     if r.status_code >= 400:
-        raise ValueError(str(data.get("error") or f"HTTP {r.status_code}"))
+        raise ToolError(str(data.get("error") or f"HTTP {r.status_code}"))
     return json.dumps(data, ensure_ascii=False)
 
 

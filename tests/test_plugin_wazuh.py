@@ -5,6 +5,7 @@ import json
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from ancilla_bot.plugins import wazuh
 
@@ -85,10 +86,10 @@ def test_search_alerts(monkeypatch):
 
 def test_errors(monkeypatch):
     _env(monkeypatch, lambda r: httpx.Response(401, text="denied"))
-    with pytest.raises(RuntimeError, match="HTTP 401"):
+    with pytest.raises(ToolError, match="HTTP 401"):
         wazuh.list_agents()
     monkeypatch.delenv("WAZUH_INDEXER_URL")
-    with pytest.raises(ValueError):
+    with pytest.raises(ToolError):
         wazuh.search_alerts()
 
 

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from ancilla_bot.api import server, tokens
 from ancilla_bot.autonomy import job_runner
@@ -229,7 +230,7 @@ def test_reserved_token_name_is_refused_at_the_entrance(api, monkeypatch):
             assert r.status_code == 403 and "別の名前" in r.json()["error"], (name, r.status_code)
     assert db.get_user_task(secret)["status"] == "pending"
     monkeypatch.setenv("ANCILLA_TOKEN", "old-user")
-    with pytest.raises(ValueError, match="別の名前"):
+    with pytest.raises(ToolError, match="別の名前"):
         _tool("job_list")(_ctx())
 
 
@@ -389,7 +390,7 @@ def test_mcp_stdio_sends_env_token(api, monkeypatch):
     assert '"ok": true' in _tool("job_cancel")(jid, _ctx())
     tid = json.loads(_tool("thread_post")("やあ", _ctx()))["thread"]
     assert '"やあ"' in _tool("thread_read")(tid, _ctx()) and f'"id": {tid}' in _tool("thread_list")(_ctx())
-    with pytest.raises(ValueError, match="仕事がありません"):
+    with pytest.raises(ToolError, match="仕事がありません"):
         _tool("job_get")(jid + 50, _ctx())
 
 
@@ -414,20 +415,20 @@ def test_mcp_http_forwards_incoming_header_and_ignores_env(monkeypatch):
     monkeypatch.setenv("ANCILLA_TOKEN", "from-env")
     _tool("job_list", use_env=False)(_ctx({"authorization": "Bearer from-header"}))
     assert seen == [{"Authorization": "Bearer from-header"}]
-    with pytest.raises(ValueError, match="ancilla api token create"):
+    with pytest.raises(ToolError, match="ancilla api token create"):
         _tool("job_list", use_env=False)(_ctx())  # Core の環境変数のトークンを、認証なしの要求に使わない
 
 
 def test_mcp_missing_or_bad_token(api, monkeypatch):
     monkeypatch.setattr(mcp_server, "core_url", lambda: api)
     monkeypatch.delenv("ANCILLA_TOKEN", raising=False)
-    with pytest.raises(ValueError, match=r"ancilla api token create <名前> --role agent"):
+    with pytest.raises(ToolError, match=r"ancilla api token create <名前> --role agent"):
         _tool("job_list")(_ctx())
     monkeypatch.setenv("ANCILLA_TOKEN", "nope")
-    with pytest.raises(ValueError, match="agent ロール"):
+    with pytest.raises(ToolError, match="agent ロール"):
         _tool("job_list")(_ctx())
     monkeypatch.setenv("ANCILLA_TOKEN", tokens.create_api_token("op", "operate"))
-    with pytest.raises(ValueError, match="agent ロール"):
+    with pytest.raises(ToolError, match="agent ロール"):
         _tool("job_list")(_ctx())
 
 
