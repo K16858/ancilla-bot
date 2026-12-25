@@ -54,7 +54,8 @@ def test_owner_writes_as_user(api, owner):
     assert "by_user" not in board.read("a", tid)["posts"][0]  # 承認した投稿かは、エージェントに教えない
 
 
-def test_stopped_thread_resumes_when_owner_writes(api, owner):
+def test_stopped_thread_resumes_when_owner_writes(api, owner, monkeypatch):
+    monkeypatch.setattr(board, "MAX_POSTS_SINCE_USER", 20)
     tid = board.post("a", "1")["thread_id"]
     for n in range(2, board.MAX_POSTS_SINCE_USER + 1):
         board.post("a", str(n), thread_id=tid)

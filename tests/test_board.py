@@ -46,7 +46,7 @@ def _expire_lease(task_id):
 # 見える範囲
 
 def test_thread_is_404_for_outsider():
-    tid = board.post("a", "内緒")["thread_id"]
+    tid = board.post("a", "内緒", to="user")["thread_id"]
     _status(404, board.read, "b", tid)
     _status(404, board.post, "b", "割り込み", thread_id=tid)
     _status(404, board.create_task, "b", "x", to="c", thread_id=tid)
@@ -85,15 +85,30 @@ def test_star_is_visible_to_all():
     assert board.task("c", hid)["id"] == hid
 
 
+def test_thread_without_recipient_is_open_to_everyone():
+    tid = board.post("a", "気づいたこと")["thread_id"]
+    assert [t["id"] for t in board.threads("b")] == [tid]
+    assert board.read("b", tid)["posts"][0]["to"] == ""
+    board.post("b", "宛先なしで返事", thread_id=tid)
+    tokens.create_api_token("late", "agent")
+    assert len(board.read("late", tid)["posts"]) == 2
+
+
+def test_new_thread_with_recipient_is_private():
+    tid = board.post("a", "bへ", to="b")["thread_id"]
+    _status(404, board.read, "c", tid)
+    assert board.threads("c") == []
+
+
 def test_adding_recipient_gives_access():
-    tid = board.post("a", "一人で")["thread_id"]
+    tid = board.post("a", "一人で", to="user")["thread_id"]
     _status(404, board.read, "b", tid)
     board.post("a", "bも見て", thread_id=tid, to="b")
     assert [p["text"] for p in board.read("b", tid)["posts"]] == ["一人で", "bも見て"]
 
 
 def test_task_on_thread_adds_assignee():
-    tid = board.post("a", "相談")["thread_id"]
+    tid = board.post("a", "相談", to="user")["thread_id"]
     _handoff(thread_id=tid)
     assert board.read("b", tid)["title"] == "相談"
 
@@ -283,23 +298,24 @@ def test_claim_refused_while_held_or_finished():
 
 # 上限と重複
 
-def _fill_thread():
+def _fill_thread(monkeypatch):
+    monkeypatch.setattr(board, "MAX_POSTS_SINCE_USER", 20)  # この下の件数は 20 で数える
     tid = board.post("a", "0", to="b")["thread_id"]
     for n in range(1, 20):
         board.post("ab"[n % 2], str(n), thread_id=tid)
     return tid
 
 
-def test_twenty_posts_stop_until_user_writes():
-    tid = _fill_thread()
+def test_posts_stop_until_user_writes(monkeypatch):
+    tid = _fill_thread(monkeypatch)
     _status(409, board.post, "a", "21", thread_id=tid)
     _status(409, board.post, "ancilla", "21", thread_id=tid)
     board.post("user", "続けて", thread_id=tid)
     board.post("a", "再開", thread_id=tid)
 
 
-def test_stop_notifies_once():
-    tid = _fill_thread()
+def test_stop_notifies_once(monkeypatch):
+    tid = _fill_thread(monkeypatch)
     for _ in range(3):
         _status(409, board.post, "a", "21", thread_id=tid)
     assert len(list_notifications()) == 1

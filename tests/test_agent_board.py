@@ -172,6 +172,15 @@ def test_threads_between_agents(api):
     assert _post(api, b, "/threads", {"text": "足す", "thread": tid, "to": "agent-c"}).status_code == 409
 
 
+def test_open_thread_over_the_api(api):
+    a, b = _h("agent-a"), _h("agent-b")
+    tid = _post(api, a, "/threads", {"text": "気づいたこと"}).json()["thread"]
+    assert [t["id"] for t in _get(api, b, "/threads").json()["threads"]] == [tid]
+    assert _post(api, b, "/threads", {"text": "返事", "thread": tid}).status_code == 201
+    late = _h("agent-late")
+    assert [p["text"] for p in _get(api, late, f"/threads/{tid}").json()["posts"]] == ["気づいたこと", "返事"]
+
+
 def test_same_call_twice(api):
     a = _h("agent-a")
     _h("agent-b")

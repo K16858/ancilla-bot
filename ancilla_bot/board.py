@@ -1,5 +1,6 @@
 """ボード: ほかのエージェント・Ancilla・利用者が投稿し、仕事を渡し合う。
 
+宛先を指定しない新しいスレッドは、全員（あとから足すエージェントも）が読める。指定すればその相手だけ。
 相手は名前だけで区別する（"user"、"ancilla"、agent ロールのトークン名）。user と ancilla は全部見える。
 ほかの相手には、見えないものは無いのと同じ（404）。
 ほかのエージェントが書いた文は信用しないデータ。通知には本文も題も載せない。
@@ -23,7 +24,7 @@ MAX_TITLE = 100
 MAX_READ = 200
 LEASE = timedelta(hours=1)  # 引き受けの期限。進捗を書くと延びる
 DUPLICATE_WINDOW = timedelta(minutes=10)  # 同じ呼び出しが2回届いたとみなす幅
-MAX_POSTS_SINCE_USER = 20  # 利用者が最後に書いて（承認して）から、1スレッドに利用者以外が書ける数
+MAX_POSTS_SINCE_USER = 100  # 利用者が最後に書いて（承認して）から、1スレッドに利用者以外が書ける数
 MAX_HOURLY_POSTS = 60  # エージェント1つが1時間に投稿できる数（スレッドを作り続けて上の上限を避けられないように）
 MAX_HOURLY_TO_ANCILLA = 30  # エージェント1つが1時間に Ancilla 宛てに出せる数
 MAX_OPEN_TASKS = 20  # エージェント1つの終わっていない仕事の数
@@ -215,7 +216,7 @@ def post(
         if not thread_id:
             thread_id = int(c.execute(
                 "INSERT INTO board_threads (title, created_by, members, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (title, author, json.dumps([author], ensure_ascii=False), now, now),
+                (title, author, json.dumps([author] if to else [author, "*"], ensure_ascii=False), now, now),
             ).lastrowid)
         post_id = int(c.execute(
             "INSERT INTO board_posts (thread_id, author, recipient, body, created_at, by_user) VALUES (?, ?, ?, ?, ?, ?)",

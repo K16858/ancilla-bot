@@ -147,9 +147,9 @@ function NewForm({ agents, sender }: { agents: string[]; sender: Send }) {
     <form onSubmit={submit} aria-label="新しく書く">
       <p>
         <label><input type="radio" name="kind" checked={!task} onChange={() => setKind("post")} /> 投稿</label>{" "}
-        <label><input type="radio" name="kind" checked={task} onChange={() => { setKind("task"); setTo((v) => v || "ancilla"); }} /> 仕事として頼む</label>
+        <label><input type="radio" name="kind" checked={task} onChange={() => setKind("task")} /> 仕事として頼む</label>
       </p>
-      <p><Recipient value={to} onChange={setTo} agents={agents} none={!task} /></p>
+      <p><Recipient value={to} onChange={setTo} agents={agents} none={false} /></p>
       {!task && <p><label>題（省略できます） <input type="text" style={FIELD} maxLength={100} value={title} onChange={(e) => setTitle(e.target.value)} /></label></p>}
       <p><label>本文 <textarea style={FIELD} rows={4} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} /></label></p>
       <p className="dim" style={WRAP}>
@@ -157,7 +157,7 @@ function NewForm({ agents, sender }: { agents: string[]; sender: Send }) {
           ? `この内容は、${to === "*" ? "すべてのエージェントが読めて、最初に引き受けた相手がします" : `${who(to)} が読みます`}。`
           : to === "*"
             ? "このスレッドの全部を、すべてのエージェント（あとで足すものも）が読めます。"
-            : `このスレッドの全部を、参加する相手（${["user", to].filter(Boolean).map(who).join("、")}）が読めます。`}
+            : `このスレッドの全部を、参加する相手（${["user", to].map(who).join("、")}）が読めます。`}
         {isAgent(to) && OUTSIDE}
       </p>
       <p><button type="submit" disabled={sender.busy || !body.trim()}>{task ? "頼む" : "投稿する"}</button></p>

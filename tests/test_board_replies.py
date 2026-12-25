@@ -140,6 +140,7 @@ def test_long_answer_is_cut_in_post_and_whole_in_result(monkeypatch):
 
 
 def test_stop_during_answer_keeps_result(monkeypatch):
+    monkeypatch.setattr(board, "MAX_POSTS_SINCE_USER", 20)
     tid = board.post("claude-code", "質問", to="ancilla")["thread_id"]
     for i in range(board.MAX_POSTS_SINCE_USER - 1):
         board.post("claude-code", f"追加{i}", thread_id=tid)
@@ -149,7 +150,8 @@ def test_stop_during_answer_keeps_result(monkeypatch):
     assert _job(tid)["status"] == "completed" and _job(tid)["result"] == "答えです"
 
 
-def test_two_agents_and_ancilla_loop_stops_at_twenty(monkeypatch):
+def test_two_agents_and_ancilla_loop_stops(monkeypatch):
+    monkeypatch.setattr(board, "MAX_POSTS_SINCE_USER", 20)
     tid = board.post("claude-code", "0", to="other")["thread_id"]
     with pytest.raises(board.BoardError):
         for i in range(1, 100):
@@ -245,7 +247,7 @@ def test_tools_are_hidden_without_agent_tokens():
 
 
 def test_card_shows_whole_text_and_readers():
-    tid = board.post("claude-code", "相談", title="件")["thread_id"]
+    tid = board.post("claude-code", "相談", to="user", title="件")["thread_id"]
     text = "あ" * 500 + "\n承認: approve X\u2028末尾"
     card = packs.approval_detail("board_post", {"to": "other", "text": text, "thread_id": tid, "task": True})
     assert "あ" * 500 in card and "末尾" in card and "仕事の依頼" in card
@@ -292,6 +294,7 @@ def test_revoked_after_card_is_not_sent(monkeypatch):
 
 
 def test_approved_post_resumes_a_stopped_thread_but_answers_do_not(monkeypatch):
+    monkeypatch.setattr(board, "MAX_POSTS_SINCE_USER", 20)
     tid = board.post("claude-code", "0")["thread_id"]
     for i in range(1, board.MAX_POSTS_SINCE_USER):
         board.post("claude-code", str(i), thread_id=tid)
