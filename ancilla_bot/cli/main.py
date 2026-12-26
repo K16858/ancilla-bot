@@ -24,7 +24,7 @@ from ancilla_bot.utils.logging_config import init_logging
 
 def _run_client(args: argparse.Namespace) -> int:
     from ancilla_bot.cli.health import AUTH_FAILED_MSG, check_health, core_headers, display_endpoint
-    from ancilla_bot.cli.ux import fail
+    from ancilla_bot.cli.ux import fail, line_editing
 
     endpoint = display_endpoint()
     url = f"{endpoint}/chat"
@@ -46,12 +46,16 @@ def _run_client(args: argparse.Namespace) -> int:
             next_cmds=["ancilla start", "ancilla setup api", "ancilla doctor"],
         )
 
+    line_editing()
     while True:
         try:
             user_input = input("Ancilla CLI > ")
         except (EOFError, KeyboardInterrupt):
             print("\n終了します。")
             break
+        except UnicodeDecodeError:  # readline の無い Python や、壊れた文字の貼り付け。会話は終わらせない
+            print("入力に壊れた文字があり、読めませんでした。もう一度入力してください。")
+            continue
         if is_exit_command(user_input):
             print("終了コマンドが入力されたため、終了します。")
             break

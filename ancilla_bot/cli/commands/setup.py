@@ -76,6 +76,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
 def _run_interactive(fn: Callable[[], int]) -> int:
     """入力が尽きた/中断された場合にトレースバックを出さない。"""
+    ux.line_editing()
     try:
         return fn()
     except (EOFError, KeyboardInterrupt):
